@@ -29,6 +29,9 @@ FloatingWindow {
     property bool compactShowDetail: false
     property real _detailProgress: 0
     property string pendingPageSection: ""
+    property var _history: []
+    property int _historyIndex: -1
+    readonly property bool detailActive: !root.isSinglePane || root.compactShowDetail
 
     readonly property bool isCompactBreakpoint: root.width < M3Tokens.dp(600)
     readonly property bool isSinglePane: root.width < M3Tokens.dp(840)
@@ -49,28 +52,80 @@ FloatingWindow {
         description: SpotlightCatalog.description(entry.id)
     }))
 
-    readonly property var searchEntries: SpotlightCatalog.settings.filter(
+    readonly property var searchEntries: navPane.searchActive ? SpotlightCatalog.settings.filter(
         entry => (!entry.pluginId || (StateProjection.isEnabledUnit(entry.pluginId) && PluginRegistry.dependenciesReady(entry.pluginId)))
             && (entry.pluginCategory !== "compositor" || entry.pluginDomain === CompositorDriver.sessionCompositor)
-    )
+    ) : []
 
     readonly property string currentRouteId: pages && pages[currentPage] ? pages[currentPage].id : ""
-    readonly property var currentPageItem: pageLoader.item
+    readonly property var currentPageItem: pageLoader.ready ? pageLoader.item : null
     // A loaded page that renders its own NexusPageBase title owns the header;
     // the interim route-title shim hides.
     readonly property bool pageRendersTitle: pageLoader.item && pageLoader.item.rendersPageTitle === true
+        && (pageLoader.ready || fadeOutAnim.running)
 
     onPagesChanged: {
-        if (pages && pages.length > 0 && currentPage >= pages.length) {
+        if (!root._wasShown)
+            return;
+        // A hot reload may shift an index without changing the desired page.
+        const wanted = root._history[root._historyIndex];
+        const same = pages.findIndex(page => page.id === wanted);
+        if (same >= 0)
+            currentPage = same;
+        else if (currentPage >= pages.length)
             currentPage = Math.max(0, pages.length - 1);
+
+        if (same < 0 && wanted) {
+            root.closeChildWindows();
+            root.pendingPageSection = "";
+            root.searchLeaf = null;
+            SettingsSearch.cancelSearch();
         }
+        if (!pages.length) {
+            root._setCompactDetail(false, false);
+            root.updatePageSource();
+        } else if (root.detailActive) {
+            root.rememberPage(root.currentRouteId);
+            root.updatePageSource();
+        } else if (pageLoader.route && (same < 0 || pageLoader.source.toString() !== root.pageSource(root.currentPage).toString())) {
+            // Discard a hidden, removed plugin without waking its replacement.
+            pageLoader.route = "";
+            pageLoader.owner = "";
+            pageLoader.source = "";
+        }
+        root._lastPage = root.currentPage;
+    }
+
+    function rememberPage(id) {
+        if (!id || root._history[root._historyIndex] === id)
+            return;
+        root._history = root._history.slice(0, root._historyIndex + 1).concat([id]).slice(-32);
+        root._historyIndex = root._history.length - 1;
+    }
+
+    function navigateHistory(delta) {
+        // Subpages and the compact list retain their own back semantics.
+        if (delta < 0 && root.goBack())
+            return true;
+        for (let i = root._historyIndex + delta; i >= 0 && i < root._history.length; i += delta) {
+            const index = root.pages.findIndex(page => page.id === root._history[i]);
+            if (index < 0 || index === root.currentPage)
+                continue;
+            root._historyIndex = i;
+            return root.selectPage(index);
+        }
+        if (delta > 0 && !root.detailActive && root._historyIndex >= 0)
+            return root.selectPage(root.currentPage);
+        return false;
     }
 
     function _setCompactDetail(show, animate) {
         const target = show ? 1 : 0;
+        if (show && root.isSinglePane && !root.compactShowDetail)
+            focusBoundary.forceActiveFocus(Qt.OtherFocusReason);
         root.compactShowDetail = show;
         paneSlideAnim.stop();
-        if (!root.isSinglePane || !animate || !root._wasShown || !M3Motion.enabled) {
+        if (!root.isSinglePane || !animate || !root._wasShown || !M3Motion.enabled || M3Motion.reducedMotion) {
             root._detailProgress = target;
             return;
         }
@@ -80,11 +135,14 @@ FloatingWindow {
     }
 
     onIsSinglePaneChanged: {
-        // Snap cleanly across the 840dp breakpoint: never animate resize drags.
-        if (root.isSinglePane)
-            root._setCompactDetail(true, false);
-        else
-            root._setCompactDetail(false, false);
+        if (!root._wasShown)
+            return;
+        // Resize without moving a focused search field off screen.
+        root._setCompactDetail(root.isSinglePane && !navPane.searchFocused && root._historyIndex >= 0, false);
+        if (!root.isSinglePane) {
+            root.rememberPage(root.currentRouteId);
+            root.updatePageSource();
+        }
     }
 
     property int searchRequestSerial: -1
@@ -95,10 +153,14 @@ FloatingWindow {
         if (!entry || !entry.path || entry.path.length === 0)
             return;
         searchRequestSerial = serial;
-        root.openPage(entry.path[0]);
-        if (root.isSinglePane)
-            root._setCompactDetail(true, true);
-        root.advanceSearchTarget(entry, serial);
+        const wasApplying = SettingsSearch.applyingSearch;
+        SettingsSearch.applyingSearch = true;
+        try {
+            if (root.openPage(entry.path[0]))
+                root.advanceSearchTarget(entry, serial);
+        } finally {
+            SettingsSearch.applyingSearch = wasApplying;
+        }
     }
 
     function advanceSearchTarget(entry, serial) {
@@ -106,7 +168,9 @@ FloatingWindow {
             return "cancelled";
         if (!entry || !entry.path || !pages || !pages[currentPage] || pages[currentPage].id !== entry.path[0])
             return "cancelled";
-        if (!pageLoader.ready || !pageLoader.item)
+        if (pageLoader.failed)
+            return "cancelled";
+        if (!pageLoader.ready || !pageLoader.item || pageLoader.route !== entry.path[0])
             return "loading";
         const page = pageLoader.item;
         const state = typeof page.openSearchPath === "function" ? page.openSearchPath(entry.path.slice(1), serial) : "ready";
@@ -126,15 +190,22 @@ FloatingWindow {
         } else {
             root.openPage(entry.id);
         }
-        if (root.isSinglePane)
-            root._setCompactDetail(true, true);
+    }
+
+    function showNavigation() {
+        if (SettingsSearch.searchTarget)
+            SettingsSearch.cancelSearch();
+        root._setCompactDetail(false, true);
+        navPane.focusSelection();
     }
 
     function goBack() {
-        if (pageLoader.item && typeof pageLoader.item.handleBack === "function" && pageLoader.item.handleBack())
+        if (!root.detailActive)
+            return false;
+        if (pageLoader.ready && pageLoader.item && typeof pageLoader.item.handleBack === "function" && pageLoader.item.handleBack())
             return true;
         if (root.isSinglePane && root.compactShowDetail) {
-            root._setCompactDetail(false, true);
+            root.showNavigation();
             return true;
         }
         return false;
@@ -167,8 +238,15 @@ FloatingWindow {
         pageLoader.holdPresentation = false;
         pageContainer.opacity = 1;
         pageSlideTranslate.y = 0;
+        if (!root._wasShown)
+            root._setCompactDetail(root.isSinglePane && root._historyIndex >= 0, false);
         root._detailProgress = root.isSinglePane && root.compactShowDetail ? 1 : 0;
-        root.updatePageSource();
+        if (root.detailActive) {
+            root.rememberPage(root.currentRouteId);
+            root.updatePageSource();
+            root.applyPendingPageSection();
+        }
+        root._lastPage = root.currentPage;
         root._wasShown = true;
         root.visible = true;
     }
@@ -185,7 +263,7 @@ FloatingWindow {
     }
 
     function _maybeStartFadeIn() {
-        if (!root._switchingPage || fadeOutAnim.running || !pageLoader.ready)
+        if (!root._switchingPage || pageLoader.holdPresentation || fadeOutAnim.running || (!pageLoader.ready && !pageLoader.failed))
             return;
         root._switchingPage = false;
         pageSlideTranslate.y = root._animOffset;
@@ -201,7 +279,7 @@ FloatingWindow {
 
     function pageSource(index) {
         if (index < 0 || index >= pages.length)
-            return Qt.resolvedUrl("ThemePage.qml");
+            return "";
 
         if (pages[index].sourceUrl !== undefined)
             return pages[index].sourceUrl;
@@ -228,16 +306,14 @@ FloatingWindow {
         return false;
     }
 
-    function openPage(pageId) {
+    function openPage(pageId, section) {
         if (!pageId)
             return false;
 
         for (let index = 0; index < pages.length; ++index) {
             const p = pages[index];
-            if (p.id === pageId || (p.aliases && p.aliases.includes(pageId))) {
-                currentPage = index;
-                return true;
-            }
+            if (p.id === pageId || (p.aliases && p.aliases.includes(pageId)))
+                return root.selectPage(index, section);
         }
 
         const targetRoute = SpotlightCatalog.route(pageId) || SpotlightCatalog.setting(pageId);
@@ -245,45 +321,75 @@ FloatingWindow {
             const topId = targetRoute.path[0];
             for (let index = 0; index < pages.length; ++index) {
                 if (pages[index].id === topId) {
-                    currentPage = index;
-                    if (!targetRoute.anchor && targetRoute.path.length > 1 && typeof targetRoute.path[1] === "string") {
-                        root.pendingPageSection = targetRoute.path[1];
-                        root.applyPendingPageSection();
-                    }
-                    return true;
+                    const nested = !targetRoute.anchor && targetRoute.path.length > 1 ? targetRoute.path[1] : "";
+                    return root.selectPage(index, section || nested);
                 }
             }
         }
 
-        if (pageId === "general") {
-            const target = pages.findIndex(p => p.id === "bar");
-            if (target >= 0) {
-                currentPage = target;
-                return true;
-            }
-        }
+        if (pageId === "general")
+            return root.selectPage(pages.findIndex(p => p.id === "bar"), section);
         return false;
     }
 
-    function openPageSection(pageId, section) {
-        root.pendingPageSection = section;
-        if (!root.openPage(pageId)) {
-            root.pendingPageSection = "";
+    function selectPage(index, section) {
+        const next = root.pages[index];
+        if (!next)
             return false;
+        if (!SettingsSearch.applyingSearch) {
+            if (SettingsSearch.searchTarget)
+                SettingsSearch.cancelSearch();
+            SettingsSearch.searchError = "";
         }
+        const changing = pageLoader.route !== next.id;
+        const animate = changing && root.visible && root._wasShown && root.detailActive
+            && pageLoader.item && M3Motion.enabled && !M3Motion.reducedMotion;
+        if (changing) {
+            root.closeChildWindows();
+            root.searchLeaf = null;
+        }
+        root.pendingPageSection = section || "";
+        root.currentPage = index;
+        root.rememberPage(next.id);
+        if (root.isSinglePane && !root.compactShowDetail)
+            root._setCompactDetail(true, true);
+        if (!root._wasShown)
+            return true;
+
+        if (animate) {
+            fadeOutAnim.stop();
+            switchAnim.stop();
+            root._animOffset = M3Tokens.spacing.large * (root.currentPage > root._lastPage ? 1 : -1);
+            root._switchingPage = true;
+            pageLoader.holdPresentation = true;
+        } else if (changing) {
+            fadeOutAnim.stop();
+            switchAnim.stop();
+            root._switchingPage = false;
+            pageLoader.holdPresentation = false;
+            pageContainer.opacity = 1;
+            pageSlideTranslate.y = 0;
+        }
+        root.updatePageSource();
+        if (animate)
+            fadeOutAnim.restart();
+        root._lastPage = root.currentPage;
         root.applyPendingPageSection();
+        SettingsSearch.retrySearch();
         return true;
     }
 
-    function applyPendingPageSection() {
-        if (!root.pendingPageSection || !pageLoader.item)
-            return;
+    function openPageSection(pageId, section) {
+        return root.openPage(pageId, section);
+    }
 
-        if (typeof pageLoader.item.openSection === "function") {
-            const section = root.pendingPageSection;
-            root.pendingPageSection = "";
+    function applyPendingPageSection() {
+        if (!root.pendingPageSection || !pageLoader.ready || !pageLoader.item || pageLoader.route !== root.currentRouteId)
+            return;
+        const section = root.pendingPageSection;
+        root.pendingPageSection = "";
+        if (typeof pageLoader.item.openSection === "function")
             pageLoader.item.openSection(section);
-        }
     }
 
     function closeChildWindows() {
@@ -298,8 +404,12 @@ FloatingWindow {
     title: "nyxuri-settings"
     // Floor kept inside implicit-size math: Quickshell 0.3.2 collapses the
     // window to its floor when explicit min-size properties are assigned.
-    implicitHeight: Math.max(M3Tokens.dp(500), Math.round((root.screen ? root.screen.height : 900) * 0.7))
-    implicitWidth: Math.max(M3Tokens.dp(800), Math.round(root.implicitHeight * (16 / 9)))
+    readonly property int screenHeight: root.screen && root.screen.height > 0 ? root.screen.height : 900
+    readonly property int screenWidth: root.screen && root.screen.width > 0 ? root.screen.width : 1600
+    implicitHeight: Math.min(Math.max(1, root.screenHeight - M3Tokens.padding.large * 2),
+        Math.max(M3Tokens.dp(500), Math.round(root.screenHeight * 0.7)))
+    implicitWidth: Math.min(Math.max(1, root.screenWidth - M3Tokens.padding.large * 2),
+        Math.max(M3Tokens.dp(800), Math.round(root.implicitHeight * (16 / 9))))
     color: "transparent"
 
     onVisibleChanged: {
@@ -310,26 +420,6 @@ FloatingWindow {
             root._wasShown = false;
             root.popoutClosed();
         }
-    }
-
-    onCurrentPageChanged: {
-        if (SettingsSearch.searchTarget && !SettingsSearch.applyingSearch && searchRequestSerial === SettingsSearch.searchSerial)
-            SettingsSearch.cancelSearch();
-        root.closeChildWindows();
-        SettingsSearch.retrySearch();
-        if (root.visible && root._wasShown) {
-            fadeOutAnim.stop();
-            switchAnim.stop();
-            // M3 transitions.md: subtle non-bouncy directional settle, parallel async load.
-            root._animOffset = M3Tokens.spacing.large * (root.currentPage > root._lastPage ? 1 : -1);
-            root._switchingPage = true;
-            pageLoader.holdPresentation = true;
-            root.updatePageSource();
-            fadeOutAnim.restart();
-        } else {
-            root.updatePageSource();
-        }
-        root._lastPage = root.currentPage;
     }
 
     Component.onDestruction: root.closeChildWindows()
@@ -352,18 +442,38 @@ FloatingWindow {
         anchors.fill: parent
         focus: true
 
-        Keys.onPressed: event => {
-            if (event.key === Qt.Key_F && (event.modifiers & Qt.ControlModifier)) {
-                if (root.isSinglePane)
+        Shortcut {
+            sequence: "Ctrl+F"
+            context: Qt.WindowShortcut
+            enabled: root.visible && focusBoundary.activeFocus
+            autoRepeat: false
+            onActivated: {
+                if (root.isSinglePane && root.compactShowDetail) {
+                    if (SettingsSearch.searchTarget)
+                        SettingsSearch.cancelSearch();
                     root._setCompactDetail(false, true);
+                }
                 navPane.focusSearch();
-                event.accepted = true;
-                return;
             }
-            if (event.key === Qt.Key_Left && (event.modifiers & Qt.AltModifier)) {
-                event.accepted = root.goBack();
-                return;
-            }
+        }
+
+        Shortcut {
+            sequence: "Alt+Left"
+            context: Qt.WindowShortcut
+            enabled: root.visible && focusBoundary.activeFocus
+            autoRepeat: false
+            onActivated: root.navigateHistory(-1)
+        }
+
+        Shortcut {
+            sequence: "Alt+Right"
+            context: Qt.WindowShortcut
+            enabled: root.visible && focusBoundary.activeFocus
+            autoRepeat: false
+            onActivated: root.navigateHistory(1)
+        }
+
+        Keys.onPressed: event => {
             if (event.key === Qt.Key_Escape && event.modifiers === Qt.NoModifier) {
                 if (navPane.searchActive) {
                     navPane.clearSearch();
@@ -392,6 +502,10 @@ FloatingWindow {
             z: 1000
             acceptedButtons: Qt.AllButtons
             onPressed: mouse => {
+                if (mouse.button === Qt.BackButton || mouse.button === Qt.ForwardButton) {
+                    mouse.accepted = root.navigateHistory(mouse.button === Qt.BackButton ? -1 : 1);
+                    return;
+                }
                 focusBoundary.releaseInputFocus(Qt.point(mouse.x, mouse.y));
                 mouse.accepted = false;
             }
@@ -407,7 +521,8 @@ FloatingWindow {
             anchors.bottom: parent.bottom
             width: root.isSinglePane ? focusBoundary.width : (root.navPaneWidth + M3Tokens.padding.large * 2)
             opacity: root.isSinglePane ? (1 - root._detailProgress) : 1
-            visible: !root.isSinglePane || root._detailProgress < 0.999
+            enabled: !root.isSinglePane || !root.compactShowDetail
+            visible: enabled || root._detailProgress < 0.999
             color: M3Tokens.color.m3surfaceContainerLow
 
             Item {
@@ -434,11 +549,7 @@ FloatingWindow {
                 showActiveIndicator: !root.isSinglePane
                 routes: root.pages
                 searchEntries: root.searchEntries
-                onRouteActivated: index => {
-                    root.currentPage = index;
-                    if (root.isSinglePane)
-                        root._setCompactDetail(true, true);
-                }
+                onRouteActivated: index => root.selectPage(index)
                 onSearchEntryActivated: entry => root.handleSearchActivation(entry)
             }
         }
@@ -452,7 +563,8 @@ FloatingWindow {
             anchors.bottom: parent.bottom
             width: root.isSinglePane ? focusBoundary.width : Math.max(0, focusBoundary.width - navZone.width)
             opacity: root.isSinglePane ? root._detailProgress : 1
-            visible: !root.isSinglePane || root._detailProgress > 0.001
+            enabled: root.detailActive
+            visible: root.detailActive || root._detailProgress > 0.001
 
             Item {
                 anchors.fill: parent
@@ -476,87 +588,98 @@ FloatingWindow {
                     }
                 }
 
-                ColumnLayout {
+                // The common, healthy path needs no alert components or tooltips.
+                Loader {
+                    id: statusBanners
+
+                    readonly property var trippedUnits: pageLoader.presentationActive ? ShellStartupService.trippedUnitList() : []
+                    active: pageLoader.presentationActive && (SettingsSearch.searchError !== ""
+                        || ConfigService.degraded || ConfigService.diagnostics.length > 0 || ConfigService.writeFailed
+                        || NotificationService.historyDegraded || NotificationService.historySaveFailed
+                        || statusBanners.trippedUnits.length > 0 || (PluginRegistry.failedPlugins || []).length > 0)
                     z: 200
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
                     anchors.margins: M3Tokens.spacing.medium
-                    spacing: M3Tokens.spacing.small
 
-                    InlineStatusBanner {
-                        Layout.fillWidth: true
-                        visible: SettingsSearch.searchError !== ""
-                        tone: "error"
-                        message: SettingsSearch.searchError
-                    }
+                    sourceComponent: ColumnLayout {
+                        spacing: M3Tokens.spacing.small
 
-                    InlineStatusBanner {
-                        Layout.fillWidth: true
-                        visible: ConfigService.degraded
-                        tone: "error"
-                        message: I18n.tr("The configuration file could not be read; settings are running on defaults and changes are not being saved")
-                        PopupToolTip {
-                            extraVisibleCondition: configErrorHover.hovered
-                            text: ConfigService.lastError
+                        InlineStatusBanner {
+                            Layout.fillWidth: true
+                            visible: SettingsSearch.searchError !== ""
+                            tone: "error"
+                            message: SettingsSearch.searchError
                         }
-                        HoverHandler {
-                            id: configErrorHover
+
+                        InlineStatusBanner {
+                            Layout.fillWidth: true
+                            visible: ConfigService.degraded
+                            tone: "error"
+                            message: I18n.tr("The configuration file could not be read; settings are running on defaults and changes are not being saved")
+                            PopupToolTip {
+                                extraVisibleCondition: configErrorHover.hovered
+                                text: ConfigService.lastError
+                            }
+                            HoverHandler {
+                                id: configErrorHover
+                            }
                         }
-                    }
 
-                    InlineStatusBanner {
-                        Layout.fillWidth: true
-                        visible: !ConfigService.degraded && ConfigService.diagnostics.length > 0
-                        tone: "warning"
-                        message: {
-                            if (ConfigService.diagnostics.length === 0)
-                                return "";
-                            const first = ConfigService.diagnostics[0];
-                            return (first.source ? first.source + ": " : "") + first.path + " — " + first.message;
+                        InlineStatusBanner {
+                            Layout.fillWidth: true
+                            visible: !ConfigService.degraded && ConfigService.diagnostics.length > 0
+                            tone: "warning"
+                            message: {
+                                if (ConfigService.diagnostics.length === 0)
+                                    return "";
+                                const first = ConfigService.diagnostics[0];
+                                return (first.source ? first.source + ": " : "") + first.path + " — " + first.message;
+                            }
                         }
-                    }
 
-                    InlineStatusBanner {
-                        Layout.fillWidth: true
-                        visible: ConfigService.writeFailed
-                        tone: "error"
-                        message: I18n.tr("The configuration file could not be written; changes will be lost on restart")
-                        PopupToolTip {
-                            extraVisibleCondition: configWriteErrorHover.hovered
-                            text: ConfigService.writeError
+                        InlineStatusBanner {
+                            Layout.fillWidth: true
+                            visible: ConfigService.writeFailed
+                            tone: "error"
+                            message: I18n.tr("The configuration file could not be written; changes will be lost on restart")
+                            PopupToolTip {
+                                extraVisibleCondition: configWriteErrorHover.hovered
+                                text: ConfigService.writeError
+                            }
+                            HoverHandler {
+                                id: configWriteErrorHover
+                            }
                         }
-                        HoverHandler {
-                            id: configWriteErrorHover
+
+                        InlineStatusBanner {
+                            Layout.fillWidth: true
+                            visible: NotificationService.historyDegraded
+                            tone: "error"
+                            message: I18n.tr("Notification history could not be read; it will be replaced on the next save")
                         }
-                    }
 
-                    InlineStatusBanner {
-                        Layout.fillWidth: true
-                        visible: NotificationService.historyDegraded
-                        tone: "error"
-                        message: I18n.tr("Notification history could not be read; it will be replaced on the next save")
-                    }
+                        InlineStatusBanner {
+                            Layout.fillWidth: true
+                            visible: NotificationService.historySaveFailed
+                            tone: "error"
+                            message: I18n.tr("Notification history could not be written; it will be lost on restart")
+                        }
 
-                    InlineStatusBanner {
-                        Layout.fillWidth: true
-                        visible: NotificationService.historySaveFailed
-                        tone: "error"
-                        message: I18n.tr("Notification history could not be written; it will be lost on restart")
-                    }
+                        InlineStatusBanner {
+                            Layout.fillWidth: true
+                            visible: statusBanners.trippedUnits.length > 0
+                            tone: "error"
+                            message: I18n.tr("UI plugin circuit breaker tripped: %1").arg(statusBanners.trippedUnits.map(entry => entry.unit + " (" + entry.reason + ")").join(", "))
+                        }
 
-                    InlineStatusBanner {
-                        Layout.fillWidth: true
-                        visible: ShellStartupService.trippedUnitList().length > 0
-                        tone: "error"
-                        message: I18n.tr("UI plugin circuit breaker tripped: %1").arg(ShellStartupService.trippedUnitList().map(entry => entry.unit + " (" + entry.reason + ")").join(", "))
-                    }
-
-                    InlineStatusBanner {
-                        Layout.fillWidth: true
-                        visible: (PluginRegistry.failedPlugins || []).length > 0
-                        tone: "warning"
-                        message: I18n.tr("Plugin manifest rejected: %1").arg((PluginRegistry.failedPlugins || []).map(entry => entry.id).join(", "))
+                        InlineStatusBanner {
+                            Layout.fillWidth: true
+                            visible: (PluginRegistry.failedPlugins || []).length > 0
+                            tone: "warning"
+                            message: I18n.tr("Plugin manifest rejected: %1").arg((PluginRegistry.failedPlugins || []).map(entry => entry.id).join(", "))
+                        }
                     }
                 }
 
@@ -568,7 +691,7 @@ FloatingWindow {
                     Item {
                         Layout.fillWidth: true
                         visible: !root.pageRendersTitle
-                        implicitHeight: root.pageRendersTitle ? 0 : routeTitle.implicitHeight
+                        implicitHeight: root.pageRendersTitle ? 0 : Math.max(routeTitle.implicitHeight, compactBack.visible ? compactBack.implicitHeight : 0)
 
                         DragHandler {
                             target: null
@@ -579,10 +702,23 @@ FloatingWindow {
                             }
                         }
 
+                        M3.IconButton {
+                            id: compactBack
+
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: root.isSinglePane && root.compactShowDetail
+                            size: "s"
+                            variant: "tonal"
+                            icon: "arrow_back"
+                            accessibleName: I18n.tr("Go back")
+                            onClicked: root.goBack()
+                        }
+
                         StyledText {
                             id: routeTitle
 
-                            anchors.left: parent.left
+                            anchors.left: compactBack.visible ? compactBack.right : parent.left
+                            anchors.leftMargin: compactBack.visible ? M3Tokens.padding.medium : 0
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             text: root.pages && root.pages[root.currentPage] ? root.pages[root.currentPage].title : ""
@@ -600,6 +736,10 @@ FloatingWindow {
                         Item {
                             id: pageContainer
 
+                            // The outgoing page is paint-only during its fade. Never
+                            // let a click edit the previous route while loading.
+                            enabled: pageLoader.ready || pageLoader.failed
+                            visible: enabled || fadeOutAnim.running
                             anchors.fill: parent
                             transform: Translate {
                                 id: pageSlideTranslate
@@ -615,7 +755,13 @@ FloatingWindow {
 
                                 property var parentModal: root
 
-                                presentationActive: root.visible
+                                presentationActive: root.visible && root.detailActive
+                                onFailedChanged: {
+                                    if (failed) {
+                                        SettingsSearch.retrySearch();
+                                        root._maybeStartFadeIn();
+                                    }
+                                }
                                 onLoaded: {
                                     if (item && "parentModal" in item)
                                         item.parentModal = parentModal;
@@ -623,7 +769,7 @@ FloatingWindow {
                                     const page = item;
                                     if (page && "presentationActive" in page)
                                         page.presentationActive = Qt.binding(function () {
-                                            return root.visible && pageLoader.item === page;
+                                            return pageLoader.presentationActive && pageLoader.ready && pageLoader.item === page;
                                         });
                                     if (page && "showCompactBack" in page)
                                         page.showCompactBack = Qt.binding(function () {
@@ -643,11 +789,50 @@ FloatingWindow {
 
                                 function onCompactBackRequested() {
                                     if (root.isSinglePane)
-                                        root._setCompactDetail(false, true);
+                                        root.showNavigation();
                                 }
 
                                 target: pageLoader.item
                                 ignoreUnknownSignals: true
+                            }
+                        }
+
+                        // Keep the first frame cheap and the normal fade uninterrupted.
+                        // A slow plugin gets feedback even while its container is faded.
+                        Loader {
+                            id: pageFeedback
+
+                            readonly property bool waiting: pageLoader.presentationActive && pageLoader.source.toString().length > 0
+                                && !pageLoader.ready && !pageLoader.failed
+                            property bool delayed: false
+
+                            anchors.centerIn: parent
+                            active: waiting && delayed
+                            onWaitingChanged: {
+                                if (!waiting)
+                                    delayed = false;
+                            }
+
+                            Timer {
+                                interval: 250
+                                running: pageFeedback.waiting
+                                onTriggered: pageFeedback.delayed = true
+                            }
+
+                            sourceComponent: ColumnLayout {
+                                spacing: M3Tokens.spacing.small
+
+                                M3.LoadingIndicator {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    accessibleName: I18n.tr("Loading")
+                                }
+
+                                StyledText {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    text: I18n.tr("Loading…")
+                                    font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyMedium.size)
+                                    color: M3Tokens.color.m3onSurfaceVariant
+                                }
                             }
                         }
                     }

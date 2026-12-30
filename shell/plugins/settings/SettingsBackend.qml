@@ -38,19 +38,23 @@ Singleton {
         if (!window)
             return;
 
+        const wasApplying = SettingsSearch.applyingSearch;
         SettingsSearch.applyingSearch = true;
-        const page = root._pendingPage;
-        root._pendingPage = "";
-        if (page !== "" && window.openPage)
-            window.openPage(page);
+        try {
+            const page = root._pendingPage;
+            root._pendingPage = "";
+            if (page !== "" && window.openPage)
+                window.openPage(page);
 
-        if (window.showWindow)
-            window.showWindow();
-        else
-            window.visible = true;
-        if (SettingsSearch.searchTarget)
-            window.prepareSearchTarget(SettingsSearch.searchTarget, SettingsSearch.searchSerial);
-        SettingsSearch.applyingSearch = false;
+            if (window.showWindow)
+                window.showWindow();
+            else
+                window.visible = true;
+            if (SettingsSearch.searchTarget)
+                window.prepareSearchTarget(SettingsSearch.searchTarget, SettingsSearch.searchSerial);
+        } finally {
+            SettingsSearch.applyingSearch = wasApplying;
+        }
         SettingsSearch.retrySearch();
         root.focusWindow();
     }

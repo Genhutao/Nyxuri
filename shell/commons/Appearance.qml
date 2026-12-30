@@ -27,9 +27,9 @@ Singleton {
     property bool reducedMotion: false
     property bool globalBorderEnabled: false
     property real globalBorderOpacity: 0.35
-    // Compositor blur capability, injected by services/BlurService. The
-    // shared layer cannot read config or probe the compositor itself.
-    property bool compositorBlurEnabled: true
+    // Wait for a positive driver capability before creating Wayland effects.
+    // ThemeService bridges the result from BlurService into the shared layer.
+    property bool compositorBlurEnabled: false
     property QtObject m3colors
     // Motion switch for components that guard Behavior blocks. Kept as a
     // token so a future "reduce motion" preference has one owner; always on

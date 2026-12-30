@@ -83,7 +83,8 @@ Scope {
         deletePrepProcess.running = true;
     }
 
-    function startUndoRestore(command) {
+    function startUndoRestore(command, expiryOnly) {
+        undoRestoreProcess.expiryOnly = expiryOnly === true;
         undoRestoreProcess.command = command;
         undoRestoreProcess.running = true;
     }
@@ -113,6 +114,7 @@ Scope {
             listProcess.running = false;
         if (inspectProcess.running)
             inspectProcess.running = false;
+        actionProcess._payload = "";
         if (actionProcess.running)
             actionProcess.running = false;
         if (deletePrepProcess.running)
@@ -337,6 +339,7 @@ Scope {
 
     Process {
         id: undoRestoreProcess
+        property bool expiryOnly: false
         property string _err: ""
         property bool _done: false
 
@@ -359,7 +362,8 @@ Scope {
             if (_done)
                 return;
             _done = true;
-            root.undoRestoreFinished(exitCode, undoRestoreProcess._err);
+            if (!expiryOnly)
+                root.undoRestoreFinished(exitCode, undoRestoreProcess._err);
         }
     }
 
@@ -373,7 +377,8 @@ Scope {
                 return;
             undoRestoreProcess._done = true;
             undoRestoreProcess.running = false;
-            root.undoRestoreTimedOut();
+            if (!undoRestoreProcess.expiryOnly)
+                root.undoRestoreTimedOut();
         }
     }
 
@@ -454,6 +459,7 @@ Scope {
                 _done = false;
                 if (stdinEnabled && _payload !== "") {
                     write(_payload);
+                    _payload = "";
                     stdinEnabled = false;
                 }
             }

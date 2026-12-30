@@ -1,8 +1,12 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Layouts
 import Qt5Compat.GraphicalEffects
 import qs.commons
 import qs.services
+import qs.ui
+import qs.ui.m3 as M3
 import qs.commons.i18n
 import "../../common"
 import "WeatherChartMath.js" as WeatherChartMath
@@ -12,14 +16,29 @@ import "WeatherViewMath.js" as WeatherViewMath
 Item {
     id: root
 
+    // A retained sidebar must not keep network refreshes alive while closed.
+    // Test/preview sources supply their own model and never acquire the live service.
     property string weatherLeaseId: ""
-    Component.onCompleted: {
-        weatherLeaseId = WeatherService.allocateLeaseId("weather-view");
-        WeatherService.acquire(weatherLeaseId);
-    }
-    Component.onDestruction: {
-        if (weatherLeaseId !== "")
+    property bool initialized: false
+    readonly property bool leaseRequested: initialized && foreground && !weatherSourceOverride
+    Component.onCompleted: initialized = true
+    Component.onDestruction: releaseWeather()
+    onLeaseRequestedChanged: syncWeatherLease()
+
+    function releaseWeather() {
+        if (weatherLeaseId !== "") {
             WeatherService.release(weatherLeaseId);
+            weatherLeaseId = "";
+        }
+    }
+
+    function syncWeatherLease() {
+        if (!root.leaseRequested) {
+            root.releaseWeather();
+        } else if (weatherLeaseId === "") {
+            weatherLeaseId = WeatherService.allocateLeaseId("weather-view");
+            WeatherService.acquire(weatherLeaseId);
+        }
     }
 
     property bool foreground: false
@@ -28,6 +47,8 @@ Item {
     property real topChromeInset: 0
     property var weatherSourceOverride: null
     readonly property var weatherSource: weatherSourceOverride || WeatherService
+    readonly property Item firstFocusItem: fixedHeader.firstFocusItem
+    readonly property bool hasForecast: root.weatherSource.hasValidData !== false
     readonly property bool weatherAnimationActive: weatherBackground.animationTimerRunning
     readonly property int weatherTargetFps: weatherBackground.targetFps
     readonly property int weatherFrameInterval: weatherBackground.sceneFrameInterval
@@ -35,14 +56,16 @@ Item {
     readonly property int weatherSimulationFrameCount: weatherBackground.simulationFrameCount
     readonly property int weatherPaintCount: weatherBackground.paintCount
     readonly property real effectiveDpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
-    property int contentMargin: 16
-    property int headerHeight: 62
-    property bool lightHeaderPalette: currentIsNight()
-    property color headerInk: lightHeaderPalette ? Qt.rgba(0.96, 0.98, 1, 0.94) : Qt.rgba(0.09, 0.14, 0.2, 0.88)
-
-    property color headerInkMuted: lightHeaderPalette ? Qt.rgba(0.87, 0.91, 0.98, 0.76) : Qt.rgba(0.2, 0.28, 0.38, 0.62)
-    property color headerErrorInk: lightHeaderPalette ? Qt.rgba(1, 0.79, 0.82, 0.96) : Qt.rgba(0.62, 0.14, 0.18, 0.88)
-    property real currentEpoch: Math.floor(Date.now() / 1000)
+    property int contentMargin: M3Tokens.padding.large
+    property int headerHeight: M3Tokens.dp(66)
+    readonly property bool lightHeaderPalette: currentIsNight()
+    readonly property color dayInk: Qt.rgba(0.06, 0.11, 0.18, 1)
+    readonly property color nightInk: Qt.rgba(0.98, 0.99, 1, 1)
+    readonly property color headerInk: lightHeaderPalette ? nightInk : dayInk
+    readonly property color headerInkMuted: Qt.alpha(headerInk, 0.86)
+    readonly property color headerBackdrop: Qt.alpha(lightHeaderPalette ? dayInk : nightInk, 0.32)
+    readonly property color headerErrorInk: lightHeaderPalette ? Qt.rgba(1, 0.86, 0.88, 1) : Qt.rgba(0.45, 0.07, 0.10, 1)
+    readonly property real currentEpoch: Math.floor((root.foreground ? TimeService.now : Date.now()) / 1000)
 
     function modelCount(model) {
         return WeatherChartMath.modelCount(model);
@@ -225,14 +248,26 @@ Item {
 
     onForegroundChanged: {
         if (root.foreground)
-            root.currentEpoch = Math.floor(Date.now() / 1000);
+            TimeService.refreshNow();
     }
 
-    Timer {
-        interval: 60000
-        running: root.foreground
-        repeat: true
-        onTriggered: root.currentEpoch = Math.floor(Date.now() / 1000)
+    // Reserve the exact card geometry before loading. The first visit to a
+    // new viewport creates its content, subsequent scrolls retain tab state.
+    component ForecastLoader: Loader {
+        id: forecast
+        readonly property real viewportY: flick.contentY - contentColumn.y
+        readonly property bool inView: y + height >= viewportY && y <= viewportY + flick.height
+        readonly property bool nearby: y + height >= viewportY - 160 && y <= viewportY + flick.height + 160
+        property bool visited: false
+        width: contentColumn.width
+        // Column positions are all zero until its first layout pass.
+        active: root.presentationActive && root.hasForecast && y > 0 && flick.height > 0 && (nearby || visited)
+        asynchronous: true
+        onLoaded: visited = true
+        onActiveChanged: {
+            if (!active)
+                visited = false;
+        }
     }
 
     Rectangle {
@@ -260,7 +295,7 @@ Item {
                 night: root.currentIsNight()
                 rainBounceY: flick.y + dailyForecastCard.y - flick.contentY
                 scrollProgress: Math.max(0, Math.min(1, flick.contentY / 340))
-                animate: root.presentationActive
+                animate: root.presentationActive && root.hasForecast
             }
 
             layer.effect: OpacityMask {
@@ -270,6 +305,19 @@ Item {
                     height: weatherPanel.height
                     radius: weatherPanel.radius
                 }
+            }
+        }
+
+        // Preserve ink contrast as clouds and gradients move behind the header.
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            height: fixedHeader.y + fixedHeader.height + root.contentMargin * 3
+            gradient: Gradient {
+                GradientStop { position: 0; color: root.headerBackdrop }
+                GradientStop { position: 0.72; color: root.headerBackdrop }
+                GradientStop { position: 1; color: Qt.alpha(root.headerBackdrop, 0) }
             }
         }
 
@@ -287,14 +335,49 @@ Item {
             headerInk: root.headerInk
             headerInkMuted: root.headerInkMuted
             headerErrorInk: root.headerErrorInk
+            headerBackdrop: root.headerBackdrop
             headerHeight: root.headerHeight
             contentMargin: root.contentMargin
             onEditRequested: ActionGateway.requestSettingsOpen("language-region.section.region-weather-location")
             onRefreshRequested: root.weatherSource.refresh()
         }
 
+        ColumnLayout {
+            visible: !root.hasForecast
+            anchors.centerIn: flick
+            width: flick.width
+            spacing: M3Tokens.spacing.medium
+
+            MaterialSymbol {
+                Layout.alignment: Qt.AlignHCenter
+                visible: flick.height > M3Tokens.dp(144)
+                text: root.weatherSource.loading ? "hourglass_top" : "cloud_off"
+                iconSize: M3Tokens.dp(44)
+                color: root.headerInk
+            }
+
+            M3.Label {
+                Layout.fillWidth: true
+                role: "titleMedium"
+                text: root.weatherSource.loading ? I18n.tr("Refreshing") : I18n.tr("Weather unavailable")
+                color: root.headerInk
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+            }
+
+            M3.Button {
+                Layout.alignment: Qt.AlignHCenter
+                visible: !root.weatherSource.loading
+                variant: "tonal"
+                icon: "refresh"
+                text: I18n.tr("Refresh weather")
+                onClicked: root.weatherSource.refresh()
+            }
+        }
+
         SidebarFlickable {
             id: flick
+            visible: root.hasForecast
             refreshEnabled: root.foreground && !root.weatherSource.loading
             refreshing: root.weatherSource.loading
             onRefreshRequested: root.weatherSource.refresh()
@@ -331,64 +414,70 @@ Item {
                     weatherCode: root.weatherSource.currentWeatherCode
                     iconName: root.weatherSource.currentIconName
                     night: root.currentIsNight()
-                    presentationActive: root.presentationActive
-                    viewportContentY: flick.contentY
+                    presentationActive: root.presentationActive && root.hasForecast
+                    viewportContentY: flick.contentY - contentColumn.y
                     viewportHeight: flick.height
                     detailExpansion: flick.detailExpansion
                     headerInk: root.headerInk
                 }
 
-                DailyForecastTrendCard {
+                ForecastLoader {
                     id: dailyForecastCard
-
-                    width: parent.width
                     height: 452
-                    sourceModel: root.weatherSource.dailyTrendForecast
-                    normalsSource: root.weatherSource
-                    foreground: root.presentationActive && dailyForecastCard.y + dailyForecastCard.height >= flick.contentY && dailyForecastCard.y <= flick.contentY + flick.height
+                    source: "DailyForecastTrendCard.qml"
+                    onLoaded: {
+                        item.sourceModel = Qt.binding(() => root.weatherSource.dailyTrendForecast);
+                        item.normalsSource = Qt.binding(() => root.weatherSource);
+                        item.foreground = Qt.binding(() => root.presentationActive && dailyForecastCard.inView);
+                    }
                 }
 
-                HourlyForecastTrendCard {
+                ForecastLoader {
                     id: hourlyForecastCard
-
-                    width: parent.width
                     height: 340
-                    sourceModel: root.weatherSource.hourlyForecast
-                    normalsSource: root.weatherSource
-                    foreground: root.presentationActive && hourlyForecastCard.y + hourlyForecastCard.height >= flick.contentY && hourlyForecastCard.y <= flick.contentY + flick.height
+                    source: "HourlyForecastTrendCard.qml"
+                    onLoaded: {
+                        item.sourceModel = Qt.binding(() => root.weatherSource.hourlyForecast);
+                        item.normalsSource = Qt.binding(() => root.weatherSource);
+                        item.foreground = Qt.binding(() => root.presentationActive && hourlyForecastCard.inView);
+                    }
                 }
 
-                WeatherDetailsGrid {
-                    id: detailsGrid
-
-                    width: parent.width
-                    weatherSource: root.weatherSource
-                    today: root.today()
-                    currentEpoch: root.currentEpoch
-                    presentationActive: root.presentationActive
-                    viewportContentY: flick.contentY
-                    viewportHeight: flick.height
-                    sectionExpansion: flick.sectionExpansion
-                    precipitationValue: root.precipitationValueText()
-                    precipitationDescription: root.precipitationDescriptionText()
-                    windValue: root.fmtSpeed(root.weatherSource.currentWindSpeedMs)
-                    windDetail: I18n.tr("Gusts ") + root.fmtSpeed(root.weatherSource.currentWindGustsMs) + " · " + root.directionLabel(root.weatherSource.currentWindDirection)
-                    windAccent: root.windAccent(root.weatherSource.currentWindSpeedMs)
-                    aqiSummary: root.aqiSummary()
-                    humidityText: root.fmtPercent(root.weatherSource.currentRelativeHumidity)
-                    dewPointText: root.fmtTemp(root.weatherSource.currentDewPointC)
-                    humidityAccent: root.humidityWaveAccent()
-                    uvLevelText: root.uvLevel(root.weatherSource.currentUvIndex)
-                    uvBucket: root.uvIndexBucket(root.weatherSource.currentUvIndex)
-                    pressureText: root.pressureValueText(root.weatherSource.currentPressureHpa)
-                    sunRiseText: root.fmtTime(root.today().sunrise)
-                    sunSetText: root.fmtTime(root.today().sunset)
-                    moonRiseText: root.fmtTime(root.today().moonrise)
-                    moonSetText: root.fmtTime(root.today().moonset)
+                ForecastLoader {
+                    id: detailsLoader
+                    readonly property var gridSpec: WeatherViewMath.detailsLayout(width, M3Tokens.scaledSize(174), contentColumn.spacing)
+                    height: gridSpec.height
+                    sourceComponent: WeatherDetailsGrid {
+                        columns: detailsLoader.gridSpec.columns
+                        cardSize: detailsLoader.gridSpec.card
+                        contentTop: detailsLoader.y
+                        weatherSource: root.weatherSource
+                        today: root.today()
+                        currentEpoch: root.currentEpoch
+                        presentationActive: root.presentationActive
+                        viewportContentY: detailsLoader.viewportY
+                        viewportHeight: flick.height
+                        sectionExpansion: flick.sectionExpansion
+                        precipitationValue: root.precipitationValueText()
+                        precipitationDescription: root.precipitationDescriptionText()
+                        windValue: root.fmtSpeed(root.weatherSource.currentWindSpeedMs)
+                        windDetail: I18n.tr("Gusts ") + root.fmtSpeed(root.weatherSource.currentWindGustsMs) + " · " + root.directionLabel(root.weatherSource.currentWindDirection)
+                        windAccent: root.windAccent(root.weatherSource.currentWindSpeedMs)
+                        aqiSummary: root.aqiSummary()
+                        humidityText: root.fmtPercent(root.weatherSource.currentRelativeHumidity)
+                        dewPointText: root.fmtTemp(root.weatherSource.currentDewPointC)
+                        humidityAccent: root.humidityWaveAccent()
+                        uvLevelText: root.uvLevel(root.weatherSource.currentUvIndex)
+                        uvBucket: root.uvIndexBucket(root.weatherSource.currentUvIndex)
+                        pressureText: root.pressureValueText(root.weatherSource.currentPressureHpa)
+                        sunRiseText: root.fmtTime(root.today().sunrise)
+                        sunSetText: root.fmtTime(root.today().sunset)
+                        moonRiseText: root.fmtTime(root.today().moonrise)
+                        moonSetText: root.fmtTime(root.today().moonset)
+                    }
                 }
 
                 Item {
-
                     width: 1
                     height: 26
                 }

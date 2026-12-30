@@ -50,7 +50,7 @@ console.log(JSON.stringify({
   ], {pinned: 0, image: 1, link: 1, code: 0, color: 0, file: 0}, "image").map(c => c.value)
 }));
 """)
-        self.assertEqual(out["counts"], {"pinned": 1, "image": 1, "link": 1, "code": 1, "color": 1, "file": 1})
+        self.assertEqual(out["counts"], {"text": 2, "pinned": 1, "image": 1, "link": 1, "code": 1, "color": 1, "file": 1})
         self.assertEqual(out["effective"], ["link", "pinned", "all", "all"])
         self.assertEqual(out["visible"], ["all", "image", "link"])
 

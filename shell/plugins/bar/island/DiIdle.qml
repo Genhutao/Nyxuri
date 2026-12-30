@@ -250,6 +250,8 @@ Item {
                 // The ClockContent vertical stack keys off the edge; the
                 // owning bar's position is the single truth.
                 edge: di.barAxes.position
+                crossSize: diIdleRoot.railFace ? di.railCrossSize : di.pillHeight
+                surfaceColor: PersonalizationConfig.resolvedBarSurfaceColor(Appearance.colors.colLayer0, di.barAxes)
             }
         }
 
@@ -308,7 +310,10 @@ Item {
     readonly property real avatarBlockHeight: diIdleRoot.showAvatar ? avatarRect.y + avatarRect.height + 8 : 8
     readonly property real avatarBlockWidth: diIdleRoot.showAvatar ? avatarRect.width + (di.isMaterial ? 0 : 4) : 0
     readonly property real satelliteWidth: satelliteLoader.item ? satelliteLoader.item.implicitWidth : 0
-    readonly property real computedIdleWidth: diIdleRoot.avatarBlockWidth + 10 + diIdleRoot.satelliteWidth + 10 + statusIconsRow.implicitWidth + 10
+    // A centred clock needs equal clearances, even with a single avatar or
+    // an asymmetric strip of status icons. Keep its optical centre fixed.
+    readonly property real computedIdleWidth: diIdleRoot.satelliteWidth + 2 * (M3Tokens.spacing.small
+                                             + Math.max(diIdleRoot.avatarBlockWidth, statusIconsRow.implicitWidth + 10))
     readonly property real computedRailLength: {
         if (!diIdleRoot.railFace)
             return 0;

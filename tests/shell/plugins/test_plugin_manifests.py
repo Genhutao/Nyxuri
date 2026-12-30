@@ -329,6 +329,16 @@ class TestThirdPartyHeart(unittest.TestCase):
         for organ in self.ORGANS:
             self.assertIn(organ, heart, f"heart organ missing: {organ}")
 
+    def test_optional_plugin_watch_is_bound_to_the_shell_lifetime(self):
+        source = read("services", "PluginRegistry.qml")
+        self.assertIn("command -v inotifywait >/dev/null || exit 127", source)
+        self.assertIn("if (exitCode === 127)", source)
+        self.assertIn("command -v setpriv >/dev/null || exit 1", source)
+        self.assertIn('exitCode === 0 ? ["setpriv", "--pdeathsig", "TERM"] : []', source)
+        self.assertIn('prefix.concat(["inotifywait", "-m", "-r", "-q", "-e", '
+                      '"close_write,create,delete,move", "--format", "%w%f", registry.pluginsDir])', source)
+        self.assertIn('[[ $parent == 1 ||', source)
+
     def test_shell_json_machinery_stays_gone(self):
         heart = read("services", "PluginRegistry.qml")
         # The guard audits code, not prose — the trim-map comment names what

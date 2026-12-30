@@ -150,7 +150,9 @@ Item {
     }
 
     function startTransition() {
-        if (!root.transitionsEnabled) {
+        // ShaderEffectSource.hideSource must never hide both viewports on a
+        // software scene graph. The next image has already finished decoding.
+        if (!root.transitionsEnabled || root.GraphicsInfo.api === GraphicsInfo.Software) {
             root.setImmediate(root.nextSource);
             return;
         }

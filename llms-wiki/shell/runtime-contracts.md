@@ -22,6 +22,24 @@ Shell 宿主（`shell/shell.qml`）保持极致精简，只承担：装配（`Sl
 - **第三方侧栏面板**：`kinds=["sidebar"]` 的插件由 `SidebarHostWindow.extensionPanels` 以 `file://` 装载，注入 `roleId`/`panelWidth`/`panelScreen`；`WidgetState.refreshExtensionRoles` 把 `PluginRegistry.sidebarPanels` 注入 `SidebarPolicy.setExtensionRoles`（与一方角色共用同边互斥、关闭、状态投影与 `sidebar` IPC target），禁用/卸载时面板与状态自动回收；扩展角色无设置位置选择器与 overview mask 槽位。
 - **共享层与插件独立 i18n**：`shell.qml` 顶层闭包保证 `qs.commons` / `qs.commons.cards` / `qs.commons.cards.cookieclock` / `qs.commons.i18n` / `qs.ui` / `qs.ui.m3` / `qs.ui.preferences` / `qs.ui.legacy` / `qs.services` / `qs.services.cards` 对树外 `file://` 插件稳定可见。插件可在自身目录携带 `i18n/<lang>.toml`，由 `PluginRegistry` 单次扫描并经 `I18nService` 增量合并至全局词典（`Translations.mergeTranslations`）。
 
+## Spotlight 与剪贴板的键盘操作
+
+### Spotlight
+
+- 中央面板的 `Ctrl+0/1/2/3` 依次切到综合搜索、应用、壁纸、文件。中央和边缘面板都支持 `PageUp`、`PageDown` 按可见行数翻页，`Alt+1…9` 直接执行前九条结果。文件模式下用 `Ctrl+Enter` 在文件管理器里定位，`Ctrl+Shift+C` 复制路径。
+- 在综合搜索或边缘面板的应用页输入 `=45+312`，也可以用 `/calc` 或 `spotlight command calc` 进入计算器。按 `Enter` 复制结果。只有显式算式会发给已有的 `tool calculator` 算术解析器，最长 256 个字符。输入停止 220 ms 后发起计算，3 秒超时，过期结果不能复制。
+- 边缘面板可直接粘贴 `/files report`、`/find-settings font`、`/actions theme` 或 `/search query`。输入 `/` 先看候选命令。应用搜索可跨名称与分类匹配多个词，完整短语优先。
+
+### 剪贴板
+
+- 在列表或分栏里按 `Tab`、`Shift+Tab` 切换可见分类。多个搜索词可分别匹配正文、文件名和 MIME 类型，整段加英文双引号可连续匹配。搜索只覆盖已有预览、已读取的详情和置顶文本，停输后最多补读最近 30 条中的普通文本。预览最多保留前 65,536 个字符。
+- `Ctrl+M` 选中或取消当前文本，`Shift+↑/↓` 沿当前布局扩选。选择顺序显示在卡片编号里，筛选后隐藏的已选记录仍会合并。多选时可用 `Alt+1…9` 切换前九项，或在搜索框为空时按空格切换当前项。`Ctrl+,` 循环切换换行、空格、英文逗号加空格。`Enter` 按顺序合并复制，面板保持打开，不自动粘贴。
+- 合并只接受文本和置顶文本，最多 32 条，单条不超过 256 KiB，含分隔符合计不超过 1 MiB。`clipboard-ops.py prepare-join` 通过标准输入接收编号或置顶原文，按编号完整解码，整批读取时限 5 秒。非 UTF-8、二进制、缺项、超限或超时都整批拒绝。读取期间用 `Esc` 取消或直接关窗，旧请求不会覆盖剪贴板。只有验证完成后才调用 `clipboard-copy.sh --skip-history`。
+- `Ctrl+H` 在当前 Shell 会话内隐藏或显示记录，关窗重开仍保持隐藏，后台继续收集新复制的内容。遮蔽仅用于避免屏幕展示，无法替代密码管理器的敏感剪贴板标记。
+- 单条删除后 5.5 秒内可用 `Ctrl+Z` 撤销。编辑搜索词时 `Del` 和 `Ctrl+Z` 留给输入框。`Shift+Del` 需再次按下才清空全部未置顶历史，长按不会越过确认。`Home`、`End` 在搜索为空时跳到首尾，`PageUp`、`PageDown` 按页导航。
+
+验收时用隔离的 Wayland 会话与合成记录，检查 `wl-paste -n` 的完整字节、取消时剪贴板不变、重开后的遮蔽状态与 `spotlight lifecycle` 的结果树卸载。键盘、排序、解码和撤销用例在 `tests/shell/runtime/test_launcher_interactions.py`、`tests/shell/runtime/test_spotlight_search_provider.py` 和 `tests/shell/clipboard/`。
+
 ## Quickshell 0.3.2 平台约束
 
 以下约束基于 Quickshell 0.3.2 实测（升级运行时或切至 `qs-rs` 后须重新回归）：

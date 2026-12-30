@@ -13,9 +13,9 @@ Item {
     required property var results
     required property int selectedIndex
     property string query: ""
-    property string error: ""
+    property bool quickKeys: false
     property real layoutWidth: width
-    property real viewportMaskRadius: NexusStyle.rounding.large
+    property real viewportMaskRadius: M3Tokens.shape.large
     property real bottomSpacer: 0
 
     readonly property var capacities: ({
@@ -27,7 +27,7 @@ Item {
     readonly property real rowsHeight: {
         const count = Math.min(maxVisibleRows, results.length);
         const listH = count > 0 ? count * (style.resultRowHeight + style.resultRowSpacing) - style.resultRowSpacing : 0;
-        return listH + (error !== "" ? 32 : 0);
+        return listH;
     }
 
     signal selectionRequested(int index)
@@ -41,26 +41,11 @@ Item {
         return Math.max(0, Math.min(results.length - 1, selectedIndex + (direction === "up" ? -1 : 1)));
     }
 
-    StyledText {
-        id: errorLabel
-        width: parent.width
-        height: visible ? 32 : 0
-        visible: root.error !== ""
-        text: root.error
-        textFormat: Text.PlainText
-        color: Appearance.colors.colError
-        font.family: Fonts.ui
-        font.pixelSize: NexusStyle.font.bodySmall
-        elide: Text.ElideRight
-        verticalAlignment: Text.AlignVCenter
-    }
-
     CaelestiaResultList {
-        anchors.top: errorLabel.bottom
-        anchors.bottom: parent.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
+        anchors.fill: parent
         results: root.results
+        style: root.style
+        quickKeys: root.quickKeys
         selectedIndex: root.selectedIndex
         query: root.query
         unifiedSearch: true

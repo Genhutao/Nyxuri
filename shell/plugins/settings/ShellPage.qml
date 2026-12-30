@@ -501,6 +501,7 @@ NexusPageBase {
                     PreferenceAction {
                         icon: "download"
                         text: I18n.tr("Export sanitized diagnostics")
+                        enabled: !ShellControlService.exportingDiagnostics
                         subtext: I18n.tr("Writes a filtered JSON file to the cache directory; no environment variables or configuration contents are included.")
                         onClicked: ShellControlService.exportDiagnostics()
                     }

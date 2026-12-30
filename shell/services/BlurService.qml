@@ -25,16 +25,6 @@ Singleton {
     signal integrationConfigured
     signal integrationFailed(string message)
 
-    // Publish region-blur capability into the shared layer, which cannot read
-    // config or probe the compositor itself. On compositors that blur via
-    // layer rules (e.g. Umbriel), supportsRegions stays false so surfaces
-    // leave ext-background-effect-v1 regions unset.
-    Binding {
-        target: Appearance
-        property: "compositorBlurEnabled"
-        value: root.enabled
-    }
-
     function backgroundColor(baseColor) {
         return Appearance.applyAlpha(baseColor, PersonalizationConfig.shellBackgroundOpacity);
     }

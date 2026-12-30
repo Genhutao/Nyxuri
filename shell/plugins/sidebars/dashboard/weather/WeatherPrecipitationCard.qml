@@ -64,7 +64,7 @@ WeatherInsightCard {
         label = label.replace(I18n.tr("Total rainfall"), I18n.tr("Precipitation"));
         label = label.replace(I18n.tr("Total precipitation"), I18n.tr("Precipitation"));
         label = label.replace(I18n.tr("Total"), "");
-        return label;
+        return label.trim();
     }
 
     function animatedValueText() {
@@ -88,7 +88,7 @@ WeatherInsightCard {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
         anchors.topMargin: 24
-        width: Math.min(headerLabel.implicitWidth + 32, Math.max(0, parent.width - 64))
+        width: Math.min(headerLabel.implicitWidth + 32, Math.max(0, parent.width - 40))
         height: 24
         spacing: 8
 
@@ -119,10 +119,10 @@ WeatherInsightCard {
             width: Math.max(0, cardHeader.width - 32)
             height: cardHeader.height
             verticalAlignment: Text.AlignVCenter
-            fontSizeMode: Text.HorizontalFit
-            minimumPixelSize: 14
             elide: Text.ElideRight
-            text: I18n.tr("Precipitation amount")
+            text: I18n.tr("Precipitation")
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: M3Tokens.dp(11)
             color: root.mutedInk
             font.family: Fonts.expressive
             font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyLarge.size)
@@ -187,9 +187,11 @@ WeatherInsightCard {
         anchors.rightMargin: 16
         anchors.topMargin: 8
         text: root.footerText
+        maximumLineCount: 2
+        wrapMode: Text.WordWrap
         color: root.ink
         font.family: Fonts.expressive
-        font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyLarge.size)
+        font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyMedium.size)
         font.bold: true
         elide: Text.ElideRight
     }

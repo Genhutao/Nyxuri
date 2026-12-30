@@ -2,13 +2,13 @@ import QtQuick
 import Qt5Compat.GraphicalEffects
 import "../../../commons/SidebarPolicy.js" as SidebarPolicy
 import qs.commons
+import qs.commons.i18n
 import qs.services
 import qs.ui
 import qs.ui.m3 as M3
 import "../common"
 import "./notifications"
 import "./infotools"
-import "./weather"
 
 // M3 Expressive Side Sheet Dashboard (default left, default 420dp wide, full height).
 // Unified single-container architecture in both framed and frameless modes:
@@ -48,7 +48,6 @@ Item {
     readonly property real rightClearance: outerMargin + (root.onLeft ? 0 : railInset)
 
     readonly property real layoutHeight: height > 0 ? height : (panelScreen ? panelScreen.height : 0)
-    readonly property real uiScale: layoutHeight > 0 ? Math.max(0.8, Math.min(1.0, layoutHeight / 1080)) : 1.0
     readonly property real configuredBaseWidth: M3Tokens.dp(PersonalizationConfig.dashboardSidebarWidth)
     readonly property real sidebarWidth: Math.round(Math.min(configuredBaseWidth, Math.max(0, width - leftClearance - rightClearance)))
     property real _availableHeightValue: 0
@@ -79,7 +78,7 @@ Item {
     property bool presentationOpen: false
     readonly property real revealProgress: revealController.spatialProgress
     readonly property bool contentReady: true
-    readonly property bool contentOperational: root.panelPresented
+    readonly property bool contentOperational: root.panelPresented && root.presentationOpen && root.presentationAllowed
     readonly property int instantiatedViewCount: (weatherLoader.item ? 1 : 0) + (notificationLoader.item ? 1 : 0) + (toolsLoader.item ? 1 : 0)
     readonly property real cardX: root.onLeft ? root.leftClearance : root.width - root.rightClearance - root.sidebarWidth
 
@@ -137,7 +136,7 @@ Item {
             return;
         const idx = Math.max(0, views.findIndex(v => v.id === root.activeView));
         const next = (idx + delta + views.length) % views.length;
-        WidgetState.setSidebarView(root.roleId, views[next].id);
+        tabBar.selectTab(next, true);
     }
 
     Component.onCompleted: {
@@ -198,7 +197,7 @@ Item {
         revealProgress: root.revealProgress
         spatialProgress: revealController.spatialProgress
         effectsProgress: revealController.effectsProgress
-        uiScale: root.uiScale
+        uiScale: Math.max(0.5, Math.min(1, root.sidebarWidth / M3Tokens.dp(272)))
         contentPadding: 0
         blurEnabled: PersonalizationConfig.sidebarBlurEnabled
         x: root.cardX
@@ -227,6 +226,7 @@ Item {
             id: viewHost
             z: 1
             anchors.fill: parent
+            enabled: root.contentOperational
 
             // --- Notifications ---
             Item {
@@ -295,7 +295,7 @@ Item {
                 Item {
                     id: weatherMaskWrap
                     anchors.fill: parent
-                    layer.enabled: root.isWeatherView
+                    layer.enabled: root.panelPresented && root.isWeatherView && weatherLoader.item !== null
                     layer.effect: OpacityMask {
                         maskSource: Rectangle {
                             width: weatherMaskWrap.width
@@ -310,7 +310,33 @@ Item {
                         anchors.fill: parent
                         active: root.contentRetained && root.isWeatherView
                         asynchronous: true
-                        sourceComponent: weatherComponent
+                        source: "weather/WeatherView.qml"
+                        onLoaded: {
+                            // Inject the preview source before activating the live lease.
+                            item.embedded = true;
+                            item.topChromeInset = Qt.binding(() => tabBar.height);
+                            item.weatherSourceOverride = Qt.binding(() => root.weatherSourceOverride);
+                            item.foreground = Qt.binding(() => root.panelPresented && root.isWeatherView);
+                            item.presentationActive = Qt.binding(() => root.panelPresented && root.isWeatherView);
+                        }
+                    }
+
+                    Loader {
+                        anchors.centerIn: parent
+                        active: root.contentOperational && weatherLoader.status === Loader.Loading
+                        sourceComponent: M3.LoadingIndicator {
+                            accessibleName: I18n.tr("Loading…")
+                        }
+                    }
+
+                    M3.Label {
+                        anchors.centerIn: parent
+                        width: parent.width - M3Tokens.padding.large * 2
+                        visible: weatherLoader.status === Loader.Error
+                        role: "titleMedium"
+                        text: I18n.tr("Weather unavailable")
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
                     }
                 }
             }
@@ -327,6 +353,9 @@ Item {
             roleId: root.roleId
             screenName: root.panelScreen ? root.panelScreen.name : ""
             foreground: root.contentOperational
+            bodyFocusTarget: root.isInfoView ? root.notificationList?.firstFocusItem ?? null
+                : root.isToolsView ? root.toolsPane?.firstFocusItem ?? null
+                : root.weatherView?.firstFocusItem ?? null
             overlayMode: root.isWeatherView && weatherLoader.item !== null
             overlayInk: weatherLoader.item ? weatherLoader.item.headerInk : M3Tokens.color.m3primary
             overlayInkMuted: weatherLoader.item ? weatherLoader.item.headerInkMuted : M3Tokens.color.m3onSurfaceVariant
@@ -337,6 +366,7 @@ Item {
         id: notificationListComponent
         NotificationList {
             anchors.fill: parent
+            foreground: root.panelPresented && root.isInfoView
         }
     }
 
@@ -345,17 +375,8 @@ Item {
         ToolsPane {
             anchors.fill: parent
             active: root.contentOperational && root.isToolsView
+            presentationActive: root.panelPresented && root.isToolsView
         }
     }
 
-    Component {
-        id: weatherComponent
-        WeatherView {
-            embedded: true
-            topChromeInset: tabBar.height
-            weatherSourceOverride: root.weatherSourceOverride
-            foreground: root.contentOperational && root.isWeatherView
-            presentationActive: root.contentOperational && root.isWeatherView
-        }
-    }
 }

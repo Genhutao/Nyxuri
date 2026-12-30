@@ -15,7 +15,9 @@ Item {
     id: root
 
     property bool active: false
+    property bool presentationActive: true
     readonly property int tabIndex: InfoDrawerState.selectedTab
+    readonly property Item firstFocusItem: secondaryButtons.count > root.tabIndex ? secondaryButtons.itemAt(root.tabIndex) : null
     readonly property var tabs: [
         { "id": 0, "label": I18n.tr("Planner") },
         { "id": 1, "label": I18n.tr("Pomodoro") },
@@ -29,11 +31,21 @@ Item {
     property real rightEdge: root.targetRight
     property bool _ready: false
 
-    function setTabIndex(index) {
-        InfoDrawerState.setSelectedTab(index);
+    function setTabIndex(index, moveFocus = false) {
+        const target = (index + root.tabs.length) % root.tabs.length;
+        InfoDrawerState.setSelectedTab(target);
+        if (moveFocus)
+            secondaryButtons.itemAt(target)?.forceActiveFocus(Qt.TabFocusReason);
     }
 
     focus: active
+
+    Keys.onPressed: event => {
+        if (root.tabIndex === 0 && event.key === Qt.Key_N && event.modifiers === Qt.NoModifier && todoCard.item && !todoCard.item.showAddDialog) {
+            todoCard.item.showAddDialog = true;
+            event.accepted = true;
+        }
+    }
 
     Component.onCompleted: Qt.callLater(() => {
         if (root)
@@ -56,27 +68,6 @@ Item {
         }
     }
 
-    onActiveChanged: {
-        if (active) {
-            if (root.tabIndex !== 0 && timerLoader.item)
-                Qt.callLater(() => timerLoader.item.forceActiveFocus());
-            else if (calendarCard.item)
-                Qt.callLater(() => calendarCard.item.forceActiveFocus());
-        }
-    }
-
-    Keys.onPressed: event => {
-        if (event.modifiers !== Qt.ControlModifier)
-            return;
-        if (event.key === Qt.Key_PageDown) {
-            root.setTabIndex((root.tabIndex + 1) % root.tabs.length);
-            event.accepted = true;
-        } else if (event.key === Qt.Key_PageUp) {
-            root.setTabIndex((root.tabIndex + root.tabs.length - 1) % root.tabs.length);
-            event.accepted = true;
-        }
-    }
-
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
@@ -84,6 +75,7 @@ Item {
         // Single flush M3 Secondary Tabs row
         Item {
             id: secondaryTabBar
+            Accessible.role: Accessible.PageTabList
             Layout.fillWidth: true
             Layout.preferredHeight: M3Tokens.dp(40)
 
@@ -118,6 +110,7 @@ Item {
                 anchors.bottom: secondaryDivider.top
 
                 Repeater {
+                    id: secondaryButtons
                     model: root.tabs
 
                     delegate: Item {
@@ -127,14 +120,28 @@ Item {
 
                         width: root.segmentWidth
                         height: parent.height
+                        activeFocusOnTab: selected || activeFocus
                         Accessible.role: Accessible.PageTab
                         Accessible.name: modelData.label
+                        Accessible.selected: selected
+                        Accessible.focusable: root.active
+                        Accessible.onPressAction: root.setTabIndex(modelData.id, true)
+                        Keys.onLeftPressed: root.setTabIndex(modelData.id - 1, true)
+                        Keys.onRightPressed: root.setTabIndex(modelData.id + 1, true)
+                        Keys.onPressed: event => {
+                            if (event.key === Qt.Key_Home || event.key === Qt.Key_End) {
+                                root.setTabIndex(event.key === Qt.Key_Home ? 0 : root.tabs.length - 1, true);
+                                event.accepted = true;
+                            }
+                        }
 
                         M3.StateLayer {
                             id: secState
                             anchors.fill: parent
-                            radius: M3Tokens.shape.none
+                            radius: M3Tokens.shape.medium
                             hovered: secMouse.containsMouse
+                            focused: secTab.activeFocus
+                            focusInset: true
                             pressed: secMouse.pressed
                             color: secTab.selected ? M3Tokens.color.m3onSurface : M3Tokens.color.m3onSurfaceVariant
                         }
@@ -174,7 +181,8 @@ Item {
         }
 
         // --- Planner mode: Calendar + To-do unified vertical stack ---
-        ColumnLayout {
+        StyledFlickable {
+            id: planner
             visible: root.tabIndex === 0
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -182,10 +190,19 @@ Item {
             Layout.leftMargin: M3Tokens.padding.large
             Layout.rightMargin: M3Tokens.padding.large
             Layout.bottomMargin: M3Tokens.padding.large
-            spacing: M3Tokens.spacing.medium
+            clip: true
+            contentWidth: width
+            contentHeight: taskSurface.y + taskSurface.height
+            interactive: contentHeight > height
+            boundsBehavior: Flickable.StopAtBounds
+
+            function revealTasks() {
+                contentY = Math.max(0, contentHeight - height);
+            }
 
             M3.Surface {
-                Layout.fillWidth: true
+                id: calendarSurface
+                width: planner.width
                 implicitHeight: calendarCard.item ? (calendarCard.item.implicitHeight + M3Tokens.padding.small * 2) : M3Tokens.dp(272)
                 radius: M3Tokens.shape.large
                 animateRadius: false
@@ -196,13 +213,20 @@ Item {
                     anchors.fill: parent
                     anchors.margins: M3Tokens.padding.small
                     active: root.tabIndex === 0
+                    asynchronous: true
                     sourceComponent: calendarComponent
+                    onActiveFocusChanged: {
+                        if (activeFocus)
+                            planner.contentY = 0;
+                    }
                 }
             }
 
             M3.Surface {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
+                id: taskSurface
+                y: calendarSurface.height + M3Tokens.spacing.medium
+                width: planner.width
+                height: Math.max(M3Tokens.dp(236), planner.height - y)
                 radius: M3Tokens.shape.large
                 animateRadius: false
                 surfaceColor: M3Tokens.color.m3surfaceContainerHigh
@@ -213,6 +237,10 @@ Item {
                     anchors.margins: M3Tokens.padding.medium
                     active: root.tabIndex === 0
                     sourceComponent: todoComponent
+                    onActiveFocusChanged: {
+                        if (activeFocus)
+                            planner.revealTasks();
+                    }
                 }
             }
         }
@@ -229,10 +257,6 @@ Item {
             Layout.bottomMargin: M3Tokens.padding.large
             active: root.tabIndex === 1 || root.tabIndex === 2
             sourceComponent: timerComponent
-            onLoaded: {
-                if (root.active && item)
-                    Qt.callLater(() => item.forceActiveFocus());
-            }
         }
     }
 
@@ -240,19 +264,27 @@ Item {
         id: calendarComponent
         CalendarWidget {
             compact: true
+            wheelEnabled: !planner.interactive
         }
     }
 
     Component {
         id: todoComponent
-        TodoWidget {}
+        TodoWidget {
+            onShowAddDialogChanged: {
+                if (showAddDialog)
+                    planner.revealTasks();
+            }
+        }
     }
 
     Component {
         id: timerComponent
         TimerWidget {
             currentTab: root.tabIndex === 2 ? 1 : 0
+            presentationActive: root.presentationActive
             shortcutsEnabled: root.active && root.tabIndex !== 0
+            tabFocused: root.firstFocusItem?.activeFocus ?? false
             onTabChangeRequested: idx => root.setTabIndex(idx === 1 ? 2 : 1)
         }
     }

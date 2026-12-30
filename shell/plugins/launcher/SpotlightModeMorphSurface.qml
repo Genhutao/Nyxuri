@@ -18,10 +18,11 @@ Item {
     required property real buttonGap
     required property real blurEdgeInset
 
-    property color surfaceColor: Appearance.colors.colSurfaceContainerHigh
-    property color shadowColor: Appearance.colors.colShadow
+    property color surfaceColor: M3Tokens.color.m3surfaceContainerHigh
+    property color shadowColor: M3Tokens.color.m3shadow
     property real shadowBlur: 0.72
     property real shadowVerticalOffset: 7
+    readonly property bool simpleSurface: GraphicsInfo.api === GraphicsInfo.Software || surfaceSource.status === ShaderEffect.Error
     readonly property var blurRegionItems: [mainBlurRegion, button0BlurRegion, button1BlurRegion, button2BlurRegion, neck0BlurRegion, neck1BlurRegion, neck2BlurRegion]
 
     // The pill leads the motion; the trailing buttons follow with progressively
@@ -139,6 +140,7 @@ Item {
     }
 
     MultiEffect {
+        visible: !root.simpleSurface
         anchors.fill: surfaceSource
         source: surfaceSource
         opacity: root.surfaceColor.a
@@ -148,6 +150,23 @@ Item {
         shadowBlur: root.shadowBlur
         shadowVerticalOffset: root.shadowVerticalOffset
         shadowHorizontalOffset: 0
+    }
+
+    // The Qt software renderer cannot draw ShaderEffect or MultiEffect. Keep
+    // the same hit regions, geometry and opacity without the GPU-only blend.
+    Repeater {
+        model: root.simpleSurface ? 4 : 0
+        delegate: Rectangle {
+            required property int index
+            readonly property vector4d shape: index === 0 ? root.mainShape : root.buttonShapes[index - 1]
+            x: shape.x - width / 2
+            y: shape.y - height / 2
+            width: Math.max(0, shape.z)
+            height: Math.max(0, shape.w)
+            radius: Math.min(width, height) / 2
+            color: root.surfaceColor
+            antialiasing: true
+        }
     }
 
     component ShapeBlurRegion: Item {
@@ -185,20 +204,20 @@ Item {
         id: neck0BlurRegion
         shape: root.neckBlurShape(0)
         inset: 0
-        radius: 0
+        radius: M3Tokens.shape.none
     }
 
     ShapeBlurRegion {
         id: neck1BlurRegion
         shape: root.neckBlurShape(1)
         inset: 0
-        radius: 0
+        radius: M3Tokens.shape.none
     }
 
     ShapeBlurRegion {
         id: neck2BlurRegion
         shape: root.neckBlurShape(2)
         inset: 0
-        radius: 0
+        radius: M3Tokens.shape.none
     }
 }

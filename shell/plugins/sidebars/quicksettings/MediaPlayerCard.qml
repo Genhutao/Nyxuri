@@ -49,7 +49,7 @@ Item {
     }
 
     implicitWidth: M3Tokens.dp(376)
-    implicitHeight: expanded ? 172 : 124
+    implicitHeight: M3Tokens.dp(expanded ? 172 : 124)
 
     Behavior on implicitHeight {
         enabled: root.animationsEnabled && root.activeTracking
@@ -61,6 +61,7 @@ Item {
     onExpandedChanged: {
         if (!expanded && seekBar.seeking)
             seekBar.cancelSeek();
+        updatePositionTracking();
     }
 
     function formatTime(seconds) {
@@ -81,7 +82,7 @@ Item {
     }
 
     function updatePositionTracking() {
-        const shouldTrack = root.activeTracking && root.hasPlayer;
+        const shouldTrack = root.activeTracking && root.hasPlayer && root.expanded;
         if (shouldTrack && !trackingPosition) {
             MediaService.acquirePositionTracking();
             trackingPosition = true;
@@ -94,9 +95,12 @@ Item {
     onActiveTrackingChanged: {
         updatePositionTracking();
         syncCoverPalette();
-        if (!activeTracking)
+        if (!activeTracking) {
+            seekBar.cancelSeek();
             closeOutputs();
+        }
     }
+    onPlayerChanged: seekBar.cancelSeek()
     onHasPlayerChanged: {
         updatePositionTracking();
         syncCoverPalette();
@@ -149,7 +153,7 @@ Item {
         radius: root.cardRadius
         antialiasing: true
         visible: false
-        layer.enabled: true
+        layer.enabled: artworkLayer.layer.enabled
         layer.smooth: true
         layer.samples: 4
     }
@@ -203,7 +207,7 @@ Item {
                 sourceSize: Qt.size(768, 384)
                 opacity: root.hasReadyArt ? 1 : 0
                 visible: opacity > 0
-                layer.enabled: true
+                layer.enabled: coverImage.visible
                 layer.effect: MultiEffect {
                     autoPaddingEnabled: false
                     blurEnabled: true
@@ -275,6 +279,13 @@ Item {
         radiusAnimSpeed: M3Motion.fast
         Accessible.role: Accessible.Button
         Accessible.name: I18n.tr("Audio output")
+        Accessible.description: root.outputDeviceLabel
+        Accessible.focusable: true
+        Accessible.onPressAction: outputMenu.open()
+        activeFocusOnTab: true
+        Keys.onReturnPressed: outputMenu.open()
+        Keys.onEnterPressed: outputMenu.open()
+        Keys.onSpacePressed: outputMenu.open()
 
         M3.StateLayer {
             id: outputState
@@ -282,6 +293,7 @@ Item {
             radius: outputButton.radius
             hovered: outputMouse.containsMouse
             pressed: outputMouse.pressed
+            focused: outputButton.activeFocus
             color: root.cardOnSecondaryContainer
         }
 
@@ -303,6 +315,7 @@ Item {
                 role: "labelMedium"
                 emphasized: true
                 text: root.outputDeviceLabel
+                textFormat: Text.PlainText
                 color: root.cardOnSecondaryContainer
                 elide: Text.ElideRight
                 maximumLineCount: 1
@@ -329,6 +342,7 @@ Item {
             transformOrigin: Item.TopRight
 
             Instantiator {
+                active: outputMenu.visible
                 model: VolumeService.outputDevices
                 delegate: StyledMenuItem {
                     required property var modelData
@@ -358,7 +372,7 @@ Item {
 
         x: M3Tokens.padding.large
         y: Math.round(playButtonWrap.y + (playButtonWrap.height - implicitHeight) * 0.5)
-        width: Math.max(0, parent.width - (root.expanded ? M3Tokens.dp(96) : M3Tokens.dp(176)))
+        width: Math.max(0, (root.expanded ? playButtonWrap.x : timeline.x) - x - M3Tokens.spacing.small)
         spacing: M3Tokens.dp(2)
 
         Behavior on width {
@@ -373,6 +387,7 @@ Item {
             role: "titleMedium"
             emphasized: true
             text: root.trackTitle
+            textFormat: Text.PlainText
             color: root.cardOnSurface
             elide: Text.ElideRight
             maximumLineCount: 1
@@ -382,6 +397,7 @@ Item {
             width: parent.width
             role: "bodyMedium"
             text: root.trackArtist
+            textFormat: Text.PlainText
             color: root.cardOnSurfaceVariant
             elide: Text.ElideRight
             maximumLineCount: 1
@@ -418,6 +434,17 @@ Item {
             surfaceColor: root.isPlaying ? root.cardPrimary : root.cardSecondaryContainer
             Accessible.role: Accessible.Button
             Accessible.name: root.isPlaying ? I18n.tr("Pause") : I18n.tr("Play")
+            Accessible.focusable: interactive
+            Accessible.onPressAction: activate()
+            activeFocusOnTab: interactive
+            Keys.onReturnPressed: activate()
+            Keys.onEnterPressed: activate()
+            Keys.onSpacePressed: activate()
+
+            function activate() {
+                if (interactive && root.player)
+                    root.player.togglePlaying();
+            }
 
             M3.StateLayer {
                 id: playState
@@ -425,6 +452,7 @@ Item {
                 radius: playButton.radius
                 hovered: playMouse.containsMouse
                 pressed: playMouse.pressed
+                focused: playButton.activeFocus
                 color: root.isPlaying ? root.cardOnPrimary : root.cardOnSecondaryContainer
             }
 
@@ -445,10 +473,7 @@ Item {
                 onPressed: mouse => playState.startRipple(mouse.x, mouse.y)
                 onReleased: playState.finishRipple()
                 onCanceled: playState.clearRipple()
-                onClicked: {
-                    if (root.player)
-                        root.player.togglePlaying();
-                }
+                onClicked: playButton.activate()
             }
 
             PopupToolTip {
@@ -485,6 +510,20 @@ Item {
 
         M3.Surface {
             visible: !timeline.showTime
+            activeFocusOnTab: root.canGoPrevious
+            Accessible.role: Accessible.Button
+            Accessible.name: I18n.tr("Previous track")
+            Accessible.focusable: root.canGoPrevious
+            Accessible.onPressAction: activate()
+            Keys.onReturnPressed: activate()
+            Keys.onEnterPressed: activate()
+            Keys.onSpacePressed: activate()
+
+            function activate() {
+                if (root.canGoPrevious)
+                    MprisController.previousForPlayer(root.player);
+            }
+
             x: 0
             width: M3Tokens.dp(48)
             height: M3Tokens.dp(48)
@@ -500,6 +539,7 @@ Item {
                 radius: parent.radius
                 hovered: prevMouse.containsMouse
                 pressed: prevMouse.pressed
+                focused: parent.activeFocus
                 color: root.cardOnSurface
             }
 
@@ -520,7 +560,7 @@ Item {
                 onPressed: mouse => prevState.startRipple(mouse.x, mouse.y)
                 onReleased: prevState.finishRipple()
                 onCanceled: prevState.clearRipple()
-                onClicked: MprisController.previousForPlayer(root.player)
+                onClicked: parent.activate()
             }
         }
 
@@ -584,6 +624,20 @@ Item {
 
         M3.Surface {
             visible: !timeline.showTime
+            activeFocusOnTab: root.canGoNext
+            Accessible.role: Accessible.Button
+            Accessible.name: I18n.tr("Next track")
+            Accessible.focusable: root.canGoNext
+            Accessible.onPressAction: activate()
+            Keys.onReturnPressed: activate()
+            Keys.onEnterPressed: activate()
+            Keys.onSpacePressed: activate()
+
+            function activate() {
+                if (root.canGoNext)
+                    MprisController.nextForPlayer(root.player);
+            }
+
             x: parent.width - width
             width: M3Tokens.dp(48)
             height: M3Tokens.dp(48)
@@ -599,6 +653,7 @@ Item {
                 radius: parent.radius
                 hovered: nextMouse.containsMouse
                 pressed: nextMouse.pressed
+                focused: parent.activeFocus
                 color: root.cardOnSurface
             }
 
@@ -619,7 +674,7 @@ Item {
                 onPressed: mouse => nextState.startRipple(mouse.x, mouse.y)
                 onReleased: nextState.finishRipple()
                 onCanceled: nextState.clearRipple()
-                onClicked: MprisController.nextForPlayer(root.player)
+                onClicked: parent.activate()
             }
         }
     }

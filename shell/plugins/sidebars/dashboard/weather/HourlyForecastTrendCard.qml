@@ -12,7 +12,8 @@ Rectangle {
 
     property var sourceModel
     property var normalsSource
-    property real itemWidth: trendFlick.width > 0 ? trendFlick.width / 6 : 122
+    readonly property int visibleColumns: Math.max(1, Math.min(6, Math.floor(trendFlick.width / M3Tokens.scaledSize(60))))
+    property real itemWidth: trendFlick.width > 0 ? trendFlick.width / visibleColumns : 122
     property int maxItems: 25
     property int currentTab: 0
     property bool foreground: false
@@ -102,6 +103,7 @@ Rectangle {
         spacing: 10
 
         WeatherForecastTabsHeader {
+            compact: root.width < M3Tokens.scaledSize(360)
             Layout.fillWidth: true
             Layout.leftMargin: 14
             Layout.rightMargin: 14
@@ -409,73 +411,31 @@ Rectangle {
                 labelColor: Appearance.colors.colOnSurfaceVariant
             }
 
-            Item {
+            // Only the selected pane subscribes to model changes or builds charts.
+            Loader {
                 anchors.fill: parent
-                visible: root.currentTab === 1
-
-                HourlyAirQualityTrendPane {
-                    anchors.fill: parent
+                active: root.currentTab === 1
+                sourceComponent: HourlyAirQualityTrendPane {
                     sourceModel: root.sourceModel
                 }
             }
 
-            Item {
+            Loader {
                 anchors.fill: parent
-                visible: root.currentTab === 2
-
-                HourlyWindTrendPane {
-                    anchors.fill: parent
+                active: root.currentTab === 2
+                sourceComponent: HourlyWindTrendPane {
                     sourceModel: root.sourceModel
                 }
             }
 
-            WeatherMetricTrendPane {
+            Loader {
                 anchors.fill: parent
-                visible: root.currentTab === 3
-                sourceModel: root.sourceModel
-                metric: "uv"
-            }
-
-            WeatherMetricTrendPane {
-                anchors.fill: parent
-                visible: root.currentTab === 4
-                sourceModel: root.sourceModel
-                metric: "precipitation"
-            }
-
-            WeatherMetricTrendPane {
-                anchors.fill: parent
-                visible: root.currentTab === 5
-                sourceModel: root.sourceModel
-                metric: "feels"
-            }
-
-            WeatherMetricTrendPane {
-                anchors.fill: parent
-                visible: root.currentTab === 6
-                sourceModel: root.sourceModel
-                metric: "humidity"
-            }
-
-            WeatherMetricTrendPane {
-                anchors.fill: parent
-                visible: root.currentTab === 7
-                sourceModel: root.sourceModel
-                metric: "pressure"
-            }
-
-            WeatherMetricTrendPane {
-                anchors.fill: parent
-                visible: root.currentTab === 8
-                sourceModel: root.sourceModel
-                metric: "cloud"
-            }
-
-            WeatherMetricTrendPane {
-                anchors.fill: parent
-                visible: root.currentTab === 9
-                sourceModel: root.sourceModel
-                metric: "visibility"
+                active: root.currentTab >= 3
+                sourceComponent: WeatherMetricTrendPane {
+                    sourceModel: root.sourceModel
+                    daily: false
+                    metric: ["uv", "precipitation", "feels", "humidity", "pressure", "cloud", "visibility"][root.currentTab - 3] || "uv"
+                }
             }
         }
     }

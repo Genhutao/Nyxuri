@@ -99,6 +99,26 @@ NexusPageBase {
             "keys": "Ctrl + Shift + C"
         },
         {
+            "label": I18n.tr("Select text"),
+            "keys": "Ctrl + M"
+        },
+        {
+            "label": I18n.tr("Extend selection"),
+            "keys": "Shift + ↑ / ↓"
+        },
+        {
+            "label": I18n.tr("Change separator"),
+            "keys": "Ctrl + ,"
+        },
+        {
+            "label": I18n.tr("Copy selected text"),
+            "keys": "Enter"
+        },
+        {
+            "label": I18n.tr("Hide or show history"),
+            "keys": "Ctrl + H"
+        },
+        {
             "label": I18n.tr("Switch category"),
             "keys": I18n.tr("Tab (List & Details)")
         },

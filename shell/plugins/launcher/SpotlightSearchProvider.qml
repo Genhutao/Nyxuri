@@ -9,7 +9,10 @@ Item {
     property bool active: false
     property string query: ""
     property string filter: ""
-    onFilterChanged: rebuild()
+    onFilterChanged: {
+        error = "";
+        rebuild();
+    }
     property var results: []
     property var capacities: ({
             apps: 6,
@@ -22,12 +25,17 @@ Item {
     signal deferredRequested(string provider, string sourceId, string query)
     signal closeRequested
 
+    function release() {
+        root.results = [];
+        root.error = "";
+    }
+
     function rebuild() {
         if (!active || LauncherState.externalDragActive)
             return;
         if (filter === "settings" || filter === "actions") {
             const catalog = filter === "settings" ? SpotlightCatalog.settings : SpotlightCatalog.actions;
-            const matches = filter === "actions" && !query.trim() ? catalog : LocalSearch.matchCatalog(catalog, query);
+            const matches = !query.trim() ? catalog : LocalSearch.matchCatalog(catalog, query);
             results = matches.map(entry => ({
                         id: filter + ":" + entry.id,
                         sourceId: entry.id,
@@ -44,26 +52,26 @@ Item {
             results = [];
             return;
         }
-        const appCapacity = LocalSearch.groupCapacity("apps", capacities);
-        const retainedAppId = retainedResultId.indexOf("apps:") === 0 ? retainedResultId.slice(5) : "";
-        const apps = LocalSearch.appResults(ApplicationService.launcherApplications, query, {
+        const budget = group => ({
+                    limit: LocalSearch.groupCapacity(group, capacities),
+                    retainedId: retainedResultId.startsWith(group + ":") ? retainedResultId.slice(group.length + 1) : ""
+                });
+        const apps = LocalSearch.appResults(ApplicationService.launcherApplications, query, Object.assign(budget("apps"), {
             order: UiPreferences.spotlightAppOrder,
             history: SpotlightAppUsage.records,
-            now: Date.now(),
-            limit: appCapacity,
-            retainedId: retainedAppId
-        }).map(entry => Object.assign({}, entry, {
+            now: Date.now()
+        })).map(entry => Object.assign({}, entry, {
                 iconKind: entry.symbol ? "symbol" : "app",
                 appIcon: entry.icon
             }));
-        const settings = LocalSearch.matchCatalog(SpotlightCatalog.settings.filter(SpotlightCatalog.available), query).map(entry => ({
+        const settings = LocalSearch.matchCatalog(SpotlightCatalog.settings.filter(SpotlightCatalog.available), query, budget("settings")).map(entry => ({
                     id: entry.id,
                     title: entry.title,
                     subtitle: I18n.tr("Settings · %1").arg(entry.breadcrumb),
                     iconKind: "symbol",
                     symbol: entry.icon
                 }));
-        const actions = LocalSearch.matchCatalog(SpotlightCatalog.actions, query).map(entry => ({
+        const actions = LocalSearch.matchCatalog(SpotlightCatalog.actions, query, budget("actions")).map(entry => ({
                     id: entry.id,
                     title: entry.title,
                     subtitle: SpotlightCatalog.available(entry) ? I18n.tr("Action · %1").arg(entry.description) : I18n.tr("Action · Currently unavailable"),
@@ -72,7 +80,7 @@ Item {
                     available: SpotlightCatalog.available(entry)
                 }));
         const wpHost = ActionGateway.wallpaperHost;
-        const wallpapers = (wpHost && StateProjection.isEnabled("wallpaper")) ? LocalSearch.wallpaperPaths(wpHost.wallpapers || [], query, wpHost.basename).map(path => ({
+        const wallpapers = (wpHost && StateProjection.isEnabled("wallpaper")) ? LocalSearch.wallpaperPaths(wpHost.wallpapers || [], query, wpHost.basename, budget("wallpapers")).map(path => ({
                     id: path,
                     title: wpHost.basename(path),
                     subtitle: wpHost.parentFolder(path),
@@ -118,7 +126,7 @@ Item {
             break;
         case "wallpapers":
             const wp = ActionGateway.wallpaperHost;
-            if (wp && !wp.busy && (wp.wallpapers || []).indexOf(request.sourceId) >= 0 && wp.setWallpaper(request.sourceId)) {
+            if (wp && StateProjection.isEnabled("wallpaper") && !wp.busy && (wp.wallpapers || []).indexOf(request.sourceId) >= 0 && wp.setWallpaper(request.sourceId)) {
                 closeRequested();
                 return true;
             }

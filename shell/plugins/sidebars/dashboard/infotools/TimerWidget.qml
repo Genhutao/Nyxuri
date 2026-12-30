@@ -9,6 +9,8 @@ Item {
     id: root
 
     property bool shortcutsEnabled: false
+    property bool presentationActive: true
+    property bool tabFocused: false
     property int currentTab: 0
 
     signal tabChangeRequested(int tabIndex)
@@ -30,7 +32,7 @@ Item {
     }
 
     Shortcut {
-        enabled: root.shortcutsEnabled
+        enabled: root.shortcutsEnabled && (root.activeFocus || root.tabFocused)
         sequence: "Space"
         context: Qt.WindowShortcut
         autoRepeat: false
@@ -54,7 +56,7 @@ Item {
     }
 
     Shortcut {
-        enabled: root.shortcutsEnabled
+        enabled: root.shortcutsEnabled && root.currentTab === 1
         sequence: "L"
         context: Qt.WindowShortcut
         autoRepeat: false
@@ -77,13 +79,9 @@ Item {
         onActivated: root.tabChangeRequested(0)
     }
 
-    PomodoroTimer {
+    Loader {
         anchors.fill: parent
-        visible: root.currentTab === 0
-    }
-
-    Stopwatch {
-        anchors.fill: parent
-        visible: root.currentTab === 1
+        active: root.presentationActive
+        source: root.currentTab === 0 ? "PomodoroTimer.qml" : "Stopwatch.qml"
     }
 }

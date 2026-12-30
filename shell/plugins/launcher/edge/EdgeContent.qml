@@ -11,6 +11,11 @@ Item {
 
     required property string mode
     required property string query
+    required property string providerQuery
+    property bool quickKeys: false
+    property bool appsHaveMore: false
+    signal appsMoreRequested
+    property string error: ""
     required property var results
     required property int selectedIndex
     required property real maxHeight
@@ -22,6 +27,7 @@ Item {
     signal selectionRequested(int index)
     signal activationRequested(int index)
     signal revealRequested(int index)
+    signal copyRequested(int index)
     signal accepted
     signal modeCycleRequested(int delta)
     signal modeSelected(string targetMode)
@@ -35,10 +41,10 @@ Item {
         search.clear();
     }
 
-    readonly property int padding: NexusStyle.padding.large
+    readonly property int padding: M3Tokens.padding.large
 
-    implicitWidth: contentList.implicitWidth + padding * 2
-    implicitHeight: search.height + contentList.implicitHeight + padding * 3
+    implicitWidth: Math.min(maxWidth, contentList.implicitWidth + padding * 2)
+    implicitHeight: Math.min(maxHeight, search.height + contentList.implicitHeight + padding * 3)
 
     EdgeContentList {
         id: contentList
@@ -46,15 +52,21 @@ Item {
         anchors.bottom: search.top
         anchors.bottomMargin: root.padding
         mode: root.mode
-        query: root.query
+        query: root.providerQuery
         results: root.results
         selectedIndex: root.selectedIndex
-        maxHeight: Math.max(120, root.maxHeight - search.height - root.padding * 3)
-        maxWidth: Math.max(360, root.maxWidth - root.padding * 2)
+        maxHeight: Math.max(0, root.maxHeight - search.height - root.padding * 3)
+        maxWidth: Math.max(0, root.maxWidth - root.padding * 2)
         loading: root.loading
+        error: root.error
+        quickKeys: root.quickKeys
+        appsHaveMore: root.appsHaveMore
+        onAppsMoreRequested: root.appsMoreRequested()
         onSelectionRequested: idx => root.selectionRequested(idx)
         onActivationRequested: idx => root.activationRequested(idx)
         onRevealRequested: idx => root.revealRequested(idx)
+        onCopyRequested: idx => root.copyRequested(idx)
+        onMenuClosed: root.focusInput()
     }
 
     EdgeSearchBar {
@@ -63,19 +75,59 @@ Item {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.margins: root.padding
-        modeBadge: root.mode === "wallpapers" ? I18n.tr("Wallpapers") : root.mode === "files" ? I18n.tr("Files") : root.mode === "commands" ? I18n.tr("Commands") : ""
-        placeholderText: root.mode === "wallpapers" ? I18n.tr("Search wallpapers") : root.mode === "files" ? I18n.tr("Search files and folders") : root.mode === "commands" ? I18n.tr("Run a command") : I18n.tr("Search apps, or type \"/\" for commands")
+        text: root.query
+        modeBadge: {
+            switch (root.mode) {
+            case "wallpapers": return I18n.tr("Wallpapers");
+            case "files": return I18n.tr("Files");
+            case "commands": return I18n.tr("Commands");
+            case "web": return I18n.tr("Web");
+            case "actions": return I18n.tr("Actions");
+            case "settings": return I18n.tr("Settings");
+            case "calculator": return I18n.tr("Calculator");
+            default: return "";
+            }
+        }
+        placeholderText: {
+            switch (root.mode) {
+            case "wallpapers": return I18n.tr("Search wallpapers");
+            case "files": return I18n.tr("Search files and folders");
+            case "commands": return I18n.tr("Run a command");
+            case "web": return I18n.tr("Search the web");
+            case "actions": return I18n.tr("Search actions");
+            case "settings": return I18n.tr("Search settings");
+            case "calculator": return I18n.tr("Enter a supported expression");
+            default: return I18n.tr("Search apps, or type \"/\" for commands");
+            }
+        }
 
         onEdited: text => {
             if (text !== root.query)
                 root.queryEdited(text);
         }
-        onAccepted: root.accepted()
         onClearModeRequested: root.modeSelected("apps")
+        onComposingChanged: if (composing) root.quickKeys = false
+        onKeyReleased: event => root.quickKeys = event.key !== Qt.Key_Alt && (event.modifiers & Qt.AltModifier) !== 0
         onKeyRouted: event => {
             const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
             const shift = (event.modifiers & Qt.ShiftModifier) !== 0;
-            if (event.key === Qt.Key_Escape) {
+            const modifiers = event.modifiers & ~Qt.KeypadModifier;
+            root.quickKeys = event.key === Qt.Key_Alt || (modifiers & Qt.AltModifier) !== 0;
+            if (modifiers === Qt.AltModifier && event.key >= Qt.Key_1 && event.key <= Qt.Key_9) {
+                if (!event.isAutoRepeat && event.key - Qt.Key_1 < root.results.length)
+                    root.activationRequested(event.key - Qt.Key_1);
+                event.accepted = true;
+            } else if (root.mode === "files" && modifiers === (Qt.ControlModifier | Qt.ShiftModifier) && event.key === Qt.Key_C) {
+                if (!event.isAutoRepeat)
+                    root.copyRequested(root.selectedIndex);
+                event.accepted = true;
+            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                if (!event.isAutoRepeat && root.mode === "files" && modifiers === Qt.ControlModifier)
+                    root.revealRequested(root.selectedIndex);
+                else if (!event.isAutoRepeat && modifiers === Qt.NoModifier)
+                    root.accepted();
+                event.accepted = true;
+            } else if (event.key === Qt.Key_Escape) {
                 if (search.text.length > 0)
                     search.clear();
                 else if (root.mode !== "apps")
@@ -95,24 +147,17 @@ Item {
             } else if (root.mode === "wallpapers" && event.key === Qt.Key_Right && !ctrl) {
                 root.selectionMoved(1);
                 event.accepted = true;
-            } else if (event.key === Qt.Key_Tab) {
-                root.modeCycleRequested(1);
+            } else if (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown) {
+                root.selectionMoved((event.key === Qt.Key_PageUp ? -1 : 1) * contentList.pageSize);
                 event.accepted = true;
-            } else if (event.key === Qt.Key_Backtab || (event.key === Qt.Key_Tab && shift)) {
-                root.modeCycleRequested(-1);
+            } else if (event.key === Qt.Key_Backtab || event.key === Qt.Key_Tab) {
+                root.modeCycleRequested(event.key === Qt.Key_Backtab || shift ? -1 : 1);
                 event.accepted = true;
-            } else if (event.key === Qt.Key_Backspace && search.text.length === 0 && root.mode !== "apps") {
+            } else if (event.key === Qt.Key_Backspace && !event.isAutoRepeat && search.text.length === 0 && root.mode !== "apps") {
                 root.modeSelected("apps");
                 event.accepted = true;
             }
         }
     }
 
-    Connections {
-        target: root
-        function onQueryChanged() {
-            if (search.text !== root.query)
-                search.text = root.query;
-        }
-    }
 }

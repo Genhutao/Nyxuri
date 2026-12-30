@@ -1,7 +1,9 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Layouts
 import qs.commons
+import qs.commons.i18n
 import qs.ui
 import qs.ui.m3 as M3
 
@@ -18,7 +20,8 @@ Item {
     property bool holdPresentation: false
     property Component headerComponent: null
     readonly property var item: currentLayer ? currentLayer.page : null
-    readonly property bool ready: currentLayer !== null && currentLayer.pageSource === source && pendingLayer === null
+    readonly property bool ready: pendingLayer === null && root.matches(currentLayer)
+    readonly property bool failed: root.matches(pendingLayer) && pendingLayer.failed
     property var currentLayer: null
     property var pendingLayer: null
 
@@ -32,12 +35,42 @@ Item {
         return "";
     }
 
+    // Schema routes share a URL. A URL alone cannot identify the owner or
+    // the controls that must be constructed in this page's anchor context.
+    function matches(layer) {
+        return !!layer && layer.pageSource === root.source && layer.route === root.route
+            && layer.searchAnchorOwner === (root.owner || root.contextOwner());
+    }
+
+    function dropCurrent() {
+        const previous = currentLayer;
+        currentLayer = null;
+        if (previous) {
+            previous.active = false;
+            previous.destroy();
+        }
+    }
+
+    function retry() {
+        if (!root.failed)
+            return;
+        pendingLayer.destroy();
+        pendingLayer = null;
+        root.loadPage();
+    }
+
     function loadPage() {
+        if (root.matches(pendingLayer))
+            return;
         if (pendingLayer) {
             pendingLayer.destroy();
             pendingLayer = null;
         }
-        if (!source.toString().length || (currentLayer && currentLayer.pageSource === source))
+        if (!source.toString().length) {
+            dropCurrent();
+            return;
+        }
+        if (root.matches(currentLayer))
             return;
         const next = pageComponent.createObject(root, {
             route: root.route,
@@ -59,7 +92,7 @@ Item {
     onHoldPresentationChanged: flushPending()
 
     function present(nextLayer) {
-        if (pendingLayer !== nextLayer || nextLayer.pageSource !== root.source)
+        if (pendingLayer !== nextLayer || !root.matches(nextLayer))
             return;
         if (root.holdPresentation)
             return;
@@ -85,13 +118,52 @@ Item {
         }
     }
 
+    onRouteChanged: Qt.callLater(root.loadPage)
+    onOwnerChanged: Qt.callLater(root.loadPage)
+    onFailedChanged: {
+        if (failed)
+            root.dropCurrent();
+    }
     onSourceChanged: {
-        if (!root.animationsEnabled)
+        if (!root.animationsEnabled || !root.source.toString().length)
             root.loadPage();
         else
             Qt.callLater(root.loadPage);
     }
     clip: true
+
+    Loader {
+        active: root.failed
+        anchors.centerIn: parent
+        width: parent.width
+        sourceComponent: ColumnLayout {
+            spacing: M3Tokens.spacing.medium
+
+            MaterialSymbol {
+                Layout.alignment: Qt.AlignHCenter
+                iconSize: M3Tokens.size.iconL
+                text: "error"
+                color: M3Tokens.color.m3onSurfaceVariant
+            }
+
+            StyledText {
+                Layout.fillWidth: true
+                text: I18n.tr("This settings page could not be loaded")
+                horizontalAlignment: Text.AlignHCenter
+                font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyLarge.size)
+                color: M3Tokens.color.m3onSurface
+                wrapMode: Text.Wrap
+            }
+
+            M3.Button {
+                Layout.alignment: Qt.AlignHCenter
+                icon: "refresh"
+                text: I18n.tr("Retry")
+                variant: "tonal"
+                onClicked: root.retry()
+            }
+        }
+    }
 
     Component {
         id: pageComponent
@@ -109,6 +181,7 @@ Item {
             property Component header
             property bool retired: false
             property bool loadedReady: false
+            readonly property bool failed: loader.status === Loader.Error
             readonly property var page: loader.item
             readonly property url pageSource: loader.source
 

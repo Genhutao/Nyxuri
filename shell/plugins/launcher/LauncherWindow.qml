@@ -30,7 +30,7 @@ PanelWindow {
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
 
     Material.theme: Appearance.m3colors.darkmode ? Material.Dark : Material.Light
-    Material.accent: Appearance.colors.colPrimary
+    Material.accent: M3Tokens.color.m3primary
 
     property var pendingSearchActivation: null
     property bool queryUpdating: false
@@ -41,6 +41,13 @@ PanelWindow {
     // Keep delegates/previews alive through the entire exit animation and cleanup.
     // The window and IPC host stay resident; only the heavy results subtree dies.
     property bool resultsRetained: false
+    onResultsRetainedChanged: {
+        if (!resultsRetained) {
+            appProvider.release();
+            wallpaperProvider.release();
+            searchProvider.release();
+        }
+    }
     readonly property var resultsPanel: resultsLoader.item
     readonly property bool resultsLoaded: resultsLoader.item !== null
     // Component-root properties shadow outer ids; inject the existing style object.
@@ -53,6 +60,7 @@ PanelWindow {
     property int modeFocusIndex: -1
     property alias query: session.query
     property bool controlHeld: false
+    property bool quickKeys: false
     property int selectedResultIndex: -1
     property string selectedResultId: ""
 
@@ -65,7 +73,16 @@ PanelWindow {
 
     onWebProgressChanged: spotlightBlur.publish()
 
-    readonly property var activeResults: mode === "commands" ? commandProvider.results : ["search", "settings", "actions"].includes(mode) ? searchProvider.results : mode === "apps" ? appProvider.results : mode === "wallpapers" ? wallpaperProvider.results : mode === "files" ? fileProvider.results : []
+    readonly property bool calculating: mode === "calculator" || (mode === "search" && !session.literalQuery && query.startsWith("="))
+    readonly property var activeResults: {
+        if (session.slashDraft || mode === "commands") return commandProvider.results;
+        if (calculating) return calculator.results;
+        if (["search", "settings", "actions"].includes(mode)) return searchProvider.results;
+        if (mode === "apps") return appProvider.results;
+        if (mode === "wallpapers") return wallpaperProvider.results;
+        if (mode === "files") return fileProvider.results;
+        return [];
+    }
     readonly property bool spotlightModalActive: (resultsPanel ? resultsPanel.modalActive : false)
     readonly property bool wallpaperMode: mode === "wallpapers"
     readonly property bool appGridMode: mode === "apps" && session.appsLayout === "grid"
@@ -147,8 +164,9 @@ PanelWindow {
     }
     SpotlightCommandProvider {
         id: commandProvider
-        active: root.showing && root.mode === "commands"
-        query: root.contentQuery
+        active: root.showing && (session.slashDraft || root.mode === "commands")
+        slash: session.slashDraft
+        query: session.slashDraft ? session.route.name : root.contentQuery
         sessionState: ({
                 mode: session.baseMode,
                 tool: session.tool
@@ -159,9 +177,15 @@ PanelWindow {
         id: style
     }
 
+    CalculatorBackend {
+        id: calculator
+        requested: root.showing && root.windowPhase !== "closing" && root.calculating
+        query: root.mode === "calculator" ? root.query : root.query.slice(1)
+    }
+
     SpotlightAppProvider {
         id: appProvider
-        active: root.showing && root.windowPhase !== "closing" && root.mode === "apps"
+        active: root.showing && root.windowPhase !== "closing" && !session.slashDraft && root.mode === "apps"
         query: active ? root.contentQuery : ""
         order: session.appsOrder
         limit: session.appsLayout === "grid" ? 120 : 50
@@ -169,20 +193,20 @@ PanelWindow {
 
     SpotlightWallpaperProvider {
         id: wallpaperProvider
-        active: root.showing && root.windowPhase !== "closing" && root.mode === "wallpapers"
+        active: root.showing && root.windowPhase !== "closing" && !session.slashDraft && root.mode === "wallpapers"
         query: active ? root.contentQuery : ""
     }
 
     SpotlightFileProvider {
         id: fileProvider
-        active: root.showing && root.windowPhase !== "closing" && root.mode === "files"
+        active: root.showing && root.windowPhase !== "closing" && !session.slashDraft && root.mode === "files"
         query: active ? root.contentQuery : ""
         onActivated: root.requestClose()
     }
 
     SpotlightSearchProvider {
         id: searchProvider
-        active: root.showing && root.windowPhase !== "closing" && ["search", "settings", "actions"].includes(root.mode)
+        active: root.showing && root.windowPhase !== "closing" && !session.slashDraft && !root.calculating && ["search", "settings", "actions"].includes(root.mode)
         filter: ["settings", "actions"].includes(root.mode) ? root.mode : ""
         query: active ? root.contentQuery : ""
         capacities: (resultsPanel ? resultsPanel.searchCapacities : ({
@@ -211,6 +235,7 @@ PanelWindow {
 
     function releaseControl(event) {
         root.controlHeld = event.key !== Qt.Key_Control && (event.modifiers & Qt.ControlModifier) !== 0;
+        root.quickKeys = event.key !== Qt.Key_Alt && (event.modifiers & Qt.AltModifier) !== 0;
     }
 
     function normalizedMode(value) {
@@ -305,6 +330,7 @@ PanelWindow {
         if (root.windowPhase === "hidden" || root.windowPhase === "closing")
             return false;
         root.controlHeld = false;
+        root.quickKeys = false;
         root.windowPhase = "closing";
         root.modeRailExpanded = false;
         root.modeFocusIndex = -1;
@@ -429,7 +455,9 @@ PanelWindow {
         if (root.mode === "web" || root.activeResults.length === 0)
             return;
         const current = root.selectedResultIndex < 0 ? 0 : root.selectedResultIndex;
-        if (root.mode === "wallpapers" && wallpaperProvider.hasMore && current + offset >= root.activeResults.length - 1) {
+        if (!session.slashDraft && root.mode === "apps" && current + offset >= root.activeResults.length - 1)
+            appProvider.loadMore(current + Math.abs(offset) + 2);
+        if (!session.slashDraft && root.mode === "wallpapers" && wallpaperProvider.hasMore && current + offset >= root.activeResults.length - 1) {
             wallpaperProvider.loadMore(current + Math.abs(offset) + root.wallpaperGridColumns * 2);
         }
         root.selectResult(Math.max(0, Math.min(root.activeResults.length - 1, current + offset)));
@@ -440,8 +468,6 @@ PanelWindow {
     }
 
     function reconcileSelection() {
-        if (session.slashDraft)
-            return;
         if (root.activeResults.length === 0) {
             root.selectResult(-1);
             return;
@@ -471,7 +497,8 @@ PanelWindow {
     }
 
     function activateResult(index) {
-        if (LauncherState.externalDragActive)
+        if (LauncherState.externalDragActive || root.queryUpdating || root.windowPhase === "closing"
+                || root.windowPhase === "hidden" || index < 0 || index >= root.activeResults.length)
             return false;
         if (!root.selectResult(index))
             return false;
@@ -489,7 +516,8 @@ PanelWindow {
             return true;
         }
         if (session.slashDraft)
-            return session.executeSlash();
+            return root.commandSelectionExplicit && root.selectedResultId
+                    ? session.activate(root.selectedResultId, session.route.arguments, true) : session.executeSlash();
         if (root.mode === "commands")
             return session.activate(root.selectedResultId, "", false);
         if (root.mode === "web")
@@ -497,6 +525,8 @@ PanelWindow {
         if (root.selectedResultIndex < 0)
             return false;
 
+        if (root.calculating)
+            return calculator.copyResult(root.selectedResultIndex) && root.requestClose();
         if (["search", "settings", "actions"].includes(root.mode))
             return searchProvider.activate(root.selectedResultId);
         if (root.mode === "apps") {
@@ -563,7 +593,9 @@ PanelWindow {
         if (root.spotlightModalActive)
             return;
         root.controlHeld = event.key === Qt.Key_Control || (event.modifiers & Qt.ControlModifier) !== 0;
+        root.quickKeys = event.key === Qt.Key_Alt || (event.modifiers & Qt.AltModifier) !== 0;
         if (searchBar.inputComposing) {
+            root.quickKeys = false;
             event.accepted = false;
             return;
         }
@@ -631,11 +663,26 @@ PanelWindow {
             event.accepted = true;
             return;
         }
-        if (session.slashDraft && event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) {
-            event.accepted = false;
+        const modifiers = event.modifiers & ~Qt.KeypadModifier;
+        if (!root.modeRailExpanded && modifiers === Qt.AltModifier && event.key >= Qt.Key_1 && event.key <= Qt.Key_9) {
+            if (!event.isAutoRepeat)
+                root.activateResult(event.key - Qt.Key_1);
+            event.accepted = true;
+            return;
+        }
+        if (root.mode === "files" && !session.slashDraft && modifiers === (Qt.ControlModifier | Qt.ShiftModifier)
+                && event.key === Qt.Key_C && !root.modeRailExpanded && !root.queryUpdating) {
+            if (!event.isAutoRepeat)
+                fileProvider.copyPath(root.selectedResultIndex);
+            event.accepted = true;
             return;
         }
         const plainArrow = event.modifiers === Qt.NoModifier || event.modifiers === Qt.KeypadModifier;
+        if (plainArrow && !root.modeRailExpanded && resultsPanel && (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown)) {
+            root.moveSelectionByOffset((event.key === Qt.Key_PageUp ? -1 : 1) * resultsPanel.pageSize);
+            event.accepted = true;
+            return;
+        }
         if (event.key === Qt.Key_Up && plainArrow) {
             root.moveSelection(-1);
             event.accepted = true;
@@ -651,7 +698,7 @@ PanelWindow {
             event.accepted = true;
             return;
         }
-        const gridNavigation = (root.mode === "wallpapers" || (resultsPanel && resultsPanel.appGridActive)) && !control && !shift;
+        const gridNavigation = !session.slashDraft && (root.mode === "wallpapers" || (resultsPanel && resultsPanel.appGridActive)) && plainArrow;
         if (gridNavigation && event.key === Qt.Key_Left) {
             root.moveSelectionByOffset(-1);
             event.accepted = true;
@@ -663,8 +710,7 @@ PanelWindow {
             return;
         }
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            const modifiers = event.modifiers & ~Qt.KeypadModifier;
-            if (root.mode === "files" && modifiers === Qt.ControlModifier && !root.modeRailExpanded) {
+            if (root.mode === "files" && !session.slashDraft && modifiers === Qt.ControlModifier && !root.modeRailExpanded && !root.queryUpdating) {
                 if (!event.isAutoRepeat)
                     fileProvider.execute(root.selectedResultIndex, true);
             } else if (modifiers === Qt.NoModifier) {
@@ -675,19 +721,20 @@ PanelWindow {
         }
     }
 
+    function syncContentQuery() {
+        if (!session.slashDraft)
+            root.contentQuery = root.query;
+        root.selectedResultId = "";
+        root.selectedResultIndex = -1;
+        root.queryUpdating = false;
+        root.reconcileSelection();
+    }
+
     onQueryChanged: {
         root.commandSelectionExplicit = false;
         root.queryUpdating = true;
         // Let the session route settle before forwarding input to providers.
-        Qt.callLater(() => {
-            if (!session.slashDraft) {
-                root.contentQuery = root.query;
-                root.selectedResultId = "";
-                root.selectedResultIndex = -1;
-            }
-            root.queryUpdating = false;
-            root.reconcileSelection();
-        });
+        Qt.callLater(root.syncContentQuery);
     }
     onActiveResultsChanged: {
         if (!root.queryUpdating)
@@ -778,9 +825,9 @@ PanelWindow {
         Keys.priority: Keys.BeforeItem
         Keys.onPressed: event => root.handleKey(event, root.searchHasFocus)
 
-        readonly property real baseY: Math.max(Metrics.popupMargin, Math.min(root.height * 0.22 - searchBar.height / 2, root.height - searchBar.height - style.resultGap - Math.min(root.appGridMode ? style.appGridMaxHeight : style.resultMaxHeight, root.height * 0.55) - style.windowBottomMargin))
+        readonly property real baseY: Math.max(M3Tokens.spacing.large, Math.min(root.height * 0.22 - searchBar.height / 2, root.height - searchBar.height - style.resultGap - Math.min(root.appGridMode ? style.appGridMaxHeight : style.resultMaxHeight, root.height * 0.55) - style.windowBottomMargin))
 
-        width: Math.min(root.wallpaperMode ? style.wallpaperPanelWidth : style.canvasWidth, Math.max(0, root.width - Math.min(style.windowHorizontalMargin, Metrics.popupMargin) * 2))
+        width: Math.min(root.wallpaperMode ? style.wallpaperPanelWidth : root.appGridMode ? Math.max(style.canvasWidth, style.appGridPanelWidth) : style.canvasWidth, Math.max(0, root.width - Math.min(style.windowHorizontalMargin, M3Tokens.spacing.large) * 2))
         height: searchBar.height + style.resultGap + (resultsPanel ? resultsPanel.height : 0)
         anchors.horizontalCenter: parent.horizontalCenter
         y: baseY + (M3Motion.reducedMotion ? 0 : style.initialYOffset * (1 - root.windowProgress))
@@ -805,12 +852,12 @@ PanelWindow {
             width: parent.width
             anchors.top: parent.top
             style: style
-            mode: root.mode
+            mode: root.calculating ? "calculator" : root.mode
             modeRailExpanded: root.modeRailExpanded
             modeFocusIndex: root.modeFocusIndex
             railProgress: root.railProgress
             webProgress: root.webProgress
-            requestedMainWidth: Math.min(Math.max(0, width - style.effectBleed * 2), Math.max(Math.min(420, width), Math.min(style.searchWidth, width - style.compactSideReserve)))
+            requestedMainWidth: Math.max(0, Math.min(style.searchWidth, width - style.effectBleed * 2))
             text: root.query
             onTextChanged: root.query = text
             onRoutedKey: event => root.handleKey(event, true)
@@ -818,12 +865,14 @@ PanelWindow {
             onInputComposingChanged: {
                 if (inputComposing) {
                     root.controlHeld = false;
+                    root.quickKeys = false;
                     root.setRailExpanded(false);
                 }
             }
             pillEntries: session.visiblePills
             pillError: session.error
             onPillClosed: session.pop()
+            onModeRailRequested: root.moveModeFocus(1)
             onPillTransitionRequested: target => root.animateWeb(target)
             onSearchRequested: {
                 root.setLocalMode("search");
@@ -854,29 +903,31 @@ PanelWindow {
             anchors.horizontalCenter: parent.horizontalCenter
 
             sourceComponent: SpotlightResultsPanel {
-                targetWidth: root.wallpaperMode ? Math.min(style.wallpaperPanelWidth, spotlightRoot.width) : (root.appGridMode ? Math.min(style.appGridPanelWidth, spotlightRoot.width) : searchBar.requestedMainWidth)
+                targetWidth: session.slashDraft ? searchBar.requestedMainWidth : root.wallpaperMode ? Math.min(style.wallpaperPanelWidth, spotlightRoot.width) : (root.appGridMode ? Math.min(style.appGridPanelWidth, spotlightRoot.width) : searchBar.requestedMainWidth)
                 width: targetWidth
                 animationsEnabled: root.windowPhase === "open"
 
                 style: root.launcherStyle
-                mode: root.mode
-                enabled: !session.slashDraft
+                mode: session.slashDraft ? "slash" : root.calculating ? "calculator" : root.mode
                 appsLayout: session.appsLayout
-                expanded: root.mode !== "web" && (root.mode !== "search" || root.contentQuery.trim() !== "")
+                expanded: session.slashDraft || root.calculating || (root.mode !== "web" && (root.mode !== "search" || root.contentQuery.trim() !== ""))
 
-                searchError: searchProvider.error
+                searchError: session.error || (["search", "settings", "actions"].includes(mode) ? searchProvider.error : "")
                 results: root.activeResults
-                query: root.contentQuery
+                query: session.slashDraft ? session.route.name : root.calculating ? "" : root.contentQuery
                 wallpaperModel: wallpaperProvider.resultModel
-                selectedIndex: session.slashDraft ? -1 : root.selectedResultIndex
+                selectedIndex: root.selectedResultIndex
                 controlHeld: root.controlHeld
+                quickKeys: root.quickKeys
                 fileState: fileProvider.searchState
                 fileError: fileProvider.error
                 onRevealRequested: index => fileProvider.execute(index, true)
-                loading: root.mode === "files" && fileProvider.searchState === "loading"
-                providerAvailable: root.mode !== "files" || fileProvider.searchState !== "unavailable"
-                providerError: root.mode === "files" ? fileProvider.error : null
+                onCopyRequested: index => fileProvider.copyPath(index)
+                loading: root.calculating ? calculator.loading : mode === "files" && fileProvider.searchState === "loading"
+                providerAvailable: mode !== "files" || fileProvider.searchState !== "unavailable"
+                providerError: root.calculating ? calculator.error ? {message: calculator.error} : null : mode === "files" ? fileProvider.error : null
                 wallpaperHasMore: wallpaperProvider.hasMore
+                appsHaveMore: appProvider.hasMore
                 availableHeight: Math.max(0, root.height - spotlightRoot.baseY - searchBar.height - style.resultGap - style.windowBottomMargin)
 
                 onSearchActivationRequested: id => {
@@ -887,6 +938,7 @@ PanelWindow {
                 onActivationRequested: index => root.activateResult(index)
                 onModalClosed: root.focusSpotlight()
                 onWallpaperMoreRequested: minimumCount => wallpaperProvider.loadMore(minimumCount)
+                onAppsMoreRequested: appProvider.loadMore()
             }
         }
     }

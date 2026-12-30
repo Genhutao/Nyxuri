@@ -33,6 +33,14 @@ FocusScope {
     activeFocusOnTab: seekAvailable
     Accessible.role: Accessible.Slider
     Accessible.name: I18n.tr("Playback position")
+    Accessible.focusable: root.seekAvailable
+    Accessible.onIncreaseAction: root.step(1)
+    Accessible.onDecreaseAction: root.step(-1)
+
+    function step(seconds) {
+        if (root.seekAvailable && !root.seeking)
+            root.seekRequested(root._clampedValue(root.playbackPosition + seconds));
+    }
 
     function _clampedValue(val) {
         const num = Number(val);
@@ -63,16 +71,32 @@ FocusScope {
         if (!seekAvailable)
             return;
         event.accepted = true;
-        seekRequested(_clampedValue(playbackPosition - 1));
+        root.step((event.modifiers & Qt.ShiftModifier) ? -10 : -1);
     }
 
     Keys.onRightPressed: event => {
         if (!seekAvailable)
             return;
         event.accepted = true;
-        seekRequested(_clampedValue(playbackPosition + 1));
+        root.step((event.modifiers & Qt.ShiftModifier) ? 10 : 1);
     }
 
+    Keys.onPressed: event => {
+        if (!root.seekAvailable || root.seeking)
+            return;
+        if (event.key === Qt.Key_Home)
+            root.seekRequested(root.from);
+        else if (event.key === Qt.Key_End)
+            root.seekRequested(root.to);
+        else
+            return;
+        event.accepted = true;
+    }
+
+    Keys.onShortcutOverride: event => {
+        if (root.seeking && event.key === Qt.Key_Escape)
+            event.accepted = true;
+    }
     Keys.onEscapePressed: event => {
         if (seeking) {
             event.accepted = true;

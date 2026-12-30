@@ -13,6 +13,10 @@ Singleton {
 
     property bool scanning: false
     property string _scanFolder: ""
+    // A first session need not have ~/Pictures/Wallpapers yet. Never create
+    // this directory or substitute bundled files for a custom collection.
+    readonly property var bundledScenes: ["vesper", "dawn", "valley"].map(
+        key => Paths.shareRoot + "/commons/assets/scenes/" + key + ".webp")
     property bool switching: false
     property var wallpapers: []
     property string currentWallpaper: PersonalizationConfig.wallpaperPath
@@ -340,7 +344,7 @@ Singleton {
         root._scanStarted = false;
         const folder = PersonalizationConfig.wallpaperFolder;
         const scanRoot = folder.charAt(0) === "-" ? "./" + folder : folder;
-        scanProcess.command = ["find", scanRoot, "-type", "f", "(", "-iname", "*.jpg", "-o", "-iname", "*.jpeg", "-o", "-iname", "*.png", "-o", "-iname", "*.webp", "-o", "-iname", "*.bmp", "-o", "-iname", "*.gif", ")", "-print0"];
+        scanProcess.command = ["find", "-H", scanRoot, "-type", "f", "(", "-iname", "*.jpg", "-o", "-iname", "*.jpeg", "-o", "-iname", "*.png", "-o", "-iname", "*.webp", "-o", "-iname", "*.bmp", "-o", "-iname", "*.gif", ")", "-print0"];
         scanProcess.running = false;
         scanProcess.running = true;
         scanSpawnWatch.restart();
@@ -881,6 +885,8 @@ Singleton {
 
     Process {
         id: scanProcess
+        // Only find's diagnostics are inspected. Keep user-facing errors localized.
+        environment: ({"LC_ALL": "C"})
         onStarted: {
             root._scanStarted = true;
             scanSpawnWatch.stop();
@@ -900,9 +906,20 @@ Singleton {
         onExited: exitCode => {
             scanSpawnWatch.stop();
             root.scanning = false;
-            if (exitCode !== 0) {
-                const detail = String(scanErrorOutput.text || "").trim().split("\n").pop();
-                root.scanError = detail.length > 0 ? detail : I18n.tr("Unable to read the wallpaper folder: %1").arg(String(root._scanFolder || ""));
+            // The user may have selected a second folder while find was running.
+            // Do not publish stale results or drop the new request on failure.
+            if (root.scanRequested) {
+                root.scan();
+                return;
+            }
+            const detail = String(scanErrorOutput.text || "").trim();
+            const useScenes = root._scanFolder === PersonalizationConfig.defaultWallpaperFolder
+                && root.scanResults.length === 0
+                && (exitCode === 0 || (exitCode === 1 && detail.endsWith("No such file or directory")));
+            if (exitCode !== 0 && !useScenes) {
+                LogService.warn("wallpaper", "scan failed: " + detail.slice(-512));
+                root.scanError = I18n.tr("Unable to read the wallpaper folder: %1").arg(String(root._scanFolder || ""));
+                root.wallpapers = [];
                 root.pendingWallpaperPath = "";
                 root.pendingWallpaperScreen = "";
                 root.pendingCycleAction = "";
@@ -911,17 +928,14 @@ Singleton {
                 return;
             }
             root.scanError = "";
-            const sorted = root.scanResults.slice().sort();
+            const sorted = root.scanResults.sort();
             const unique = [];
             for (let i = 0; i < sorted.length; i += 1) {
                 if (i === 0 || sorted[i] !== sorted[i - 1])
                     unique.push(sorted[i]);
             }
-            root.wallpapers = unique;
-            if (root.scanRequested) {
-                root.scan();
-                return;
-            }
+            root.scanResults = [];
+            root.wallpapers = useScenes ? root.bundledScenes.slice() : unique;
 
             if (root.pendingWallpaperPath !== "") {
                 const path = root.pendingWallpaperPath;

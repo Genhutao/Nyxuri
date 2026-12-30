@@ -242,6 +242,7 @@ class ShellPresentationTests(unittest.TestCase):
             self.wait_for("parseRss", "2048")
         else:
             self.wait_for("palette", initial_color)
+            self.wait_for("presentationReady", "OK")
 
     def _harness_qml(self):
         if self._testMethodName.startswith("test_r11_"):
@@ -317,13 +318,22 @@ ShellRoot {
             return ShellControlService.diagnosticsJson();
         }
 
+        function registryReady(): string {
+            return PluginRegistry.ready && StateProjection.primed ? "OK" : PluginRegistry.scanError || "pending";
+        }
+
         function diagExport(): string {
-            return ShellControlService.exportDiagnostics() ? "OK" : "BUSY";
+            if (!ShellControlService.exportDiagnostics())
+                return "BUSY";
+            if (!ShellControlService.exportingDiagnostics || ShellControlService.lastExportPath !== "")
+                return "EARLY_SUCCESS";
+            return ShellControlService.exportDiagnostics() ? "OVERLAP" : "OK";
         }
 
         function diagExportState(): string {
             return JSON.stringify({
                 "path": ShellControlService.lastExportPath,
+                "busy": ShellControlService.exportingDiagnostics,
                 "error": ShellControlService.lastExportError
             });
         }
@@ -335,13 +345,14 @@ import Quickshell
 import Quickshell.Io
 import qs.services
 import qs.commons
+import qs.commons.i18n
 import qs.ui
-import qs.plugins.settings
-import qs.plugins.dock
-import qs.plugins.wallpaper
+import qs.ui.m3
+import qs.ui.legacy
 
 ShellRoot {
     Component.onCompleted: {
+        ThemeService.applyConfigToAppearance();
         ColorExtractionService.reloadColors();
         FontService.refresh();
     }
@@ -350,17 +361,33 @@ ShellRoot {
         function palette(): string { return Appearance.m3colors.m3primary.toString(); }
         function error(): string { return ColorExtractionService.paletteError; }
         function opacity(): string { return String(Appearance.backgroundOpacity); }
+        function registryReady(): string {
+            return PluginRegistry.ready ? "OK" : PluginRegistry.scanError || "pending";
+        }
+        function presentationReady(): string {
+            for (const probe of [hotCorner, fileIcon, dockButton]) {
+                if (probe.status !== Loader.Ready || !probe.item)
+                    return String(probe.source) + " status " + String(probe.status);
+            }
+            return dockButton.item.hasWindows && dockButton.item.toplevels[0].title === "Test"
+                ? "OK" : "dock app window projection failed";
+        }
         function anchors(): string {
             const anchor = anchorFactory.createObject(scroll.contentItem);
-            if (SettingsBackend.searchAnchors["test.anchor"] !== anchor)
-                return "anchor not registered";
-            if (!anchor.reveal(1) || scroll.contentY <= 0)
-                return "anchor did not reveal target";
-            anchor.destroy();
-            return "OK";
+            if (!anchor)
+                return "could not create anchor";
+            try {
+                if (SettingsSearch.searchAnchors["dock.section.appearance"] !== anchor)
+                    return "anchor not registered";
+                if (!anchor.reveal(1) || scroll.contentY <= 0)
+                    return "anchor did not reveal target";
+                return "OK";
+            } finally {
+                anchor.destroy();
+            }
         }
         function anchorRemoved(): string {
-            return SettingsBackend.searchAnchors["test.anchor"] ? "registered" : "OK";
+            return SettingsSearch.searchAnchors["dock.section.appearance"] ? "registered" : "OK";
         }
         function refreshIcons(): string {
             const transient = iconFactory.createObject(scroll);
@@ -411,7 +438,7 @@ ShellRoot {
             FontService.setConfiguredFamily("ui", "NyxuriMissingFont123");
             if (Fonts.ui === "NyxuriMissingFont123" || !Fonts.mono)
                 return "font fallback failed";
-            if (!Resources.iconsRoot.endsWith("/app/icons/"))
+            if (Resources.iconsRoot !== Paths.fileUrl(Paths.shellDir + "/commons/assets/icons/"))
                 return "resource injection failed";
             PersonalizationConfig.shellBackgroundOpacity = 0.37;
             return "OK";
@@ -422,16 +449,31 @@ ShellRoot {
             id: steadyIcon
             iconSource: "image://icon/application-x-executable"
         }
-        HotCornerExclusionRegion { surfaceWidth: 100; surfaceHeight: 100 }
+        // Plugin qmldirs register singletons only. Resolve ordinary plugin
+        // components by the same file URLs used by SlotHost.
+        Loader {
+            id: hotCorner
+            Component.onCompleted: setSource(Paths.fileUrl(Paths.shellDir + "/plugins/sidebars/common/HotCornerExclusionRegion.qml"),
+                                             {surfaceWidth: 100, surfaceHeight: 100})
+        }
         MaterialDialog { visible: false }
         NotificationVisual {}
-        FileThemeIcon { resolvedSources: [] }
+        Loader {
+            id: fileIcon
+            Component.onCompleted: setSource(Paths.fileUrl(Paths.shellDir + "/plugins/launcher/FileThemeIcon.qml"),
+                                             {resolvedSources: []})
+        }
         AccountProfileHeader {
             width: 600
             wallpaperComponent: Component { Item {} }
         }
-        DockWindowCard { windowData: ({id: 1, title: "Test"}) }
-
+        Loader {
+            id: dockButton
+            Component.onCompleted: setSource(Paths.fileUrl(Paths.shellDir + "/plugins/dock/DockAppButton.qml"), {
+                appToplevel: {key: "example", name: "Test"},
+                appListRoot: {toplevelsByKey: {example: [{id: 1, title: "Test"}]}}
+            })
+        }
     }
     Flickable {
         id: scroll
@@ -444,7 +486,8 @@ ShellRoot {
         id: anchorFactory
         SettingsSearchAnchor {
             target: section
-            declaration: '{"id":"test.anchor"}'
+            anchorId: "dock.section.appearance"
+            owner: "shell.dock"
         }
     }
     Component {
@@ -453,16 +496,6 @@ ShellRoot {
     }
 }
 '''
-        self.output = open(self.ctx.home / "preview.log", "w+")
-        self.addCleanup(self.output.close)
-        self.process = subprocess.Popen(
-            [dbus, "--", self.qs, "-p", str(self.shell), "--no-duplicate"],
-            env=self.environment, stdout=self.output, stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
-        self.addCleanup(self.stop_process, self.process)
-        initial_color = "#88d0ec" if not self.palette.exists() else "#123456"
-        self.wait_for("palette", initial_color)
 
     def stop_process(self, process):
         try:
@@ -485,6 +518,7 @@ ShellRoot {
 
     def wait_for(self, method, expected):
         deadline = time.monotonic() + presentation_budget(10)
+        last_result = "(no reply)"
         while time.monotonic() < deadline and self.process.poll() is None:
             try:
                 result = self.call(method)
@@ -492,10 +526,11 @@ ShellRoot {
                 continue
             if result.returncode == 0 and result.stdout.strip() == expected:
                 return
+            last_result = (result.returncode, result.stdout.strip(), result.stderr.strip())
             time.sleep(0.05)
         self.output.flush()
         self.output.seek(0)
-        self.fail(f"IPC {method} did not return {expected!r}:\n{self.output.read()}")
+        self.fail(f"IPC {method} did not return {expected!r}, got {last_result!r}:\n{self.output.read()}")
 
     def dump_artifacts(self):
         hook_log = self.ctx.home / "hook-pkill"
@@ -555,6 +590,7 @@ ShellRoot {
         return trace.read_text(encoding="utf-8").splitlines()
 
     def test_palette_watch_fallback_and_presentation_injection(self):
+        self.wait_for("registryReady", "OK")
         self.wait_for("check", "OK")
         self.wait_for("opacity", "0.37")
         self.wait_for("anchors", "OK")
@@ -849,6 +885,7 @@ ShellRoot {
 
         # 2. End-to-end payload from the live singletons: schema keys are
         # exactly the allowlist, no raw home path and no environment leaks.
+        self.wait_for("registryReady", "OK")
         raw = self.call("diagJson").stdout
         payload = json.loads(raw.strip())
         self.assertEqual(set(payload.keys()), {
@@ -873,6 +910,7 @@ ShellRoot {
             time.sleep(0.05)
         self.assertEqual(state["error"], "", state)
         self.assertTrue(state["path"], state)
+        self.assertFalse(state["busy"], state)
         exported = Path(state["path"])
         self.assertTrue(exported.is_file(), state)
         content = exported.read_text(encoding="utf-8")
@@ -928,8 +966,14 @@ class ShellConfigStoreTests(unittest.TestCase):
         (self.shell / "shell.qml").write_text(self._harness_qml())
         self.output = open(self.ctx.home / "preview.log", "w+")
         self.addCleanup(self.output.close)
+
+    def start_shell(self):
+        # Seed each store before constructing any QML singletons. Creating
+        # corrupt fixtures after Popen races the first-run defaults write.
+        dbus = shutil.which("dbus-run-session")
+        prefix = [dbus, "--"] if dbus else []
         self.process = subprocess.Popen(
-            [self.qs, "-p", str(self.shell), "--no-duplicate"],
+            [*prefix, self.qs, "-p", str(self.shell), "--no-duplicate"],
             env=self.environment, stdout=self.output, stderr=subprocess.STDOUT,
             start_new_session=True,
         )
@@ -939,22 +983,47 @@ class ShellConfigStoreTests(unittest.TestCase):
         return '''import QtQuick
 import Quickshell
 import Quickshell.Io
-import qs.app
 import qs.services
-import qs.plugins.bar.tray
-import qs.plugins.quicksettings
+import qs.plugins.power
+import qs.plugins.bar.widgets
+import qs.plugins.sidebars.quicksettings
 import qs.plugins.sidebars.dashboard.infotools
 
 ShellRoot {
+    IdleBackend { id: idle }
+
     IpcHandler {
         target: "configStore"
-        function themeMode(): string { return String(PersonalizationConfig.themeMode); }
+        function configState(): string {
+            return JSON.stringify({
+                ready: PersonalizationConfig.ready,
+                themeMode: PersonalizationConfig.themeMode,
+                degraded: ConfigService.degraded,
+                error: ConfigService.lastError,
+                path: ConfigService.overridesPath
+            });
+        }
         function auxiliaryStores(): string {
-            return String(IdleService.policyConfigPath) + "|" + String(TrayService.filePath)
-                 + "|" + String(QuickToggleConfig.filePath);
+            // Three independent settings owners now share ConfigService.
+            idle.setFadeDuration(17);
+            TrayService.togglePin("org.nyxuri.Fixture");
+            QuickToggleConfig.toggleSize("network");
+            return JSON.stringify({
+                idle: idle.fadeDuration,
+                tray: TrayService.pinnedIds,
+                quick: QuickToggleConfig.toggles,
+                path: QuickToggleConfig.filePath,
+                saved: ConfigService.saveNow()
+            });
         }
         function statefulStores(): string {
-            return String(InfoDrawerState.filePath) + "|" + String(TodoService.filePath);
+            return JSON.stringify({
+                drawer: InfoDrawerState.filePath,
+                todo: TodoService.filePath,
+                ready: InfoDrawerState.storeReady && InfoDrawerState.ready && TodoService.storeReady && TodoService.ready,
+                todoCorrupt: TodoService.loadCorrupt,
+                drawerPending: InfoDrawerState.pendingSave
+            });
         }
     }
 }
@@ -967,6 +1036,7 @@ ShellRoot {
                 process.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 os.killpg(process.pid, signal.SIGKILL)
+                process.wait(timeout=10)
 
     @property
     def config_path(self):
@@ -981,22 +1051,28 @@ ShellRoot {
         done = subprocess.run(
             [self.qs, "-p", str(self.shell), "ipc", "call", "configStore", method],
             env=self.environment, capture_output=True, text=True, timeout=20)
-        return done.stdout
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)
 
     def wait_until_ready(self):
+        self.start_shell()
         deadline = time.monotonic() + presentation_budget(300)
         while time.monotonic() < deadline:
             if self.process.poll() is not None:
                 break
             try:
                 done = subprocess.run(
-                    [self.qs, "-p", str(self.shell), "ipc", "call", "configStore", "themeMode"],
+                    [self.qs, "-p", str(self.shell), "ipc", "call", "configStore", "configState"],
                     env=self.environment, capture_output=True, text=True, timeout=10)
             except subprocess.TimeoutExpired:
                 continue
             if done.returncode == 0 and done.stdout.strip():
-                return
-            time.sleep(1)
+                state = json.loads(done.stdout)
+                if state["ready"]:
+                    self.assertTrue(state["themeMode"])
+                    self.assertEqual(Path(state["path"]), self.config_path)
+                    return state
+            time.sleep(0.1)
         self.fail("Shell never reported readiness:\n" + self.log_text())
 
     def test_corrupt_config_is_left_untouched(self):
@@ -1004,8 +1080,10 @@ ShellRoot {
         self.config_path.parent.mkdir(parents=True, exist_ok=True)
         corrupt = '[theme]\nmode = "light"\nbroken = "'
         self.config_path.write_text(corrupt, encoding="utf-8")
-        self.wait_until_ready()
-        time.sleep(25)
+        state = self.wait_until_ready()
+        self.assertTrue(state["degraded"])
+        self.assertTrue(state["error"])
+        self.assertFalse(self.call("auxiliaryStores")["saved"])
         self.assertEqual(self.config_path.read_text(encoding="utf-8"), corrupt)
         self.assertIn("leaving existing config untouched", self.log_text())
 
@@ -1013,7 +1091,8 @@ ShellRoot {
         """The first run still has to materialise the diff-only overrides store."""
         import tomllib
         self.assertFalse(self.config_path.exists())
-        self.wait_until_ready()
+        state = self.wait_until_ready()
+        self.assertFalse(state["degraded"], state)
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline and not self.config_path.exists():
             time.sleep(0.5)
@@ -1024,7 +1103,7 @@ ShellRoot {
         self.assertIsInstance(parsed, dict)
 
     def test_corrupt_auxiliary_stores_are_left_untouched(self):
-        """The tray, quick toggle and idle stores must survive a parse failure too."""
+        """Malformed declarative TOML blocks writes by all three settings owners."""
         corrupt = '{"broken":'
         stores = [self.ctx.home / relative for relative in (
             ".config/nyxuri/idle-policy.json",
@@ -1034,15 +1113,47 @@ ShellRoot {
         for store in stores:
             store.parent.mkdir(parents=True, exist_ok=True)
             store.write_text(corrupt, encoding="utf-8")
-        self.wait_until_ready()
-        self.assertTrue(self.call("auxiliaryStores").strip())
-        time.sleep(25)
+        user_config = self.ctx.home / ".config/nyxuri/config.toml"
+        malformed = '[idle]\nfadeDuration = 12\n[bar.tray]\nbroken = "'
+        user_config.write_text(malformed, encoding="utf-8")
+        state = self.wait_until_ready()
+        self.assertTrue(state["degraded"], state)
+        self.assertTrue(state["error"])
+        result = self.call("auxiliaryStores")
+        self.assertFalse(result["saved"])
+        self.assertEqual(result["idle"], 17)
+        self.assertIn("org.nyxuri.Fixture", result["tray"])
+        self.assertEqual(next(t["size"] for t in result["quick"] if t["type"] == "network"), 1)
+        self.assertEqual(Path(result["path"]), self.config_path)
+        self.assertEqual(user_config.read_text(encoding="utf-8"), malformed)
+        # The old per-owner stores must never be rewritten or migrated.
         for store in stores:
             self.assertEqual(store.read_text(encoding="utf-8"), corrupt, store.name)
-        log = self.log_text()
-        for name in ("IdleService", "TrayService", "QuickToggleConfig"):
-            self.assertIn(name + " failed to load", log)
-            self.assertIn("leaving the existing", log)
+        self.assertIn("[ConfigService] parse error in config.toml; leaving existing config untouched", self.log_text())
+
+    def test_auxiliary_settings_share_diff_only_overrides(self):
+        """Idle, tray and quick toggle edits must reach the shared writable layer."""
+        import tomllib
+
+        user_config = self.ctx.home / ".config/nyxuri/config.toml"
+        user_config.parent.mkdir(parents=True, exist_ok=True)
+        source = "# keep my comments\n[idle]\nfadeDuration = 12\n"
+        user_config.write_text(source, encoding="utf-8")
+        state = self.wait_until_ready()
+        self.assertFalse(state["degraded"], state)
+        result = self.call("auxiliaryStores")
+        self.assertTrue(result["saved"], result)
+        self.assertEqual(Path(result["path"]), self.config_path)
+        deadline = time.monotonic() + presentation_budget(10)
+        while True:
+            data = tomllib.loads(self.config_path.read_text(encoding="utf-8")) if self.config_path.exists() else {}
+            if ("bar" in data and "idle" in data) or time.monotonic() >= deadline:
+                break
+            time.sleep(0.1)
+        self.assertEqual(data["idle"]["fadeDuration"], 17)
+        self.assertEqual(data["bar"]["tray"]["pinnedItems"], ["org.nyxuri.Fixture"])
+        self.assertEqual(data["bar"]["quickToggles"], result["quick"])
+        self.assertEqual(user_config.read_text(encoding="utf-8"), source)
 
     def test_corrupt_stateful_stores_are_left_untouched(self):
         """The drawer and todo stores schedule a save after loading; a parse failure must skip it."""
@@ -1055,8 +1166,18 @@ ShellRoot {
             store.parent.mkdir(parents=True, exist_ok=True)
             store.write_text(corrupt, encoding="utf-8")
         self.wait_until_ready()
-        self.assertTrue(self.call("statefulStores").strip())
-        time.sleep(25)
+        deadline = time.monotonic() + presentation_budget(10)
+        while True:
+            state = self.call("statefulStores")
+            if state["ready"] or time.monotonic() >= deadline:
+                break
+            time.sleep(0.1)
+        self.assertTrue(state["ready"], state)
+        self.assertTrue(state["todoCorrupt"], state)
+        self.assertFalse(state["drawerPending"], state)
+        self.assertEqual([Path(state["drawer"]), Path(state["todo"])], stores)
+        # Wait past the drawer's 100 ms deferred-save timer.
+        time.sleep(0.3)
         for store in stores:
             self.assertEqual(store.read_text(encoding="utf-8"), corrupt, store.name)
         log = self.log_text()
@@ -1144,7 +1265,7 @@ class ShellFileUrlTests(unittest.TestCase):
         return '''import QtQuick
 import Quickshell
 import Quickshell.Io
-import qs.app
+import qs.services
 
 ShellRoot {
     property string base: "%s"
@@ -1181,6 +1302,7 @@ ShellRoot {
                 process.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 os.killpg(process.pid, signal.SIGKILL)
+                process.wait(timeout=10)
 
     def log_text(self):
         self.output.flush()
@@ -1191,6 +1313,7 @@ ShellRoot {
         done = subprocess.run(
             [self.qs, "-p", str(self.shell), "ipc", "call", "fileUrl", method],
             env=self.environment, capture_output=True, text=True, timeout=20)
+        self.assertEqual(done.returncode, 0, done.stderr)
         return done.stdout
 
     def wait_until_ready(self):
@@ -1212,25 +1335,28 @@ ShellRoot {
     def test_special_characters_still_load(self):
         """A hash or question mark in the file name used to make the image fail outright."""
         self.wait_until_ready()
-        time.sleep(25)
-        statuses = self.call("statuses").strip()
-        self.assertTrue(statuses)
-        for entry in statuses.split("|"):
-            self.assertTrue(entry.endswith("=Ready"), entry)
+        deadline = time.monotonic() + presentation_budget(25)
+        expected = "|".join(name + "=Ready" for name in self.SPECIAL_NAMES)
+        while True:
+            statuses = self.call("statuses").strip()
+            if statuses == expected or time.monotonic() >= deadline:
+                break
+            time.sleep(0.1)
+        self.assertEqual(statuses, expected, self.log_text())
 
     def test_reserved_characters_are_percent_encoded(self):
         """Every character that URL parsing would otherwise consume has to be escaped."""
         self.wait_until_ready()
-        time.sleep(25)
         shapes = self.call("shapes").strip()
-        self.assertTrue(shapes)
-        self.assertIn("hash=file:///p/has%20%23hash.png", shapes)
-        self.assertIn("question=file:///p/has%3Fquestion.png", shapes)
-        self.assertIn("space=file:///p/sp%20ace.png", shapes)
-        self.assertIn("percent=file:///p/50%25percent.png", shapes)
-        self.assertIn("plain=file:///p/plain.png", shapes)
-        self.assertIn("empty=", shapes)
-        self.assertIn("already=file:///p/already%20encoded.png", shapes)
+        self.assertEqual(shapes.split("|"), [
+            "hash=file:///p/has%20%23hash.png",
+            "question=file:///p/has%3Fquestion.png",
+            "space=file:///p/sp%20ace.png",
+            "percent=file:///p/50%25percent.png",
+            "plain=file:///p/plain.png",
+            "empty=",
+            "already=file:///p/already%20encoded.png",
+        ])
 
 
 if __name__ == "__main__":

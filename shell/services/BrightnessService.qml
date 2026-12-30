@@ -12,12 +12,13 @@ Singleton {
     property var ddcMonitors: []
     property var pendingDdcMonitors: []
     property bool ddcRescanPending: false
-    property real fallbackBrightnessValue: 0.5
     property var monitors: []
     readonly property string focusedScreenName: CompositorDriver.currentOutput
     readonly property var activeScreen: root.getScreenByName(root.focusedScreenName) || (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null)
     readonly property var activeMonitor: root.getMonitorByName(root.focusedScreenName) || (root.monitors.length > 0 ? root.monitors[0] : null)
-    readonly property real brightnessValue: root.activeMonitor ? root.activeMonitor.brightness : root.fallbackBrightnessValue
+    readonly property var panel: root.monitors.find(m => root.isPanel(m.screenName)) || null
+    readonly property bool available: !!root.activeMonitor?.available
+    readonly property real brightnessValue: root.available ? root.activeMonitor.brightness : 0
 
     QtObject {
         id: backlightState
@@ -25,7 +26,7 @@ Singleton {
         property bool available: false
         property string deviceName: ""
         property int maxBrightness: 100
-        property real brightness: 0.5
+        property real brightness: 0
 
         signal changed
 
@@ -34,30 +35,19 @@ Singleton {
                 readProc.running = true;
         }
 
-        Component.onCompleted: refresh()
-
         readonly property Process readProc: Process {
             command: [Paths.systemScriptsDir + "/query-backlight.sh"]
-            stdout: StdioCollector {
-                onStreamFinished: {
-                    const out = (this.text || "").trim();
-                    if (!out) {
-                        backlightState.available = false;
-                        return;
-                    }
-                    const parts = out.split(",");
-                    if (parts.length >= 5) {
-                        backlightState.deviceName = parts[0];
-                        const cur = parseFloat(parts[2]);
-                        const max = parseFloat(parts[4]);
-                        if (max > 0) {
-                            backlightState.maxBrightness = max;
-                            backlightState.brightness = cur / max;
-                            backlightState.available = true;
-                            backlightState.changed();
-                        }
-                    }
+            stdout: StdioCollector { id: backlightOutput }
+            onExited: code => {
+                const sample = code === 0 ? root.parseBacklight(backlightOutput.text) : null;
+                backlightState.available = !!sample;
+                if (sample) {
+                    backlightState.deviceName = sample.device;
+                    backlightState.maxBrightness = sample.max;
+                    backlightState.brightness = sample.value;
                 }
+                // Keep watching the last device across transient read failures.
+                backlightState.changed();
             }
         }
     }
@@ -93,6 +83,7 @@ Singleton {
             }));
 
         root.monitors = next;
+        backlightState.refresh();
         root.rescanDdcMonitors();
     }
 
@@ -113,10 +104,29 @@ Singleton {
         return command.concat(["s", percent + "%", "--quiet"]);
     }
 
-    function clampBrightness(value, allowZero) {
-        const numericValue = Number(value);
-        const safeValue = isNaN(numericValue) ? root.fallbackBrightnessValue : numericValue;
-        return Math.max(allowZero ? 0.0 : 0.01, Math.min(1.0, safeValue));
+    function sampleForRange(current, maximum) {
+        if (!/^\d+$/.test(current) || !/^\d+$/.test(maximum))
+            return null;
+        const value = Number(current);
+        const max = Number(maximum);
+        if (max < 1 || max > 2147483647 || value > max)
+            return null;
+        return { value: value / max, max: max };
+    }
+
+    function parseBacklight(text) {
+        const parts = String(text || "").trim().split(",");
+        if (parts.length !== 5 || !parts[0] || parts[0].includes("/") || parts[1] !== "backlight")
+            return null;
+        const sample = root.sampleForRange(parts[2], parts[4]);
+        if (sample)
+            sample.device = parts[0];
+        return sample;
+    }
+
+    function parseDdcBrightness(text) {
+        const fields = String(text || "").trim().match(/^VCP\s+(?:0x)?10\s+C\s+(\d+)\s+(\d+)$/im);
+        return fields ? root.sampleForRange(fields[1], fields[2]) : null;
     }
 
     function normalizeConnectorName(name) {
@@ -124,6 +134,10 @@ Singleton {
         if (raw.length === 0)
             return "";
         return raw.replace(/^card[0-9]+-/, "");
+    }
+
+    function isPanel(name) {
+        return /^(?:eDP|LVDS|DSI)(?:-|$)/i.test(root.normalizeConnectorName(name));
     }
 
     function getMonitorForScreen(screen) {
@@ -152,16 +166,19 @@ Singleton {
 
     function setBrightnessForScreen(screen, val, allowZero) {
         const monitor = root.getMonitorForScreen(screen);
-        if (monitor) {
+        if (monitor?.available)
             monitor.setBrightness(val, allowZero);
-            return;
-        }
+    }
 
-        const safeVal = root.clampBrightness(val, allowZero);
-        const pct = Math.round(safeVal * 100);
-        fallbackBrightnessValue = safeVal;
-        fallbackSetProc.exec(root.backlightCommand(pct));
-        root.brightnessChanged();
+    // Retry a failed read when the panel is opened, without polling in idle.
+    function retryUnavailable(screen) {
+        const monitor = root.getMonitorForScreen(screen);
+        if (!monitor?.ready || monitor.available || monitor.reading)
+            return;
+        if (monitor.isDdc)
+            monitor.refresh();
+        else if (monitor.useBacklight)
+            backlightState.refresh();
     }
 
     function rescanDdcMonitors() {
@@ -246,11 +263,6 @@ Singleton {
         onExited: ddcDetectProcess.finishDetection()
     }
 
-    Process {
-        id: fallbackSetProc
-        onExited: backlightState.refresh()
-    }
-
     Component {
         id: monitorComponent
 
@@ -262,29 +274,20 @@ Singleton {
             property bool isDdc: false
             property string busNum: ""
             property int rawMaxBrightness: 100
-            property real brightness: root.fallbackBrightnessValue
+            property real brightness: 0
             property bool ready: false
-            property bool pendingSync: false
+            property bool hasReading: false
             property bool reading: false
-
-            onBrightnessChanged: {
-                if (reading)
-                    return;
-
-                root.fallbackBrightnessValue = brightness;
-                root.brightnessChanged();
-
-                if (!ready) {
-                    pendingSync = true;
-                    return;
-                }
-
-                scheduleSync();
-            }
+            // A sysfs sample represents one panel. Don't display its level
+            // or send its commands on a second, unsupported external screen.
+            readonly property bool useBacklight: !isDdc && (!root.panel || root.panel === monitor)
+            // A completed probe also advances discovery on unsupported outputs.
+            // Only a valid sample enables input, including a genuine zero.
+            readonly property bool available: ready && hasReading
 
             function initialize() {
                 ready = false;
-                pendingSync = false;
+                hasReading = false;
 
                 const connectorName = root.normalizeConnectorName(screenName);
                 const match = root.ddcMonitors.find(m => root.normalizeConnectorName(m.name) === connectorName);
@@ -294,28 +297,26 @@ Singleton {
             }
 
             function applyBacklight() {
-                if (!backlightState.available)
+                if (!useBacklight || !backlightState.available) {
+                    hasReading = false;
                     return;
-                const previous = brightness;
-                reading = true;
+                }
+                const changed = hasReading && Math.abs(brightness - backlightState.brightness) > 0.0001;
                 rawMaxBrightness = backlightState.maxBrightness;
                 brightness = backlightState.brightness;
-                reading = false;
-                root.fallbackBrightnessValue = brightness;
-                // The reading guard above suppresses monitor.onBrightnessChanged,
-                // so an external sysfs write has to announce itself here.
-                if (Math.abs(previous - brightness) > 0.0001)
+                hasReading = true;
+                if (changed)
                     root.brightnessChanged();
             }
 
             function finishRead() {
                 reading = false;
+                if (ready)
+                    return;
                 ready = true;
-                if (pendingSync) {
-                    pendingSync = false;
-                    scheduleSync();
-                }
-                root.initializeMonitor(root.monitors.indexOf(monitor) + 1);
+                const index = root.monitors.indexOf(monitor);
+                if (index >= 0)
+                    root.initializeMonitor(index + 1);
             }
 
             function refresh() {
@@ -329,30 +330,14 @@ Singleton {
                 readProcess.running = true;
             }
 
-            function parseReadOutput(text) {
-                const data = String(text || "").trim();
-                if (data.length === 0)
-                    return;
-
-                if (isDdc) {
-                    const fields = data.split(/\s+/);
-                    if (fields.length < 5)
-                        return;
-                    const current = parseInt(fields[3]);
-                    const max = parseInt(fields[4]);
-                    if (!isNaN(current) && !isNaN(max) && max > 0) {
-                        rawMaxBrightness = max;
-                        brightness = Math.max(0, Math.min(1, current / max));
-                    }
-                    return;
-                }
-            }
-
             function setBrightness(value, allowZero) {
-                brightness = root.clampBrightness(value, allowZero);
-            }
-
-            function scheduleSync() {
+                if (!available || !Number.isFinite(value))
+                    return;
+                const next = Math.max(allowZero ? 0 : 0.01, Math.min(1, value));
+                if (brightness === next)
+                    return;
+                brightness = next;
+                root.brightnessChanged();
                 if (isDdc)
                     ddcSetTimer.restart();
                 else
@@ -360,6 +345,8 @@ Singleton {
             }
 
             function syncBrightness() {
+                if (!available || !root.monitors.includes(monitor))
+                    return;
                 const safeBrightness = Math.max(0, Math.min(1, brightness));
                 if (isDdc) {
                     const rawValue = Math.max(1, Math.floor(safeBrightness * rawMaxBrightness));
@@ -372,17 +359,26 @@ Singleton {
             }
 
             readonly property Process readProcess: Process {
-                stdout: StdioCollector {
-                    onStreamFinished: monitor.parseReadOutput(this.text)
+                stdout: StdioCollector { id: ddcOutput }
+                onExited: code => {
+                    const sample = code === 0 ? root.parseDdcBrightness(ddcOutput.text) : null;
+                    if (sample) {
+                        monitor.rawMaxBrightness = sample.max;
+                        monitor.brightness = sample.value;
+                    }
+                    monitor.hasReading = !!sample;
+                    monitor.finishRead();
                 }
-
-                onExited: monitor.finishRead()
             }
 
             readonly property Process setProcess: Process {
-                onExited: {
+                onExited: code => {
                     if (!monitor.isDdc)
                         backlightState.refresh();
+                    else if (code !== 0) {
+                        monitor.hasReading = false;
+                        monitor.refresh();
+                    }
                 }
             }
 
@@ -400,7 +396,5 @@ Singleton {
     Component.onDestruction: {
         if (ddcDetectProcess)
             ddcDetectProcess.running = false;
-        if (fallbackSetProc)
-            fallbackSetProc.running = false;
     }
 }

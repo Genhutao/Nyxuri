@@ -7,41 +7,55 @@ import qs.ui.m3 as M3
 import qs.services
 import qs.commons.i18n
 
-// Clean, borderless Android 16 × M3 Expressive Notifications view.
-// Removes the duplicate big title header in favor of a quiet 32dp utility strip
-// and uses a Cookie9Sided M3E shape backdrop for the calm empty state.
-Item {
+// Empty inboxes skip the list, its viewport texture and all delegates.
+FocusScope {
     id: root
 
     property bool collapsed: false
+    property bool foreground: true
     readonly property int count: NotificationService.list.length
-    readonly property real desiredContentHeight: root.count === 0
+    readonly property bool empty: count === 0
+    readonly property Item firstFocusItem: empty ? emptyAction : dndBtn
+    readonly property string muteAction: NotificationService.silent ? I18n.tr("Unmute notifications") : I18n.tr("Mute notifications")
+    readonly property real desiredContentHeight: root.empty
         ? M3Tokens.dp(240)
-        : Math.max(M3Tokens.dp(180), utilityRow.implicitHeight + M3Tokens.spacing.small + listView.contentHeight + M3Tokens.dp(16))
+        : Math.max(M3Tokens.dp(180), utilityRow.implicitHeight + M3Tokens.spacing.small + (stack.item?.contentHeight ?? 0) + M3Tokens.dp(16))
 
     implicitHeight: desiredContentHeight
+
+    function focusPrimary() {
+        if (root.foreground && root.firstFocusItem)
+            root.firstFocusItem.forceActiveFocus(Qt.TabFocusReason);
+    }
+
+    onEmptyChanged: {
+        if (activeFocus)
+            Qt.callLater(root.focusPrimary);
+    }
+
+    Timer {
+        id: copiedTimer
+        interval: 1500
+    }
 
     ColumnLayout {
         anchors.fill: parent
         spacing: M3Tokens.spacing.small
 
-        // Quiet 32dp utility strip (replaces redundant title header)
         RowLayout {
             id: utilityRow
+            visible: !root.empty
             Layout.fillWidth: true
-            Layout.preferredHeight: M3Tokens.dp(32)
+            Layout.preferredHeight: M3Tokens.dp(36)
             spacing: M3Tokens.spacing.extraSmall
 
             M3.Label {
+                Layout.fillWidth: true
                 role: "bodySmall"
                 color: M3Tokens.color.m3onSurfaceVariant
-                text: NotificationService.silent
-                    ? I18n.tr("Notifications muted")
-                    : (root.count > 0 ? I18n.tr("%n notification(s)", root.count) : I18n.tr("All caught up"))
-            }
-
-            Item {
-                Layout.fillWidth: true
+                text: copiedTimer.running ? I18n.tr("Copied") : I18n.tr("%n notification(s)", root.count)
+                elide: Text.ElideRight
+                maximumLineCount: 1
             }
 
             M3.IconButton {
@@ -52,11 +66,12 @@ Item {
                 autoToggle: false
                 checked: NotificationService.silent
                 icon: NotificationService.silent ? "notifications_paused" : "notifications"
-                accessibleName: NotificationService.silent ? I18n.tr("Unmute notifications") : I18n.tr("Mute notifications")
+                accessibleName: root.muteAction
                 onClicked: NotificationService.setSilent(!NotificationService.silent)
+                KeyNavigation.down: stack.item
 
                 PopupToolTip {
-                    text: NotificationService.silent ? I18n.tr("Unmute notifications") : I18n.tr("Mute notifications")
+                    text: root.muteAction
                     extraVisibleCondition: dndBtn.hovered
                 }
             }
@@ -64,22 +79,23 @@ Item {
             M3.Button {
                 size: "xs"
                 variant: "text"
-                enabled: root.count > 0
                 text: I18n.tr("Clear all")
+                KeyNavigation.down: stack.item
                 onClicked: NotificationService.discardAllNotifications()
             }
         }
 
-        // Scrollable connected notification stack or expressive empty state
-        Item {
+        Loader {
+            id: stack
             Layout.fillWidth: true
             Layout.fillHeight: true
-
-            NotificationListView {
+            active: root.foreground && !root.collapsed && !root.empty
+            visible: active
+            sourceComponent: NotificationListView {
                 id: listView
-                visible: !root.collapsed && root.count > 0
-                anchors.fill: parent
                 clip: true
+                onCopied: copiedTimer.restart()
+                onFocusHeader: root.focusPrimary()
                 footer: Item {
                     width: 1
                     height: listView.popup ? 0 : 16
@@ -99,63 +115,69 @@ Item {
                 }
                 popup: false
             }
+        }
+    }
 
-            Item {
-                id: emptyState
-                readonly property bool shown: !root.collapsed && root.count === 0
+    ColumnLayout {
+        id: emptyState
+        anchors.centerIn: parent
+        width: parent.width
+        visible: !root.collapsed && root.empty
+        spacing: M3Tokens.spacing.medium
+
+        Item {
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: Math.max(M3Tokens.dp(56), Math.min(M3Tokens.dp(96), root.height * 0.2))
+            Layout.preferredHeight: Layout.preferredWidth
+            visible: root.height > M3Tokens.dp(210)
+
+            MaterialShapeCanvas {
                 anchors.fill: parent
-                opacity: shown ? 1 : 0
-                visible: opacity > 0
-
-                Behavior on opacity {
-                    enabled: M3Motion.activeFor(root)
-                    M3.EffectsAnim {
-                        speed: M3Motion.fast
-                    }
-                }
-
-                ColumnLayout {
-                    anchors.centerIn: parent
-                    spacing: M3Tokens.spacing.medium
-
-                    Item {
-                        Layout.alignment: Qt.AlignHCenter
-                        width: M3Tokens.dp(88)
-                        height: M3Tokens.dp(88)
-
-                        MaterialShapeCanvas {
-                            anchors.fill: parent
-                            shape: MaterialShapeCanvas.Shape.Cookie9Sided
-                            implicitSize: M3Tokens.dp(88)
-                            color: M3Tokens.color.m3secondaryContainer
-                        }
-
-                        MaterialSymbol {
-                            anchors.centerIn: parent
-                            text: NotificationService.silent ? "notifications_paused" : "notifications_none"
-                            iconSize: M3Tokens.dp(32)
-                            color: M3Tokens.color.m3onSecondaryContainer
-                        }
-                    }
-
-                    M3.Label {
-                        Layout.alignment: Qt.AlignHCenter
-                        role: "titleMedium"
-                        emphasized: true
-                        text: NotificationService.silent ? I18n.tr("Notifications muted") : I18n.tr("All caught up")
-                        color: M3Tokens.color.m3onSurface
-                    }
-
-                    M3.Label {
-                        Layout.alignment: Qt.AlignHCenter
-                        role: "bodySmall"
-                        text: NotificationService.silent
-                            ? I18n.tr("New notifications arrive silently")
-                            : I18n.tr("No notifications")
-                        color: M3Tokens.color.m3onSurfaceVariant
-                    }
-                }
+                shape: MaterialShapeCanvas.Shape.Cookie9Sided
+                implicitSize: parent.width
+                color: M3Tokens.color.m3secondaryContainer
             }
+
+            MaterialSymbol {
+                anchors.centerIn: parent
+                text: NotificationService.silent ? "notifications_paused" : "notifications_none"
+                iconSize: Math.round(parent.width * 0.4)
+                color: M3Tokens.color.m3onSecondaryContainer
+            }
+        }
+
+        M3.Label {
+            Layout.fillWidth: true
+            role: "titleMedium"
+            emphasized: true
+            text: !NotificationService.historyReady ? I18n.tr("Loading…")
+                : NotificationService.silent ? I18n.tr("Notifications muted") : I18n.tr("All caught up")
+            horizontalAlignment: Text.AlignHCenter
+            color: M3Tokens.color.m3onSurface
+            wrapMode: Text.Wrap
+        }
+
+        M3.Label {
+            Layout.fillWidth: true
+            visible: NotificationService.historyReady && root.height > M3Tokens.dp(142)
+            role: "bodyMedium"
+            text: NotificationService.silent
+                ? I18n.tr("New notifications arrive silently")
+                : I18n.tr("New notifications will appear here")
+            horizontalAlignment: Text.AlignHCenter
+            color: M3Tokens.color.m3onSurfaceVariant
+            wrapMode: Text.Wrap
+        }
+
+        M3.Button {
+            id: emptyAction
+            Layout.alignment: Qt.AlignHCenter
+            Layout.topMargin: M3Tokens.spacing.small
+            size: "s"
+            variant: "tonal"
+            icon: NotificationService.silent ? "notifications_active" : "notifications_paused"
+            text: root.muteAction
+            onClicked: NotificationService.setSilent(!NotificationService.silent)
         }
     }
 }

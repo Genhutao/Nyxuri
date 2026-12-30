@@ -10,8 +10,11 @@ StyledFlickable {
     property real fadeWidth: 24
     readonly property bool horizontalOverflow: contentWidth > width + 0.5
     readonly property real fadeFraction: Math.max(0.001, Math.min(0.5, fadeWidth / Math.max(1, width)))
-    property real leftFadeOpacity: fadeShouldBeActive(true) ? 0 : 1
-    property real rightFadeOpacity: fadeShouldBeActive(false) ? 0 : 1
+    // MultiEffect replaces the entire row with a blank texture on Qt's software renderer.
+    // Keep the existing Flickable clip and revealItem geometry when the mask is unavailable.
+    readonly property bool _canFade: visible && horizontalOverflow && fadeWidth > 0 && GraphicsInfo.api !== GraphicsInfo.Software
+    property real leftFadeOpacity: _canFade && fadeShouldBeActive(true) ? 0 : 1
+    property real rightFadeOpacity: _canFade && fadeShouldBeActive(false) ? 0 : 1
 
     function fadeShouldBeActive(isStart: bool): bool {
         if (width <= 0 || !horizontalOverflow)
@@ -37,7 +40,7 @@ StyledFlickable {
     flickableDirection: Flickable.HorizontalFlick
     showVerticalScrollBar: false
 
-    layer.enabled: root.visible && (root.leftFadeOpacity < 1 || root.rightFadeOpacity < 1)
+    layer.enabled: root._canFade && (root.leftFadeOpacity < 1 || root.rightFadeOpacity < 1)
     layer.effect: MultiEffect {
         maskEnabled: true
         maskSpreadAtMin: 1
@@ -50,7 +53,7 @@ StyledFlickable {
             width: root.width
             height: root.height
             visible: false
-            layer.enabled: root.visible && (root.leftFadeOpacity < 1 || root.rightFadeOpacity < 1)
+            layer.enabled: root.layer.enabled
 
             gradient: Gradient {
                 orientation: Gradient.Horizontal
@@ -76,12 +79,14 @@ StyledFlickable {
     }
 
     Behavior on leftFadeOpacity {
+        enabled: root._canFade
         M3.EffectsAnim {
             speed: M3Motion.slow
         }
     }
 
     Behavior on rightFadeOpacity {
+        enabled: root._canFade
         M3.EffectsAnim {
             speed: M3Motion.slow
         }

@@ -48,7 +48,9 @@ Singleton {
                 "size": Number(item.size) === 2 ? 2 : 1
             });
         }
-        return normalized;
+        // The editor cannot remove its last tile. A stale or malformed file
+        // must leave the same recovery path as an in-session edit.
+        return normalized.length ? normalized : root.defaultToggles();
     }
 
     function indexOfType(type) {
@@ -104,6 +106,11 @@ Singleton {
 
     function resetDefaults() {
         root.toggles = root.defaultToggles();
+        root.save();
+    }
+
+    function restore(tiles) {
+        root.toggles = root.normalizeToggles(tiles);
         root.save();
     }
 

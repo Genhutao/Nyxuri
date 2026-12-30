@@ -139,7 +139,9 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.verticalCenter
         anchors.topMargin: 18
-        width: parent.width * 0.40
+        width: parent.width * 0.54
+        fontSizeMode: Text.HorizontalFit
+        minimumPixelSize: M3Tokens.dp(11)
         renderType: Fonts.renderType
         font.hintingPreference: Fonts.hintingPreference
         text: root.level

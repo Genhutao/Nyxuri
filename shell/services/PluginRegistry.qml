@@ -465,32 +465,43 @@ Singleton {
         }
     }
 
-    // Quickshell does not take its Process children with it when it stops, so
-    // every shell restart leaves this watcher running, reparented to init
-    // (63 of them on one long-lived machine). Before starting our own, stop
-    // any plugin watcher whose parent is no longer a shell; a live shell's
-    // watcher — parented to it — is left alone. The [i] keeps this script's
-    // own command line from matching its search.
+    // Cover old sessions and systems without setpriv. Only reap a detached
+    // monitor of this exact root owned by this user. Detect both optional
+    // tools in the same process, before constructing the one long-lived argv.
     property Process watcherReaper: Process {
-        onExited: {
+        onExited: exitCode => {
+            if (exitCode === 127) {
+                console.warn("PluginRegistry: inotifywait unavailable; use plugin rescan for local changes");
+                return;
+            }
+            const prefix = exitCode === 0 ? ["setpriv", "--pdeathsig", "TERM"] : [];
+            localPluginWatcher.command = prefix.concat(["inotifywait", "-m", "-r", "-q", "-e", "close_write,create,delete,move", "--format", "%w%f", registry.pluginsDir]);
             localPluginWatcher.running = true;
         }
     }
 
     function reapOrphanedPluginWatchers() {
-        watcherReaper.command = ["bash", "-c", "mkdir -p \"$1\" 2>/dev/null; for p in $(pgrep -f '[i]notifywait -m -r -q -e close_write,create,delete,move' || true); do " + "tr '\\0' '\\n' < \"/proc/$p/cmdline\" 2>/dev/null | grep -Fxq \"$1\" || continue; " + "parent=$(ps -o ppid= -p \"$p\" 2>/dev/null | tr -d ' '); " + "[[ $parent =~ ^[0-9]+$ ]] || continue; " + "case \"$(ps -o comm= -p \"$parent\" 2>/dev/null)\" in quickshell|qs) ;; *) kill \"$p\" 2>/dev/null || true ;; esac; " + "done; true", "watcher-reaper", registry.pluginsDir];
+        watcherReaper.command = ["bash", "-c",
+            "mkdir -p -- \"$1\" 2>/dev/null; " +
+            "command -v inotifywait >/dev/null || exit 127; " +
+            "for p in $(pgrep -u \"$UID\" -f '(^|/)[i]notifywait -m -r -q -e close_write,create,delete,move ' || true); do " +
+            "tr '\\0' '\\n' < \"/proc/$p/cmdline\" 2>/dev/null | grep -Fxq -- \"$1\" || continue; " +
+            "parent=$(ps -o ppid= -p \"$p\" 2>/dev/null | tr -d ' '); " +
+            "[[ $parent =~ ^[0-9]+$ ]] || continue; " +
+            "[[ $parent == 1 || $(ps -o comm= -p \"$parent\" 2>/dev/null) == systemd ]] || continue; " +
+            "kill \"$p\" 2>/dev/null || true; done; " +
+            "command -v setpriv >/dev/null || exit 1",
+            "watcher-reaper", registry.pluginsDir];
         watcherReaper.running = true;
     }
 
-    // A graceful stop takes the watcher with it; the reaper above covers the
-    // stops that never run this (a killed or crashed shell).
+    // The kernel can now also terminate the watcher when the shell crashes.
     // Only the third-party root is a live feed; repo manifests change with
     // the shell itself, not under a running session.
     property Process localPluginWatcher: Process {
         property bool watcherStarted: false
         property int watcherRestartAttempts: 0
         property bool watcherUnavailableReported: false
-        command: ["inotifywait", "-m", "-r", "-q", "-e", "close_write,create,delete,move", "--format", "%w%f", registry.pluginsDir]
         stdout: SplitParser {
             onRead: function (path) {
                 var pluginId = registry.localPluginIdForPath(path);

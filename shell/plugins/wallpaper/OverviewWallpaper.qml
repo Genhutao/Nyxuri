@@ -66,7 +66,8 @@ Variants {
                 textureWidth: Math.min(Math.max(1, Math.round(root.width)), 8192)
                 textureHeight: Math.min(Math.max(1, Math.round(root.height)), 8192)
 
-                layer.enabled: PersonalizationConfig.overviewBlurRadius > 0 || PersonalizationConfig.overviewSaturation !== 1 || PersonalizationConfig.overviewContrast !== 1
+                layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
+                    && (PersonalizationConfig.overviewBlurRadius > 0 || PersonalizationConfig.overviewSaturation !== 1 || PersonalizationConfig.overviewContrast !== 1)
                 layer.effect: MultiEffect {
                     blurEnabled: PersonalizationConfig.overviewBlurRadius > 0
                     blur: PersonalizationConfig.overviewBlurRadius / 100

@@ -4,7 +4,7 @@ import "WeatherSceneMath.js" as WeatherSceneMath
 Item {
     id: root
 
-    property var palette
+    property var sceneColors
     property real scrollProgress: 0
 
     Rectangle {
@@ -14,15 +14,15 @@ Item {
             orientation: Gradient.Vertical
             GradientStop {
                 position: 0.0
-                color: root.palette.top
+                color: root.sceneColors.top
             }
             GradientStop {
                 position: 0.54
-                color: root.palette.mid
+                color: root.sceneColors.mid
             }
             GradientStop {
                 position: 1.0
-                color: root.palette.bottom
+                color: root.sceneColors.bottom
             }
         }
     }
@@ -34,11 +34,11 @@ Item {
             orientation: Gradient.Vertical
             GradientStop {
                 position: 0.0
-                color: WeatherSceneMath.alphaColor(root.palette.glow, 0.18)
+                color: WeatherSceneMath.alphaColor(root.sceneColors.glow, 0.18)
             }
             GradientStop {
                 position: 0.44
-                color: WeatherSceneMath.alphaColor(root.palette.glow, 0.04)
+                color: WeatherSceneMath.alphaColor(root.sceneColors.glow, 0.04)
             }
             GradientStop {
                 position: 1.0

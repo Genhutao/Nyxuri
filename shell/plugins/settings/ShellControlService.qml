@@ -135,6 +135,7 @@ Singleton {
     readonly property string diagnosticsDir: Paths.cacheHome + "/diagnostics"
     property string lastExportPath: ""
     property string lastExportError: ""
+    readonly property bool exportingDiagnostics: root._pendingExportPath !== ""
     property string _pendingExportPath: ""
     property string _pendingExportJson: ""
 
@@ -301,7 +302,7 @@ Singleton {
     }
 
     function exportDiagnostics() {
-        if (ensureDiagnosticsDir.running)
+        if (root.exportingDiagnostics || ensureDiagnosticsDir.running)
             return false;
         root.lastExportError = "";
         root.lastExportPath = "";
@@ -316,13 +317,14 @@ Singleton {
     function _finishExport(exitCode) {
         const target = root._pendingExportPath;
         const json = root._pendingExportJson;
-        root._pendingExportPath = "";
         root._pendingExportJson = "";
         if (exitCode !== 0 || target === "" || json === "") {
+            root._pendingExportPath = "";
             root.lastExportError = I18n.tr("Could not create the diagnostics directory");
             return;
         }
-        root.lastExportPath = target;
+        // FileView commits asynchronously. Do not advertise a path, or
+        // accept another write, until the atomic rename has finished.
         exportFile.path = target;
         exportFile.setText(json);
     }
@@ -337,7 +339,12 @@ Singleton {
         id: exportFile
 
         atomicWrites: true
+        onSaved: {
+            root.lastExportPath = root._pendingExportPath;
+            root._pendingExportPath = "";
+        }
         onSaveFailed: {
+            root._pendingExportPath = "";
             root.lastExportPath = "";
             root.lastExportError = I18n.tr("Could not write the diagnostics file");
         }

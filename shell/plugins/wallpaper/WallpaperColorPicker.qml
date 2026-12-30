@@ -43,141 +43,151 @@ Item {
                 root.close();
         }
     }
-    FloatingWindow {
-        id: window
-        parentWindow: root.parentModal
-        title: "nyxuri-control-center-color-picker"
-        visible: root.shouldBeVisible
-        color: "transparent"
-        implicitWidth: 470
-        implicitHeight: 650
-        minimumSize: Qt.size(430, 610)
-        onClosed: root.close()
-        Rectangle {
-            id: background
-            anchors.fill: parent
-            color: BlurService.backgroundColor(Appearance.m3colors.m3surfaceContainerLow)
-            border.width: 1
-            border.color: Appearance.colors.colOutlineVariant
-        }
-        CompositorBlurRegion {
-            targetWindow: window
-            backgroundItem: background
-        }
-        FocusScope {
-            anchors.fill: parent
-            focus: true
-            Keys.onEscapePressed: root.close()
-            ColumnLayout {
+    // The host registers this handle at startup. Keep the canvas and
+    // swatch controls alive only for the current editing session.
+    LazyLoader {
+        active: root.shouldBeVisible
+
+        FloatingWindow {
+            id: window
+            parentWindow: root.parentModal
+            title: "nyxuri-control-center-color-picker"
+            visible: root.shouldBeVisible
+            color: "transparent"
+            implicitWidth: 470
+            implicitHeight: 650
+            minimumSize: Qt.size(430, 610)
+            onClosed: root.close()
+            Rectangle {
+                id: background
                 anchors.fill: parent
-                anchors.margins: 18
-                spacing: M3Tokens.spacing.medium
-                RowLayout {
-                    Layout.fillWidth: true
+                color: BlurService.backgroundColor(Appearance.m3colors.m3surfaceContainerLow)
+                border.width: 1
+                border.color: Appearance.colors.colOutlineVariant
+            }
+            CompositorBlurRegion {
+                targetWindow: window
+                backgroundItem: background
+            }
+            FocusScope {
+                anchors.fill: parent
+                focus: true
+                Keys.onEscapePressed: root.close()
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 18
+                    spacing: M3Tokens.spacing.medium
+                    RowLayout {
+                        Layout.fillWidth: true
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: I18n.tr("Wallpaper palette")
+                            font.family: M3Tokens.font.ui
+                            font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.titleLarge.size)
+                            color: M3Tokens.color.m3onSurface
+                        }
+                        M3.IconButton {
+                            id: closeBtn
+
+                            size: "s"
+                            variant: "standard"
+                            icon: "close"
+                            accessibleName: I18n.tr("Close")
+                            onClicked: root.close()
+
+                            PopupToolTip {
+                                extraVisibleCondition: closeBtn.hovered
+                                text: closeBtn.accessibleName
+                            }
+                        }
+                    }
+                    RowLayout {
+                        id: paletteBody
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        spacing: M3Tokens.spacing.extraLarge
+
+                        readonly property bool expanded: width >= 860
+
+                        Item {
+                            id: editorFrame
+                            Layout.fillWidth: !paletteBody.expanded
+                            Layout.preferredWidth: paletteBody.expanded ? Math.min(560, paletteBody.width * 0.4) : 434
+                            Layout.fillHeight: true
+
+                            // Keep the compact editor's proportions, including its
+                            // buttons, swatches and slider, at every window size.
+                            ZenPaletteEditor {
+                                id: editor
+                                anchors.centerIn: parent
+                                width: 434
+                                height: 520
+                                scale: Math.min(1.5, editorFrame.width / width, editorFrame.height / height)
+                                paletteState: WallpaperPaletteSession.draft || Zen.initial()
+                                onEdited: value => WallpaperPaletteSession.update(root.sessionToken, value)
+                            }
+                        }
+
+                        Loader {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Layout.maximumHeight: editor.height * editor.scale
+                            Layout.alignment: Qt.AlignVCenter
+                            visible: paletteBody.expanded
+                            active: visible && root.shouldBeVisible
+                            sourceComponent: Item {
+                                id: previewHost
+                                readonly property bool useMask: GraphicsInfo.api !== GraphicsInfo.Software
+                                clip: !useMask
+                                ZenPaletteRenderer {
+                                    id: preview
+                                    anchors.fill: parent
+                                    paletteState: editor.paletteState
+                                    visible: !previewHost.useMask
+                                    layer.enabled: previewHost.useMask
+                                }
+                                Rectangle {
+                                    id: previewMask
+                                    anchors.fill: parent
+                                    radius: M3Tokens.shape.large
+                                    color: "black"
+                                    visible: false
+                                    layer.enabled: previewHost.useMask
+                                }
+                                MultiEffect {
+                                    anchors.fill: parent
+                                    visible: previewHost.useMask
+                                    source: preview
+                                    maskEnabled: true
+                                    maskSource: previewMask
+                                    maskThresholdMin: 0.5
+                                    maskSpreadAtMin: 1
+                                }
+                            }
+                        }
+                    }
                     StyledText {
                         Layout.fillWidth: true
-                        text: I18n.tr("Wallpaper palette")
-                        font.family: M3Tokens.font.ui
-                        font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.titleLarge.size)
-                        color: M3Tokens.color.m3onSurface
+                        visible: WallpaperPaletteSession.error !== ""
+                        text: WallpaperPaletteSession.error
+                        color: Appearance.colors.colError
+                        wrapMode: Text.Wrap
+                        font.family: Fonts.ui
                     }
-                    M3.IconButton {
-                        id: closeBtn
-
-                        size: "s"
-                        variant: "standard"
-                        icon: "close"
-                        accessibleName: I18n.tr("Close")
-                        onClicked: root.close()
-
-                        PopupToolTip {
-                            extraVisibleCondition: closeBtn.hovered
-                            text: closeBtn.accessibleName
-                        }
-                    }
-                }
-                RowLayout {
-                    id: paletteBody
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    spacing: M3Tokens.spacing.extraLarge
-
-                    readonly property bool expanded: width >= 860
-
-                    Item {
-                        id: editorFrame
-                        Layout.fillWidth: !paletteBody.expanded
-                        Layout.preferredWidth: paletteBody.expanded ? Math.min(560, paletteBody.width * 0.4) : 434
-                        Layout.fillHeight: true
-
-                        // Keep the compact editor's proportions, including its
-                        // buttons, swatches and slider, at every window size.
-                        ZenPaletteEditor {
-                            id: editor
-                            anchors.centerIn: parent
-                            width: 434
-                            height: 520
-                            scale: Math.min(1.5, editorFrame.width / width, editorFrame.height / height)
-                            paletteState: WallpaperPaletteSession.draft || Zen.initial()
-                            onEdited: value => WallpaperPaletteSession.update(root.sessionToken, value)
-                        }
-                    }
-
-                    Loader {
+                    RowLayout {
                         Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        Layout.maximumHeight: editor.height * editor.scale
-                        Layout.alignment: Qt.AlignVCenter
-                        visible: paletteBody.expanded
-                        active: visible && root.shouldBeVisible
-                        sourceComponent: Item {
-                            ZenPaletteRenderer {
-                                id: preview
-                                anchors.fill: parent
-                                paletteState: editor.paletteState
-                                visible: false
-                                layer.enabled: true
-                            }
-                            Rectangle {
-                                id: previewMask
-                                anchors.fill: parent
-                                radius: M3Tokens.shape.large
-                                color: "black"
-                                visible: false
-                                layer.enabled: true
-                            }
-                            MultiEffect {
-                                anchors.fill: parent
-                                source: preview
-                                maskEnabled: true
-                                maskSource: previewMask
-                                maskThresholdMin: 0.5
-                                maskSpreadAtMin: 1
-                            }
+                        Item {
+                            Layout.fillWidth: true
                         }
-                    }
-                }
-                StyledText {
-                    Layout.fillWidth: true
-                    visible: WallpaperPaletteSession.error !== ""
-                    text: WallpaperPaletteSession.error
-                    color: Appearance.colors.colError
-                    wrapMode: Text.Wrap
-                    font.family: Fonts.ui
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    Item {
-                        Layout.fillWidth: true
-                    }
-                    M3.Button {
-                        size: "s"
-                        variant: "filled"
-                        text: I18n.tr("Save")
-                        onClicked: {
-                            if (WallpaperPaletteSession.commit(root.sessionToken)) {
-                                root.shouldBeVisible = false;
-                                root.sessionToken = 0;
+                        M3.Button {
+                            size: "s"
+                            variant: "filled"
+                            text: I18n.tr("Save")
+                            onClicked: {
+                                if (WallpaperPaletteSession.commit(root.sessionToken)) {
+                                    root.shouldBeVisible = false;
+                                    root.sessionToken = 0;
+                                }
                             }
                         }
                     }

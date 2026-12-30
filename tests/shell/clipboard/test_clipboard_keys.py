@@ -11,9 +11,10 @@ WINDOW = PLUGIN / "ClipboardWindow.qml"
 
 KEY_MAP = {
     "Key_1": 49, "Key_9": 57, "Menu": 16777259, "Escape": 16777216,
-    "Backtab": 16777218, "Tab": 16777217, "Down": 16777233, "Up": 16777235,
+    "Backtab": 16777218, "Tab": 16777217, "Down": 16777237, "Up": 16777235,
     "J": 74, "N": 78, "K": 75, "P": 80, "Left": 16777234, "Right": 16777236,
     "Space": 32, "Return": 16777220, "Enter": 16777221, "V": 86, "C": 67,
+    "M": 77, "H": 72, "Comma": 44, "PageDown": 16777239, "PageUp": 16777238, "Home": 16777232, "End": 16777233,
     "Z": 90, "Backslash": 92, "Delete": 16777223, "D": 68,
 }
 
@@ -159,6 +160,35 @@ console.log(JSON.stringify({
         self.assertEqual(out["unknown"], {"action": "", "accepted": False})
         self.assertEqual(out["ctrlUnknown"], {"action": "", "accepted": False})
         self.assertEqual(out["menuOnEmpty"], {"action": "", "accepted": True})
+
+    def test_selection_privacy_editing_and_repeat_guards(self):
+        from tests.utils import TempEnv
+        with TempEnv():
+            out = run_keys("""
+const batch = {selecting:true};
+console.log(JSON.stringify([
+    act(K.M, {ctrl:true}), act(K.Down, {shift:true}), act(K.Enter, {}, batch),
+    act(K.Space, {}, batch), act(K.Comma, {ctrl:true}, batch),
+    act(K.Key_1, {alt:true}, batch), act(K.Escape, {}, batch),
+    act(K.H, {ctrl:true}, {privacy:true}), act(K.Escape, {}, {privacy:true}),
+    act(K.Delete, {}, {editing:true}), act(K.Z, {ctrl:true}, {editing:true}),
+    act(K.Delete, {shift:true}, {showClearConfirm:true, repeating:true}),
+    act(K.Delete, {shift:true}, {hasHistory:false}), act(K.Enter, {}, {privacy:true}),
+    act(K.Return, {}, {joining:true}), act(K.Delete, {}, batch), act(K.P, {ctrl:true}, batch),
+    act(K.Return, {}, {showClearConfirm:true}), act(K.Delete, {}, {repeating:true}),
+    act(K.PageDown), act(K.Home), act(K.End), act(K.End, {}, {searchText:'text'})
+]));
+""")
+        self.assertEqual([v["action"] for v in out[:9]], [
+            "toggleSelection", "extendSelection", "copySelection", "toggleSelection", "cycleSeparator",
+            "toggleSelection", "cancelSelection", "togglePrivacy", "requestClose",
+        ])
+        self.assertEqual(out[5]["index"], 0)
+        self.assertEqual(out[9:11], [{"action": "", "accepted": False}] * 2)
+        self.assertEqual(out[11:19], [{"action": "", "accepted": True}] * 8)
+        self.assertEqual(out[19]["delta"], 1)
+        self.assertEqual([out[20]["index"], out[21]["index"]], [0, 4])
+        self.assertFalse(out[22]["accepted"])
 
     def test_window_delegates_keys_and_keeps_dispatch(self):
         window = WINDOW.read_text(encoding="utf-8")

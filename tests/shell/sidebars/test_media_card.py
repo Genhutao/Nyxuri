@@ -132,7 +132,8 @@ class TestMediaCardContracts(unittest.TestCase):
             p.read_text(encoding="utf-8")
             for p in [sidebars_dir / "GeneralSidebarPage.qml", *sorted(sidebars_dir.glob("Sidebar*Section.qml"))]
         )
-        self.assertIn("implicitHeight: expanded ? 172 : 124", card)
+        self.assertIn("implicitHeight: M3Tokens.dp(expanded ? 172 : 124)", card)
+        self.assertIn("root.activeTracking && root.hasPlayer && root.expanded", card)
         self.assertIn("seekBar.cancelSeek()", card)
         self.assertIn("expanded: !PersonalizationConfig.sidebarMediaCardCompact", sidebar)
         self.assertIn("PersonalizationConfig.sidebarMediaCardCompact", settings_page)
@@ -191,8 +192,38 @@ Window {{
     height: 100
     visible: true
 
-    property real offset1: -1
-    property real indet1: -1
+    // Two wall-clock timers can expire in the same render tick on a busy
+    // compositor, or straddle a wrap of either repeating animation. Watch
+    // distinct forward property changes and use elapsed time only as a limit.
+    readonly property real liveOffset: liveWave.waveOffset
+    readonly property real liveProgress: liveIndetWave._indeterminateProgress
+    property real lastOffset: -1
+    property real lastProgress: -1
+    property int offsetSteps: 0
+    property int progressSteps: 0
+    property bool ready: false
+
+    function verifyMotion() {{
+        if (offsetSteps >= 2 && progressSteps >= 2) {{
+            ready = false;
+            Qt.exit(liveWave.animating && liveIndetWave.animating ? 0 : {live_base});
+        }}
+    }}
+
+    onLiveOffsetChanged: {{
+        if (!ready) return;
+        if (liveOffset > lastOffset && lastOffset >= 0 && liveOffset <= 1)
+            ++offsetSteps;
+        lastOffset = liveOffset;
+        verifyMotion();
+    }}
+    onLiveProgressChanged: {{
+        if (!ready) return;
+        if (liveProgress > lastProgress && lastProgress >= 0 && liveProgress <= 1)
+            ++progressSteps;
+        lastProgress = liveProgress;
+        verifyMotion();
+    }}
 
     SquigglyProgress {{
         id: wave
@@ -255,34 +286,21 @@ Window {{
         const indetGeom = indetWave._computeGeometry(200, 24);
 
 {guards}
+        lastOffset = liveOffset;
+        lastProgress = liveProgress;
+        ready = true;
     }}
 
     Timer {{
-        interval: 40
+        interval: 5000
         running: true
         onTriggered: {{
-            offset1 = liveWave.waveOffset;
-            indet1 = liveIndetWave._indeterminateProgress;
+            if (!ready) {{ Qt.exit(99); return; }}
             if (!(liveWave.animating && liveIndetWave.animating)) {{ Qt.exit({live_base}); return; }}
+            if (offsetSteps < 2) {{ Qt.exit({live_base + 1}); return; }}
+            if (progressSteps < 2) {{ Qt.exit({live_base + 2}); return; }}
+            Qt.exit(99);
         }}
-    }}
-
-    Timer {{
-        interval: 260
-        running: true
-        onTriggered: {{
-            const offset2 = liveWave.waveOffset;
-            const indet2 = liveIndetWave._indeterminateProgress;
-            if (!(offset2 > offset1 && offset1 >= 0)) {{ Qt.exit({live_base + 1}); return; }}
-            if (!(indet2 > indet1 && indet1 >= 0)) {{ Qt.exit({live_base + 2}); return; }}
-            Qt.exit(0);
-        }}
-    }}
-
-    Timer {{
-        interval: 3000
-        running: true
-        onTriggered: Qt.exit(99)
     }}
 }}
 """
@@ -308,13 +326,13 @@ Window {{
                 },
             )
 
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         if 20 <= result.returncode < live_base:
             self.fail(f"probe exit {result.returncode}: {checks[result.returncode - 20][0]}")
         if live_base <= result.returncode < live_base + len(live_labels):
             self.fail(f"probe exit {result.returncode}: {live_labels[result.returncode - live_base]}")
         if result.returncode == 99:
             self.fail("probe watchdog fired: live animation checks never completed")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

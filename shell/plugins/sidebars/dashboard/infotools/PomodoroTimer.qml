@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
 import qs.commons
-import qs.services
 import qs.ui
 import qs.ui.m3 as M3
 import qs.commons.i18n
@@ -9,25 +8,51 @@ import qs.commons.i18n
 Item {
     id: root
 
-    ColumnLayout {
-        anchors.fill: parent
-        spacing: 0
+    readonly property string stage: TimerService.pomodoroLongBreak ? I18n.tr("Long break")
+        : TimerService.pomodoroBreak ? I18n.tr("Break") : I18n.tr("Focus")
+    readonly property bool wide: root.width >= M3Tokens.dp(300)
+    readonly property real ringSize: Math.max(M3Tokens.dp(96),
+        Math.min(M3Tokens.dp(276), width, height - actions.implicitHeight - dial.spacing))
+
+    Column {
+        id: dial
+        anchors.centerIn: parent
+        spacing: M3Tokens.spacing.large
 
         ToolCircularProgress {
-            Layout.alignment: Qt.AlignHCenter
-            implicitSize: M3Tokens.dp(200)
-            lineWidth: M3Tokens.dp(8)
+            id: progress
+            anchors.horizontalCenter: parent.horizontalCenter
+            implicitSize: root.ringSize
+            lineWidth: M3Tokens.dp(10)
+            primaryColor: TimerService.pomodoroBreak ? M3Tokens.color.m3tertiary : M3Tokens.color.m3primary
             value: TimerService.pomodoroLapDuration > 0 ? TimerService.pomodoroSecondsLeft / TimerService.pomodoroLapDuration : 0
-            enableAnimation: true
+            Accessible.role: Accessible.ProgressBar
+            Accessible.name: root.stage + " · " + remaining.text
 
-            ColumnLayout {
+            Column {
                 anchors.centerIn: parent
-                spacing: 0
+                width: progress.width * 0.78
+                spacing: M3Tokens.spacing.extraSmall
 
                 M3.Label {
-                    Layout.alignment: Qt.AlignHCenter
-                    role: "displaySmall"
+                    width: parent.width
+                    visible: progress.height > M3Tokens.dp(148)
+                    role: "labelLarge"
+                    emphasized: true
+                    text: root.stage
+                    color: progress.primaryColor
+                    horizontalAlignment: Text.AlignHCenter
+                }
+
+                M3.Label {
+                    id: remaining
+                    width: parent.width
+                    role: "displayMedium"
                     fontKind: "numeric"
+                    emphasized: true
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: M3Tokens.dp(16)
+                    horizontalAlignment: Text.AlignHCenter
                     text: {
                         const minutes = Math.floor(TimerService.pomodoroSecondsLeft / 60).toString().padStart(2, "0");
                         const seconds = Math.floor(TimerService.pomodoroSecondsLeft % 60).toString().padStart(2, "0");
@@ -36,39 +61,36 @@ Item {
                     color: M3Tokens.color.m3onSurface
                 }
 
-                M3.Label {
-                    Layout.alignment: Qt.AlignHCenter
-                    role: "bodyMedium"
-                    text: TimerService.pomodoroLongBreak ? I18n.tr("Long break") : TimerService.pomodoroBreak ? I18n.tr("Break") : I18n.tr("Focus")
-                    color: M3Tokens.color.m3onSurfaceVariant
-                }
-            }
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: progress.height > M3Tokens.dp(172)
+                    spacing: M3Tokens.spacing.extraSmall
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: (TimerService.pomodoroCycle + 1) + " / " + TimerService.cyclesBeforeLongBreak
 
-            Rectangle {
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                implicitWidth: M3Tokens.dp(36)
-                implicitHeight: M3Tokens.dp(36)
-                radius: M3Tokens.resolvedRadius(M3Tokens.shape.full, width, height)
-                color: BlurService.opaqueBackgroundColor(M3Tokens.color.m3surfaceContainer)
-
-                M3.Label {
-                    anchors.centerIn: parent
-                    role: "bodyMedium"
-                    fontKind: "numeric"
-                    text: String(TimerService.pomodoroCycle + 1)
-                    color: M3Tokens.color.m3onSurface
+                    Repeater {
+                        model: TimerService.cyclesBeforeLongBreak
+                        delegate: Rectangle {
+                            required property int index
+                            width: M3Tokens.dp(index === TimerService.pomodoroCycle ? 22 : 8)
+                            height: M3Tokens.dp(8)
+                            radius: height / 2
+                            color: index <= TimerService.pomodoroCycle ? progress.primaryColor : progress.trackColor
+                        }
+                    }
                 }
             }
         }
 
         RowLayout {
-            Layout.alignment: Qt.AlignHCenter
+            id: actions
+            anchors.horizontalCenter: parent.horizontalCenter
             spacing: M3Tokens.spacing.small
 
             M3.Button {
                 size: "s"
-                minWidth: M3Tokens.dp(92)
+                minWidth: M3Tokens.dp(root.wide ? 122 : 92)
+                icon: root.wide ? (TimerService.pomodoroRunning ? "pause" : "play_arrow") : ""
                 variant: TimerService.pomodoroRunning ? "tonal" : "filled"
                 text: TimerService.pomodoroRunning ? I18n.tr("Pause") : TimerService.pomodoroSecondsLeft === TimerService.pomodoroLapDuration ? I18n.tr("Start") : I18n.tr("Resume")
                 accessibleName: TimerService.pomodoroRunning ? I18n.tr("Pause Pomodoro") : I18n.tr("Start Pomodoro")
@@ -77,9 +99,9 @@ Item {
 
             M3.Button {
                 size: "s"
-                minWidth: M3Tokens.dp(92)
+                minWidth: M3Tokens.dp(root.wide ? 122 : 92)
+                icon: root.wide ? "replay" : ""
                 variant: "tonal"
-                tone: "error"
                 enabled: TimerService.pomodoroSecondsLeft < TimerService.pomodoroLapDuration || TimerService.pomodoroCycle > 0 || TimerService.pomodoroBreak
                 text: I18n.tr("Reset")
                 accessibleName: I18n.tr("Reset Pomodoro")

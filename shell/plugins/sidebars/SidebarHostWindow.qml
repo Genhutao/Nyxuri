@@ -202,7 +202,7 @@ PanelWindow {
             root._rolesOpen = false;
     }
     readonly property bool rolesMounted: root._rolesOpen || root.anySidebarOpen
-        || root._postFrameReady
+        || (PersonalizationConfig.keepSidebarsLoaded && root._postFrameReady)
         || (CompositorDriver.inOverview && PersonalizationConfig.overviewEnabled)
     readonly property bool postFrameWanted: PersonalizationConfig.keepSidebarsLoaded && ShellStartupService.postFirstFrame && !root._postFrameReady
     function prewarmAfterFirstFrame() {

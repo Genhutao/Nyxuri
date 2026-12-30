@@ -16,6 +16,17 @@ function restorePlan(copyScript, id, plainText, skipHistory) {
     };
 }
 
+function restoreJoinedPlan(copyScript, payload) {
+    return {
+        name: "restore",
+        id: "joined",
+        command: [copyScript, "--type", "text/plain;charset=utf-8", "--skip-history"],
+        stdinPayload: payload,
+        stdinEnabled: true,
+        selfCopy: true
+    };
+}
+
 function restorePinPlan(copyScript, target, pinText, plainText) {
     const cmd = [copyScript, "--skip-history"];
     if (plainText !== false)

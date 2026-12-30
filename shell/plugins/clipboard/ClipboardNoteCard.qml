@@ -2,14 +2,12 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import Qt5Compat.GraphicalEffects
 import qs.commons
 import qs.services
 import qs.ui
 import qs.commons.i18n
-import "../../commons/FileUtils.js" as FileUtils
 import qs.ui.m3 as M3
-import qs.ui.legacy
+import "ClipboardSelection.js" as Selection
 
 // M3 Expressive Bento sticky-note card for staggered masonry clipboard view.
 Item {
@@ -18,6 +16,8 @@ Item {
     required property var entry
     required property int cardIndex
     required property bool selected
+    property bool selecting: false
+    property int markOrder: 0
     property int quickIndex: 0
     property bool altHeld: false
     property bool hoverEnabled: true
@@ -47,54 +47,19 @@ Item {
     readonly property bool isLink: subtype === "link"
     readonly property bool isCode: subtype === "code"
     readonly property bool isFile: kind === "file" || kind === "file-list"
-    readonly property string previewUrl: {
-        const direct = String(entry?.previewUrl || "");
-        if (direct !== "")
-            return direct;
-        const _rev = ClipboardService.detailsRevision;
-        const detail = ClipboardService.detail(entryId);
-        return detail ? String(detail.previewUrl || "") : "";
-    }
-
-    readonly property bool darkColorBg: {
-        if (!isColor)
-            return true;
-        const c = Qt.color(colorHex);
-        const lum = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
-        return lum < 0.55;
-    }
-
-    readonly property color cardSurfaceColor: {
-        if (isColor)
-            return Qt.color(colorHex);
-        if (isPin)
-            return Appearance.colors.colTertiaryContainer;
-        if (selected)
-            return Appearance.colors.colSecondaryContainer;
-        return Appearance.m3colors.m3surfaceContainerHigh;
-    }
-
-    readonly property color inkPrimary: {
-        if (isColor)
-            return darkColorBg ? Appearance.colors.colOnImage : Appearance.applyAlpha(Appearance.m3colors.m3scrim, 0.87);
-        if (isPin)
-            return Appearance.colors.colOnTertiaryContainer;
-        if (selected)
-            return Appearance.colors.colOnSecondaryContainer;
-        return Appearance.colors.colOnSurface;
-    }
-
-    readonly property color inkSecondary: {
-        if (isColor)
-            return darkColorBg ? Appearance.colors.colOnImageMuted : Appearance.applyAlpha(Appearance.m3colors.m3scrim, 0.65);
-        if (isPin)
-            return Appearance.applyAlpha(Appearance.colors.colOnTertiaryContainer, 0.82);
-        if (selected)
-            return Appearance.applyAlpha(Appearance.colors.colOnSecondaryContainer, 0.82);
-        return Appearance.colors.colOnSurfaceVariant;
-    }
+    readonly property bool quick: altHeld && quickIndex >= 1 && quickIndex <= 9
+    readonly property bool marked: selecting && markOrder > 0
+    readonly property bool markable: Selection.selectable(entry)
+    readonly property color inkPrimary: isPin ? M3Tokens.color.m3onTertiaryContainer
+        : marked ? M3Tokens.color.m3onPrimaryContainer
+        : selected ? M3Tokens.color.m3onSecondaryContainer : M3Tokens.color.m3onSurface
+    readonly property color inkSecondary: selected || isPin || marked ? inkPrimary : M3Tokens.color.m3onSurfaceVariant
 
     readonly property string badgeText: {
+        if (isImage)
+            return imageMetaText;
+        if (isColor)
+            return I18n.tr("Color");
         if (isFile) {
             const count = Number(entry?.fileCount || 0);
             return count > 1 ? I18n.tr("%n file(s)", "clipboard file count", count) : I18n.tr("File");
@@ -111,8 +76,7 @@ Item {
             return "HTML";
         if (kind === "binary")
             return I18n.tr("Binary");
-        const bytes = Number(entry?.byteSize || 0);
-        return bytes > 0 ? FileUtils.humanReadableSize(bytes) : I18n.tr("Text");
+        return I18n.tr("Text");
     }
 
     readonly property string imageMetaText: {
@@ -122,49 +86,40 @@ Item {
         return [fmt, dims].filter(Boolean).join(" · ");
     }
 
-    function ensureImageDecoded(): void {
-        if (visible && isImage && previewUrl === "" && entryId !== "")
-            ClipboardService.inspect(entryId);
+    readonly property string bodyText: {
+        if (isColor)
+            return colorHex.toUpperCase();
+        if (isFile && entry?.files?.length)
+            return entry.files.slice(0, 4).map(file => file.name || file.path).join("\n");
+        if (kind === "binary")
+            return I18n.tr("Binary clipboard content");
+        return rawPreview.trim() || I18n.tr("Empty text");
     }
 
-    onVisibleChanged: ensureImageDecoded()
-    onEntryIdChanged: ensureImageDecoded()
-    Component.onCompleted: ensureImageDecoded()
-
-    scale: selected ? 1.015 : (cardMouse.pressed ? 0.985 : 1.0)
-    z: selected ? 3 : (cardMouse.containsMouse ? 2 : 1)
-
-    Behavior on scale {
-        M3.SpatialAnim {
-            speed: M3Motion.fast
-        }
-    }
+    Accessible.role: selecting ? Accessible.CheckBox : Accessible.ListItem
+    Accessible.name: isImage ? imageMetaText : bodyText
+    Accessible.selected: selected
+    Accessible.checked: marked
+    Accessible.onPressAction: root.clicked()
 
     Rectangle {
         id: cardBg
         anchors.fill: parent
-        radius: NexusStyle.rounding.largeIncreased
-        color: root.cardSurfaceColor
-        border.width: root.selected ? 2 : 1
-        border.color: root.selected ? Appearance.colors.colPrimary : (root.isPin ? Appearance.applyAlpha(Appearance.colors.colTertiary, 0.35) : Appearance.colors.colOutlineVariant)
-        clip: true
+        radius: M3Tokens.shape.largeIncreased
+        color: root.isPin ? M3Tokens.color.m3tertiaryContainer
+             : root.marked ? M3Tokens.color.m3primaryContainer
+             : root.selected ? M3Tokens.color.m3secondaryContainer : M3Tokens.color.m3surfaceContainerHigh
+        border.width: root.selected ? M3Tokens.dp(2) : M3Tokens.size.divider
+        border.color: root.selected ? M3Tokens.color.m3primary : root.marked ? M3Tokens.color.m3outline : "transparent"
         antialiasing: true
 
-        Behavior on color {
-            M3.ColorAnim {
-                speed: M3Motion.fast
-            }
-        }
+        Behavior on color { M3.ColorAnim { speed: M3Motion.fast } }
+        Behavior on border.color { M3.ColorAnim { speed: M3Motion.fast } }
 
-        Behavior on border.color {
-            M3.ColorAnim {
-                speed: M3Motion.fast
-            }
-        }
-
-        StateLayer {
+        M3.StateLayer {
+            id: layer
             anchors.fill: parent
-            layerRadius: cardBg.radius
+            radius: cardBg.radius
             hovered: cardMouse.containsMouse
             pressed: cardMouse.pressed
             color: root.inkPrimary
@@ -176,14 +131,9 @@ Item {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             acceptedButtons: Qt.LeftButton | Qt.RightButton
-            onPositionChanged: {
-                if (root.hoverEnabled)
-                    root.hoveredIndex(root.cardIndex);
-            }
-            onEntered: {
-                if (root.hoverEnabled)
-                    root.hoveredIndex(root.cardIndex);
-            }
+            onPressed: mouse => layer.startRipple(mouse.x, mouse.y)
+            onPositionChanged: if (root.hoverEnabled && !root.selected) root.hoveredIndex(root.cardIndex)
+            onEntered: if (root.hoverEnabled && !root.selected) root.hoveredIndex(root.cardIndex)
             onClicked: mouse => {
                 if (mouse.button === Qt.RightButton) {
                     const pt = cardMouse.mapToItem(null, mouse.x, mouse.y);
@@ -193,305 +143,107 @@ Item {
                 }
             }
             onDoubleClicked: mouse => {
-                if (mouse.button === Qt.LeftButton)
+                if (mouse.button === Qt.LeftButton && !root.selecting)
                     root.doubleClicked();
             }
         }
 
-        // Image content layout (OpacityMask clips image cleanly to card radius)
-        Item {
-            id: imageContainer
+        ColumnLayout {
             anchors.fill: parent
-            anchors.margins: root.selected ? 2 : 1
-            visible: root.isImage
+            anchors.margins: M3Tokens.padding.medium
+            spacing: M3Tokens.spacing.small
 
-            Item {
-                id: imageMaskBox
-                anchors.fill: parent
-                layer.enabled: imageContainer.visible
-                layer.effect: OpacityMask {
-                    maskSource: Rectangle {
-                        width: imageMaskBox.width
-                        height: imageMaskBox.height
-                        radius: Math.max(0, NexusStyle.rounding.largeIncreased - (root.selected ? 2 : 1))
-                    }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.preferredHeight: M3Tokens.size.controlXS
+                spacing: M3Tokens.spacing.small
+
+                ClipboardMark {
+                    visible: root.selecting || root.quick
+                    number: root.quick ? root.quickIndex : root.markOrder
+                    selectable: root.markable
                 }
 
-                Image {
-                    id: thumbImage
-                    anchors.fill: parent
-                    source: root.isImage ? root.previewUrl : ""
-                    asynchronous: true
-                    fillMode: Image.PreserveAspectCrop
-                    sourceSize.width: Math.max(240, Math.round(root.width))
-                    sourceSize.height: Math.max(240, Math.round(root.height))
-                    opacity: status === Image.Ready ? 1 : 0
+                MaterialSymbol {
+                    visible: !root.selecting && !root.quick
+                    text: root.isPinned ? "keep" : String(root.entry?.icon || "notes")
+                    iconSize: M3Tokens.size.iconS
+                    color: root.isPinned ? M3Tokens.color.m3onTertiaryContainer : root.inkSecondary
+                    fill: root.isPinned || root.selected ? 1 : 0
+                }
 
-                    Behavior on opacity {
-                        M3.EffectsAnim {
-                            speed: M3Motion.normal
+                M3.Label {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: root.badgeText
+                    textFormat: Text.PlainText
+                    role: "labelMedium"
+                    emphasized: true
+                    color: root.inkSecondary
+                    maximumLineCount: 1
+                    elide: Text.ElideRight
+                }
+
+                Loader {
+                    visible: !root.selecting && (root.selected || root.actionForThis)
+                    active: visible
+                    sourceComponent: ClipboardCardActions {
+                        budget: root.width - M3Tokens.dp(128)
+                        canPin: !root.isImage && root.kind !== "binary"
+                        pinned: root.isPinned
+                        canPaste: root.canPaste
+                        busy: root.actionRunning
+                        feedback: root.actionForThis ? root.actionState : "idle"
+                        onPinRequested: root.pinClicked()
+                        onPasteRequested: root.pasteClicked()
+                        onCopyRequested: root.copyClicked()
+                        onDeleteRequested: root.deleteClicked()
+                        onMoreRequested: {
+                            const pt = root.mapToItem(null, root.width, M3Tokens.size.controlS);
+                            root.contextMenuRequested(pt.x, pt.y);
                         }
                     }
                 }
             }
 
-            MaterialLoadingIndicator {
-                anchors.centerIn: parent
-                visible: root.isImage && thumbImage.status !== Image.Ready
-                running: visible
-                contained: false
-                implicitWidth: 36
-                implicitHeight: 36
+            Loader {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: root.isImage
+                active: visible
+                sourceComponent: ClipboardThumbnail {
+                    entryId: root.entryId
+                    previewUrl: String(root.entry?.previewUrl || "")
+                    radius: M3Tokens.innerRadius(cardBg.radius, M3Tokens.padding.medium)
+                }
             }
 
-            // Bottom floating image metadata pill
             Rectangle {
-                anchors.left: parent.left
-                anchors.bottom: parent.bottom
-                anchors.margins: NexusStyle.padding.small
-                implicitWidth: imgMetaRow.implicitWidth + NexusStyle.padding.medium
-                implicitHeight: 24
-                radius: NexusStyle.rounding.full
-                color: Appearance.applyAlpha(Appearance.m3colors.m3scrim, 0.65)
-
-                Row {
-                    id: imgMetaRow
-                    anchors.centerIn: parent
-                    spacing: NexusStyle.spacing.extraSmall
-
-                    MaterialSymbol {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "image"
-                        iconSize: NexusStyle.icon.small
-                        color: Appearance.colors.colOnImage
-                    }
-
-                    StyledText {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: root.imageMetaText
-                        textFormat: Text.PlainText
-                        font.family: Fonts.ui
-                        font.pixelSize: NexusStyle.font.labelSmall
-                        font.weight: NexusStyle.font.labelMediumWeight
-                        color: Appearance.colors.colOnImage
-                    }
-                }
-            }
-        }
-
-        // Color swatch card layout
-        ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: NexusStyle.padding.medium
-            visible: root.isColor
-            spacing: NexusStyle.spacing.extraSmall
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: NexusStyle.spacing.extraSmall
-
-                MaterialSymbol {
-                    text: "palette"
-                    iconSize: NexusStyle.icon.small
-                    color: root.inkSecondary
-                }
-
-                StyledText {
-                    Layout.fillWidth: true
-                    text: I18n.tr("Color")
-                    textFormat: Text.PlainText
-                    font.family: Fonts.ui
-                    font.pixelSize: NexusStyle.font.labelMedium
-                    font.weight: NexusStyle.font.labelMediumWeight
-                    color: root.inkSecondary
-                }
-            }
-
-            Item {
-                Layout.fillHeight: true
-            }
-
-            StyledText {
-                Layout.fillWidth: true
-                text: root.colorHex.toUpperCase()
-                textFormat: Text.PlainText
-                font.family: Fonts.mono
-                font.pixelSize: NexusStyle.font.titleMedium
-                font.weight: NexusStyle.font.titleWeight
-                color: root.inkPrimary
-                elide: Text.ElideRight
-            }
-        }
-
-        // Text / Link / Code / File sticky-note body
-        ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: NexusStyle.padding.medium
-            visible: !root.isImage && !root.isColor
-            spacing: NexusStyle.spacing.small
-
-            // Note header row: icon chip + label + pin indicator
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: NexusStyle.spacing.extraSmall
-
-                Rectangle {
-                    implicitWidth: 24
-                    implicitHeight: 24
-                    radius: NexusStyle.rounding.small
-                    color: root.isPin ? Appearance.applyAlpha(Appearance.colors.colOnTertiaryContainer, 0.14) : (root.selected ? Appearance.colors.colPrimaryContainer : Appearance.m3colors.m3surfaceContainerHighest)
-
-                    MaterialSymbol {
-                        anchors.centerIn: parent
-                        text: String(root.entry?.icon || "notes")
-                        iconSize: NexusStyle.icon.small
-                        fill: root.selected || root.isPin ? 1 : 0
-                        color: root.isPin ? Appearance.colors.colOnTertiaryContainer : (root.selected ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colPrimary)
-                    }
-                }
-
-                StyledText {
-                    Layout.fillWidth: true
-                    text: root.badgeText
-                    textFormat: Text.PlainText
-                    font.family: Fonts.ui
-                    font.pixelSize: NexusStyle.font.labelMedium
-                    font.weight: NexusStyle.font.labelMediumWeight
-                    color: root.inkSecondary
-                    elide: Text.ElideRight
-                }
-
-                MaterialSymbol {
-                    visible: root.isPinned
-                    text: "keep"
-                    iconSize: NexusStyle.icon.small
-                    fill: 1
-                    color: root.isPin ? Appearance.colors.colOnTertiaryContainer : Appearance.colors.colTertiary
-                }
-            }
-
-            // Note content text
-            StyledText {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                text: {
-                    if (root.isFile) {
-                        const files = Array.isArray(root.entry?.files) ? root.entry.files : [];
-                        return files.map(f => String(f.name || f.path || "")).join("\n");
-                    }
-                    return root.rawPreview.trim();
-                }
+                visible: root.isColor
+                radius: M3Tokens.innerRadius(cardBg.radius, M3Tokens.padding.medium)
+                color: root.colorHex || "transparent"
+                border.width: M3Tokens.size.divider
+                border.color: M3Tokens.color.m3outlineVariant
+            }
+
+            M3.Label {
+                Layout.fillWidth: true
+                Layout.fillHeight: !root.isColor
+                Layout.minimumWidth: 0
+                Layout.minimumHeight: 0
+                visible: !root.isImage
+                text: root.bodyText
                 textFormat: Text.PlainText
-                font.family: root.isCode ? Fonts.mono : Fonts.ui
-                font.pixelSize: root.isCode ? NexusStyle.font.monoSmall : NexusStyle.font.bodySmall
-                lineHeight: 1.32
+                role: root.isColor ? "titleMedium" : root.isCode ? "bodySmall" : "bodyMedium"
+                fontKind: root.isCode || root.isColor ? "mono" : "ui"
+                emphasized: root.isColor
                 color: root.inkPrimary
-                wrapMode: Text.WrapAnywhere
+                wrapMode: Text.Wrap
+                maximumLineCount: 6
                 elide: Text.ElideRight
-                verticalAlignment: Text.AlignTop
-            }
-        }
-
-        // Quick-select Alt+1..9 keycap badge
-        Rectangle {
-            anchors.left: parent.left
-            anchors.top: parent.top
-            anchors.margins: NexusStyle.padding.small
-            visible: root.altHeld && root.quickIndex >= 1 && root.quickIndex <= 9
-            implicitWidth: 24
-            implicitHeight: 24
-            radius: NexusStyle.rounding.small
-            color: Appearance.colors.colPrimary
-            z: 5
-
-            StyledText {
-                anchors.centerIn: parent
-                text: String(root.quickIndex)
-                textFormat: Text.PlainText
-                font.family: Fonts.mono
-                font.pixelSize: NexusStyle.font.labelMedium
-                font.weight: NexusStyle.font.labelLargeWeight
-                color: Appearance.colors.colOnPrimary
-            }
-        }
-
-        // Floating hover/selected action pill (Pin, Copy, Delete)
-        Rectangle {
-            id: hoverActionsPill
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.margins: NexusStyle.padding.small
-            visible: cardMouse.containsMouse || root.selected || root.actionForThis
-            implicitWidth: hoverActionsRow.implicitWidth + NexusStyle.padding.small
-            implicitHeight: 32
-            radius: NexusStyle.rounding.full
-            color: Appearance.applyAlpha(Appearance.m3colors.m3surfaceContainerHighest, 0.94)
-            border.width: 1
-            border.color: Appearance.colors.colOutlineVariant
-            z: 6
-
-            MouseArea {
-                anchors.fill: parent
-                acceptedButtons: Qt.AllButtons
-            }
-
-            Row {
-                id: hoverActionsRow
-                anchors.centerIn: parent
-                spacing: 2
-
-                StyledText {
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: root.actionForThis && (root.actionState === "copied" || root.actionState === "pasted" || root.actionState === "error")
-                    leftPadding: NexusStyle.padding.extraSmall
-                    rightPadding: NexusStyle.padding.extraSmall
-                    text: root.actionState === "pasted" ? I18n.tr("Pasted") : (root.actionState === "copied" ? I18n.tr("Copied") : I18n.tr("Failed"))
-                    textFormat: Text.PlainText
-                    font.family: Fonts.ui
-                    font.pixelSize: NexusStyle.font.labelSmall
-                    font.weight: NexusStyle.font.labelMediumWeight
-                    color: root.actionState === "error" ? Appearance.colors.colError : Appearance.colors.colPrimary
-                }
-
-                IconButton {
-                    visible: (!root.actionForThis || root.actionState === "idle") && !root.isImage && root.kind !== "binary"
-                    controlSize: 28
-                    iconSize: NexusStyle.icon.small
-                    iconName: "keep"
-                    selected: root.isPinned
-                    tooltipText: root.isPinned ? I18n.tr("Unpin (Ctrl+P)") : I18n.tr("Pin (Ctrl+P)")
-                    onClicked: root.pinClicked()
-                }
-
-                IconButton {
-                    visible: (!root.actionForThis || root.actionState === "idle") && root.canPaste
-                    controlSize: 28
-                    iconSize: NexusStyle.icon.small
-                    iconName: "content_paste"
-                    tooltipText: I18n.tr("Paste (Enter)")
-                    enabled: !root.actionRunning
-                    onClicked: root.pasteClicked()
-                }
-
-                IconButton {
-                    visible: !root.actionForThis || root.actionState === "idle"
-                    controlSize: 28
-                    iconSize: NexusStyle.icon.small
-                    iconName: "content_copy"
-                    tooltipText: I18n.tr("Copy")
-                    enabled: !root.actionRunning
-                    onClicked: root.copyClicked()
-                }
-
-                IconButton {
-                    visible: !root.actionForThis || root.actionState === "idle"
-                    controlSize: 28
-                    iconSize: NexusStyle.icon.small
-                    iconName: "delete"
-                    tooltipText: root.isPin ? I18n.tr("Unpin (Del)") : I18n.tr("Delete (Del)")
-                    enabled: !root.actionRunning
-                    onClicked: root.deleteClicked()
-                }
+                clip: true
             }
         }
     }

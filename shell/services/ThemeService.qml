@@ -16,6 +16,13 @@ Singleton {
         property: "backgroundOpacity"
         value: PersonalizationConfig.shellBackgroundOpacity
     }
+    // Do not rely on a palette editor or settings page loading BlurService
+    // as a side effect. Compositors using layer rules need no region objects.
+    Binding {
+        target: Appearance
+        property: "compositorBlurEnabled"
+        value: CompositorDriver.supportsBlurRegions && BlurService.enabled
+    }
     Binding {
         target: Appearance
         property: "contentTransparency"

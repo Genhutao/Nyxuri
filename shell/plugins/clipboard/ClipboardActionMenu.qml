@@ -1,4 +1,5 @@
 import QtQuick
+import qs.commons
 import qs.commons.i18n
 import qs.services
 import qs.ui
@@ -14,10 +15,12 @@ StyledMenu {
 
     signal activateRequested(bool keepOpen, bool plainText, bool autoPaste)
     signal previewRequested
+    signal markRequested
     signal pinRequested
     signal deleteRequested
 
-    width: 268
+    width: Math.min(Math.max(M3Tokens.dp(280), M3Tokens.scaledSize(268)), parent ? parent.width - M3Tokens.padding.large : implicitWidth)
+    height: Math.min(implicitHeight, parent ? parent.height - M3Tokens.padding.large : implicitHeight)
 
     StyledMenuItem {
         visible: ClipboardService.canPaste
@@ -57,6 +60,14 @@ StyledMenu {
     }
 
     StyledMenuItem {
+        visible: root.menuEntry?.payloadKind === "text"
+        iconName: "checklist"
+        text: I18n.tr("Select text")
+        shortcutText: "Ctrl+M"
+        onTriggered: root.markRequested()
+    }
+
+    StyledMenuItem {
         visible: !root.isImageOrBinary
         iconName: "keep"
         text: root.isPinned ? I18n.tr("Unpin") : I18n.tr("Pin")
@@ -73,9 +84,10 @@ StyledMenu {
     }
 
     StyledMenuItem {
+        visible: !root.isPinned
         iconName: "delete"
         destructive: true
-        text: root.isPinned && root.menuEntry?.isPin ? I18n.tr("Unpin") : I18n.tr("Delete")
+        text: I18n.tr("Delete")
         shortcutText: "Del"
         onTriggered: root.deleteRequested()
     }

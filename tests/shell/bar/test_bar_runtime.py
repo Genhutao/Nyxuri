@@ -7,9 +7,9 @@ status plus the evaluated lane geometry for all six corner styles, the four
 borderless modes, the self-hiding widget lane (Media with no track), and the
 tray surface (fake SNI items -> pin -> overflow arrow -> persisted config).
 
-No Wayland compositor -> explicit skip (the probe exits 2). Weston, when
-installed, runs headless; otherwise the probe uses the current session with a
-private HOME/XDG tree and no windows.
+No Wayland compositor -> explicit skip (the probe exits 2). Prefer headless
+Sway for layer-shell, then Weston, then the current Wayland session. All
+three use a private HOME/XDG tree.
 """
 
 from __future__ import annotations

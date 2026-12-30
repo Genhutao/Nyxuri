@@ -12,7 +12,8 @@ Rectangle {
 
     property var sourceModel
     property var normalsSource
-    property real itemWidth: trendFlick.width > 0 ? trendFlick.width / 6 : 122
+    readonly property int visibleColumns: Math.max(1, Math.min(6, Math.floor(trendFlick.width / M3Tokens.scaledSize(64))))
+    property real itemWidth: trendFlick.width > 0 ? trendFlick.width / visibleColumns : 122
     property int maxItems: 16
     property int currentTab: 0
     property bool foreground: false
@@ -136,6 +137,7 @@ Rectangle {
         spacing: 10
 
         WeatherForecastTabsHeader {
+            compact: root.width < M3Tokens.scaledSize(360)
             Layout.fillWidth: true
             Layout.leftMargin: 14
             Layout.rightMargin: 14
@@ -277,6 +279,8 @@ Rectangle {
                                 Text {
                                     width: parent.width
                                     text: root.dayLabel(index, dayItem.time)
+                                    fontSizeMode: Text.HorizontalFit
+                                    minimumPixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodySmall.size)
                                     renderType: Fonts.renderType
                                     font.hintingPreference: Fonts.hintingPreference
                                     color: Appearance.colors.colOnSurface
@@ -412,56 +416,31 @@ Rectangle {
                 labelColor: Appearance.colors.colOnSurfaceVariant
             }
 
-            Item {
+            // Only the selected pane subscribes to model changes or builds charts.
+            Loader {
                 anchors.fill: parent
-                visible: root.currentTab === 1
-
-                DailyAirQualityTrendPane {
-                    anchors.fill: parent
+                active: root.currentTab === 1
+                sourceComponent: DailyAirQualityTrendPane {
                     sourceModel: root.sourceModel
                 }
             }
 
-            Item {
+            Loader {
                 anchors.fill: parent
-                visible: root.currentTab === 2
-
-                DailyWindTrendPane {
-                    anchors.fill: parent
+                active: root.currentTab === 2
+                sourceComponent: DailyWindTrendPane {
                     sourceModel: root.sourceModel
                 }
             }
 
-            WeatherMetricTrendPane {
+            Loader {
                 anchors.fill: parent
-                visible: root.currentTab === 3
-                sourceModel: root.sourceModel
-                daily: true
-                metric: "uv"
-            }
-
-            WeatherMetricTrendPane {
-                anchors.fill: parent
-                visible: root.currentTab === 4
-                sourceModel: root.sourceModel
-                daily: true
-                metric: "precipitation"
-            }
-
-            WeatherMetricTrendPane {
-                anchors.fill: parent
-                visible: root.currentTab === 5
-                sourceModel: root.sourceModel
-                daily: true
-                metric: "sunshine"
-            }
-
-            WeatherMetricTrendPane {
-                anchors.fill: parent
-                visible: root.currentTab === 6
-                sourceModel: root.sourceModel
-                daily: true
-                metric: "feels"
+                active: root.currentTab >= 3
+                sourceComponent: WeatherMetricTrendPane {
+                    sourceModel: root.sourceModel
+                    daily: true
+                    metric: ["uv", "precipitation", "sunshine", "feels"][root.currentTab - 3] || "uv"
+                }
             }
         }
     }

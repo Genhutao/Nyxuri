@@ -24,8 +24,10 @@ M3.Surface {
         textInput.text = "";
     }
 
-    function focusInput(): void {
-        textInput.forceActiveFocus(Qt.MouseFocusReason);
+    function focusInput(selectQuery = false): void {
+        textInput.forceActiveFocus(selectQuery ? Qt.ShortcutFocusReason : Qt.MouseFocusReason);
+        if (selectQuery && !textInput.inputMethodComposing)
+            textInput.selectAll();
     }
 
     implicitHeight: M3Tokens.dp(52)
@@ -37,6 +39,7 @@ M3.Surface {
         id: stateLayer
         anchors.fill: parent
         color: M3Tokens.color.m3onSurface
+        focused: textInput.activeFocus
         pressed: !textInput.activeFocus && tapHandler.pressed
         hovered: !textInput.activeFocus && hoverHandler.hovered
     }
@@ -77,6 +80,7 @@ M3.Surface {
                 selectionColor: Qt.alpha(M3Tokens.color.m3primary, 0.4)
                 selectedTextColor: M3Tokens.color.m3onSurface
                 selectByMouse: true
+                activeFocusOnTab: true
                 clip: true
                 renderType: Fonts.renderType
                 font.family: Fonts.ui
@@ -87,6 +91,8 @@ M3.Surface {
                 Accessible.role: Accessible.EditableText
                 Accessible.name: root.placeholderText
 
+                // Keep IME candidate selection and commit inside the editor.
+                Keys.enabled: !textInput.inputMethodComposing
                 Keys.onDownPressed: event => {
                     root.moveHighlight(1);
                     event.accepted = true;
@@ -112,7 +118,7 @@ M3.Surface {
             StyledText {
                 anchors.fill: parent
                 verticalAlignment: Text.AlignVCenter
-                visible: textInput.text.length === 0 && root.placeholderText.length > 0
+                visible: textInput.displayText.length === 0 && !textInput.inputMethodComposing && root.placeholderText.length > 0
                 text: root.placeholderText
                 color: M3Tokens.color.m3onSurfaceVariant
                 font.family: Fonts.ui
@@ -120,6 +126,15 @@ M3.Surface {
                 font.weight: M3Tokens.type.baseline.bodyLarge.weight
                 elide: Text.ElideRight
             }
+        }
+
+        StyledText {
+            Layout.rightMargin: M3Tokens.padding.small
+            visible: !textInput.activeFocus && textInput.text.length === 0 && root.width >= M3Tokens.dp(260) * Math.max(1, M3Tokens.fontScale)
+            text: I18n.tr("Ctrl+F")
+            color: M3Tokens.color.m3onSurfaceVariant
+            font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.labelMedium.size)
+            Accessible.ignored: true
         }
 
         Loader {
@@ -132,7 +147,7 @@ M3.Surface {
                 size: "xs"
                 variant: "standard"
                 icon: "close"
-                accessibleName: I18n.tr("Clear")
+                accessibleName: I18n.tr("Clear search")
                 onClicked: {
                     root.clear();
                     root.focusInput();

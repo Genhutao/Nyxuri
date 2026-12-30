@@ -18,6 +18,7 @@ WidgetPanel {
 
     property string roleId: "quicksettings"
     property bool showAdvancedSchedule: false
+    property bool displayActive: false
 
     readonly property var preferences: DisplayColor.preferences
     readonly property var timePattern: /^([01][0-9]|2[0-3]):[0-5][0-9]$/
@@ -41,7 +42,7 @@ WidgetPanel {
             DisplayColor.setPreference(key, parts[0] * 60 + parts[1]);
     }
 
-    Component.onCompleted: DisplayColor.setConsumer("night-mode-subview", true)
+    onDisplayActiveChanged: DisplayColor.setConsumer("night-mode-subview", displayActive)
     Component.onDestruction: DisplayColor.setConsumer("night-mode-subview", false)
 
     title: I18n.tr("Night Mode")

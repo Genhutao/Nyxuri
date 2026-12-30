@@ -9,6 +9,7 @@ var entries = [
     { id: "mode.commands", slashName: "commands", title: "Commands", icon: "terminal", kind: "mode", value: "commands" },
     { id: "clipboard.open", slashName: "clipboard", title: "Clipboard", icon: "content_paste", kind: "action" },
     { id: "tool.web", slashName: "search", aliases: ["web"], title: "Web search", icon: "travel_explore", kind: "tool", value: "web" },
+    { id: "tool.calculator", slashName: "calc", title: "Calculator", icon: "calculate", kind: "tool", value: "calculator" },
     { id: "theme.light", slashName: "light", title: "Light theme", icon: "light_mode", kind: "action" },
     { id: "theme.dark", slashName: "dark", title: "Dark theme", icon: "dark_mode", kind: "action" },
     { id: "settings.open", slashName: "settings", title: "Open settings", icon: "settings", kind: "action" },
@@ -59,6 +60,7 @@ function title(entry) {
     case "mode.commands": return I18n.tr("Commands", "SpotlightCommands");
     case "clipboard.open": return I18n.tr("Clipboard", "SpotlightCommands");
     case "tool.web": return I18n.tr("Web search", "SpotlightCommands");
+    case "tool.calculator": return I18n.tr("Calculator");
     case "theme.light": return I18n.tr("Light theme", "SpotlightCommands");
     case "theme.dark": return I18n.tr("Dark theme", "SpotlightCommands");
     case "settings.open": return I18n.tr("Open settings", "SpotlightCommands");

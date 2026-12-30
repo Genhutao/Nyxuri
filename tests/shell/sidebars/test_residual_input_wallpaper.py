@@ -29,11 +29,13 @@ class ResidualInputWallpaperContracts(unittest.TestCase):
 
     def test_quicksliders_brightness_tracks_external_changes(self):
         source = read("plugins/sidebars/quicksettings/QuickSliders.qml")
-        self.assertIn("function onBrightnessValueChanged()", source)
-        self.assertIn("function onDimmingChanged()", source)
-        self.assertIn("onPressedChanged:", source)
-        self.assertIn("target: DisplayColor", source)
-        self.assertIn("brightnessSlider.value = brightnessSlider.currentPosition();", source)
+        # The canonical slider owns its temporary drag value. Updating the
+        # backend must not replace the binding after mouse or wheel input.
+        self.assertIn("value: available ? LayoutMath.brightnessPosition(root.brightnessValue, DisplayColor.dimming,", source)
+        self.assertIn("value: row.value", source)
+        self.assertIn("autoUpdateValue: false", source)
+        self.assertIn("onMoved: position => row.moveRequested(position)", source)
+        self.assertNotRegex(source, r"\b\w+\.value\s*=(?!=)")
 
     def test_wallpaper_cycle_targets_selected_monitor(self):
         service = read("plugins/wallpaper/WallpaperService.qml")

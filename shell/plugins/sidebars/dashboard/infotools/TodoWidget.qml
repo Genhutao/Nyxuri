@@ -32,15 +32,21 @@ Item {
 
     onShowAddDialogChanged: {
         if (showAddDialog) {
-            Qt.callLater(() => todoInput.focusInput());
+            Qt.callLater(() => {
+                if (root && root.showAddDialog && todoInput)
+                    todoInput.focusInput();
+            });
         } else {
             todoInput.clear();
-            Qt.callLater(() => root.forceActiveFocus());
+            Qt.callLater(() => {
+                if (root && !root.showAddDialog && addButton)
+                    addButton.forceActiveFocus(Qt.TabFocusReason);
+            });
         }
     }
 
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_N) {
+        if (event.key === Qt.Key_N && event.modifiers === Qt.NoModifier && !root.showAddDialog) {
             root.showAddDialog = true;
             event.accepted = true;
         } else if (event.key === Qt.Key_Escape && root.showAddDialog) {
@@ -51,6 +57,7 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
+        enabled: !root.showAddDialog
         spacing: M3Tokens.spacing.small
 
         // Crisp 36dp card header (zero nested ButtonGroup, zero floating FAB)
@@ -82,6 +89,7 @@ Item {
             }
 
             M3.IconButton {
+                id: addButton
                 size: "xs"
                 variant: "tonal"
                 icon: "add"

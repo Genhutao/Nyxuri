@@ -21,6 +21,7 @@ Item {
     property string roleId: "dashboard"
     property string screenName: ""
     property bool foreground: false
+    property Item bodyFocusTarget: null
     property bool overlayMode: false
     property color overlayInk: M3Tokens.color.m3primary
     property color overlayInkMuted: M3Tokens.color.m3onSurfaceVariant
@@ -28,15 +29,10 @@ Item {
     property real sideSafeInset: M3Tokens.dp(12)
 
     readonly property string activeView: WidgetState.sidebarView(root.roleId) || SidebarPolicy.defaultView(root.roleId)
-    readonly property int notificationCount: NotificationService.list.length
-    readonly property string passiveTempLabel: WeatherService.hasValidData ? (" " + Math.round(WeatherService.currentTemperatureC) + "°") : ""
-    readonly property var tabs: SidebarPolicy.views(root.roleId).map(view => ({
-                "id": view.id,
-                "icon": view.icon,
-                "label": view.id === "info"
-                    ? I18n.tr("Inbox")
-                    : (view.id === "weather" ? (I18n.tr(view.label) + root.passiveTempLabel) : I18n.tr(view.label))
-            }))
+    readonly property string passiveTempLabel: WeatherService.hasValidData && Number.isFinite(WeatherService.currentTemperatureC)
+        ? " " + Math.round(UiPreferences.weatherTemperature(WeatherService.currentTemperatureC)) + "°" : ""
+    // Keep delegates and keyboard focus stable when the weather cache or locale changes.
+    readonly property var tabs: SidebarPolicy.views(root.roleId)
     readonly property int currentIndex: Math.max(0, tabs.findIndex(tab => tab.id === root.activeView))
 
     readonly property color activeInkColor: root.overlayMode ? root.overlayInk : M3Tokens.color.m3primary
@@ -54,6 +50,19 @@ Item {
     property bool _ready: false
 
     implicitHeight: M3Tokens.dp(56)
+    enabled: root.foreground
+    Accessible.role: Accessible.PageTabList
+
+    function selectTab(index, moveFocus) {
+        if (!root.foreground || !root.tabs.length)
+            return;
+        const target = (index + root.tabs.length) % root.tabs.length;
+        if (root.currentIndex !== target)
+            WidgetState.setSidebarView(root.roleId, root.tabs[target].id);
+        const button = tabButtons.itemAt(target);
+        if (moveFocus && button)
+            button.forceActiveFocus(Qt.TabFocusReason);
+    }
 
     Component.onCompleted: Qt.callLater(() => {
         if (root)
@@ -124,23 +133,51 @@ Item {
         height: Math.max(0, root.height - root.topSafeInset - bottomDivider.height)
 
         Repeater {
+            id: tabButtons
             model: root.tabs
 
             delegate: Item {
                 id: tabButton
+                required property int index
                 required property var modelData
                 readonly property bool active: root.activeView === modelData.id
+                readonly property string label: modelData.id === "info" ? I18n.tr("Inbox") : I18n.tr(modelData.label)
+                readonly property string fullLabel: label + (modelData.id === "weather" ? root.passiveTempLabel : "")
+                readonly property bool iconOnly: width < M3Tokens.scaledSize(68)
+                readonly property bool spacious: width >= M3Tokens.scaledSize(116)
 
                 width: root.segmentWidth
                 height: parent.height
+                activeFocusOnTab: active || activeFocus
                 Accessible.role: Accessible.PageTab
-                Accessible.name: modelData.label
+                Accessible.name: fullLabel
+                Accessible.focusable: root.foreground
+                Accessible.selected: active
+                Accessible.onPressAction: root.selectTab(index, true)
+                KeyNavigation.tab: active ? root.bodyFocusTarget : null
+                Keys.onLeftPressed: root.selectTab(index - 1, true)
+                Keys.onRightPressed: root.selectTab(index + 1, true)
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Home || event.key === Qt.Key_End) {
+                        root.selectTab(event.key === Qt.Key_Home ? 0 : root.tabs.length - 1, true);
+                        event.accepted = true;
+                    }
+                }
+                Keys.onReturnPressed: root.selectTab(index, true)
+                Keys.onEnterPressed: root.selectTab(index, true)
+                Keys.onSpacePressed: root.selectTab(index, true)
+                Keys.onDownPressed: {
+                    if (root.bodyFocusTarget)
+                        root.bodyFocusTarget.forceActiveFocus(Qt.TabFocusReason);
+                }
 
                 M3.StateLayer {
                     id: stateLayer
                     anchors.fill: parent
                     radius: M3Tokens.shape.medium
                     hovered: tabHover.containsMouse
+                    focused: tabButton.activeFocus
+                    focusInset: true
                     pressed: tabHover.pressed
                     color: tabButton.active ? root.activeInkColor : root.inactiveInkColor
                 }
@@ -151,6 +188,7 @@ Item {
                     spacing: M3Tokens.dp(6)
 
                     MaterialSymbol {
+                        visible: tabButton.iconOnly || tabButton.width >= M3Tokens.scaledSize(96)
                         Layout.alignment: Qt.AlignVCenter
                         text: tabButton.modelData.icon
                         iconSize: M3Tokens.size.iconXS
@@ -167,11 +205,12 @@ Item {
                     }
 
                     M3.Label {
+                        visible: !tabButton.iconOnly
                         Layout.fillWidth: true
                         Layout.alignment: Qt.AlignVCenter
                         role: "labelLarge"
                         emphasized: tabButton.active
-                        text: tabButton.modelData.label
+                        text: tabButton.spacious ? tabButton.fullLabel : tabButton.label
                         color: tabButton.active ? root.activeInkColor : root.inactiveInkColor
                         elide: Text.ElideRight
                         maximumLineCount: 1
@@ -193,7 +232,12 @@ Item {
                     onPressed: mouse => stateLayer.startRipple(mouse.x, mouse.y)
                     onReleased: stateLayer.finishRipple()
                     onCanceled: stateLayer.clearRipple()
-                    onClicked: WidgetState.setSidebarView(root.roleId, tabButton.modelData.id)
+                    onClicked: root.selectTab(tabButton.index, tabButton.activeFocus)
+                }
+
+                PopupToolTip {
+                    text: tabButton.fullLabel
+                    extraVisibleCondition: tabHover.containsMouse && !tabButton.spacious
                 }
             }
         }
@@ -202,11 +246,10 @@ Item {
     WheelHandler {
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
         onWheel: event => {
-            if (root.tabs.length === 0)
+            if (!event.angleDelta.y)
                 return;
             const delta = event.angleDelta.y < 0 ? 1 : -1;
-            const next = (root.currentIndex + delta + root.tabs.length) % root.tabs.length;
-            WidgetState.setSidebarView(root.roleId, root.tabs[next].id);
+            root.selectTab(root.currentIndex + delta, tabButtons.itemAt(root.currentIndex)?.activeFocus ?? false);
         }
     }
 }

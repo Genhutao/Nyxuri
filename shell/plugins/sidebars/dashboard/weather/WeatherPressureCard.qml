@@ -72,11 +72,12 @@ Item {
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top
-            anchors.topMargin: Math.round(parent.width * 0.17)
+            anchors.topMargin: Math.round(parent.width * 0.20)
             spacing: 8
             z: 2
 
             Item {
+                visible: root.cardSize >= M3Tokens.dp(216)
                 width: 28
                 height: 28
 
@@ -98,6 +99,10 @@ Item {
 
             Text {
                 text: I18n.tr("Pressure")
+                width: Math.min(implicitWidth, root.cardSize * 0.5)
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: M3Tokens.dp(11)
+                elide: Text.ElideRight
                 renderType: Fonts.renderType
                 font.hintingPreference: Fonts.hintingPreference
                 color: root.mutedInk
@@ -114,6 +119,10 @@ Item {
             renderType: Fonts.renderType
             font.hintingPreference: Fonts.hintingPreference
             text: root.formattedPressureText()
+            width: parent.width * 0.66
+            horizontalAlignment: Text.AlignHCenter
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: M3Tokens.dp(16)
             color: root.ink
             font.family: Fonts.expressive
             font.pixelSize: Math.round(parent.width * 0.21)

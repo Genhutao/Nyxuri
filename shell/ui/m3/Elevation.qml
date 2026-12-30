@@ -4,7 +4,7 @@ import qs.commons
 
 // Canonical M3 Elevation shadow primitive (Level 0–5).
 // Uses Qt6 native GPU-accelerated RectangularShadow (zero FBO, cached).
-// Level 0 instantiates nothing via on-demand Loader.
+// Software surfaces retain their tonal elevation without loading a GPU-only shadow.
 Item {
     id: root
 
@@ -18,7 +18,7 @@ Item {
 
     Loader {
         anchors.fill: parent
-        active: root.level > 0 && root.visible && root.width > 0 && root.height > 0
+        active: root.level > 0 && root.visible && root.width > 0 && root.height > 0 && root.GraphicsInfo.api !== GraphicsInfo.Software
         sourceComponent: shadowComp
     }
 

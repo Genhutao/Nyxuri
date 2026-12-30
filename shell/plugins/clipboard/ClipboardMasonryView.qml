@@ -7,7 +7,7 @@ import qs.commons
 import qs.ui
 import qs.commons.i18n
 import qs.ui.m3 as M3
-import qs.ui.legacy
+import "ClipboardMasonry.js" as Masonry
 
 // Deterministic shortest-column staggered masonry view with 2D spatial keyboard navigation.
 Item {
@@ -21,14 +21,24 @@ Item {
     property string actionEntryId: ""
     property string actionState: "idle"
     property bool canPaste: true
+    property bool selecting: false
+    property var markedIds: []
+    signal markRequested(int idx)
 
     property var _layoutPositions: []
     property real _totalContentHeight: 0
     property int _columnCount: 3
-    property int _displayCap: 120
-    readonly property real viewportMaskRadius: NexusStyle.rounding.largeIncreased
-    readonly property real bottomSpacer: NexusStyle.rounding.largeIncreased + NexusStyle.spacing.small
-    readonly property int edgeInset: 6
+    property real _maxCardHeight: 0
+    readonly property var metrics: ({
+        body: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyMedium.lineHeight),
+        header: M3Tokens.padding.medium * 2 + M3Tokens.size.controlXS + M3Tokens.spacing.small,
+        gap: M3Tokens.spacing.medium,
+        inset: M3Tokens.spacing.small,
+        minColumn: Math.max(M3Tokens.dp(212), M3Tokens.scaledSize(192))
+    })
+    readonly property real viewportMaskRadius: M3Tokens.shape.largeIncreased
+    readonly property real bottomSpacer: M3Tokens.shape.largeIncreased + M3Tokens.spacing.small
+    readonly property int edgeInset: metrics.inset
     property real _lastPointerX: -1
     property real _lastPointerY: -1
 
@@ -41,99 +51,64 @@ Item {
     signal contextMenuRequested(int idx, real sceneX, real sceneY)
     signal pointerMoved
 
-    readonly property var visibleEntries: {
-        const list = Array.isArray(entries) ? entries : [];
-        return list.slice(0, _displayCap);
-    }
+    readonly property var visibleEntries: visible ? entries : []
 
-    function cardHeightFor(entry, colWidth): real {
-        if (!entry)
-            return 100;
-        const kind = String(entry.payloadKind || "text");
-        const subtype = String(entry.textSubtype || "plain");
-        if (kind === "image") {
-            const w = Number(entry.width || 0);
-            const h = Number(entry.height || 0);
-            if (w > 0 && h > 0)
-                return Math.max(120, Math.min(224, Math.round(colWidth * (h / w))));
-            return 156;
-        }
-        if (entry.colorHex && String(entry.colorHex) !== "")
-            return 112;
-        if (kind === "file" || kind === "file-list") {
-            const count = Math.max(1, Number(entry.fileCount || 1));
-            return Math.max(96, Math.min(168, 76 + Math.min(4, count) * 20));
-        }
-        if (subtype === "link") {
-            const len = String(entry.preview || "").trim().length;
-            return len > 56 ? 124 : 104;
-        }
-        const raw = String(entry.preview || "").trim();
-        const explicitLines = raw === "" ? 1 : raw.split("\n").length;
-        const charsPerLine = Math.max(18, Math.floor((colWidth - 24) / 7.5));
-        const wrappedEst = Math.max(explicitLines, Math.ceil(Math.min(raw.length, 240) / charsPerLine));
-        const clampedLines = Math.max(1, Math.min(6, wrappedEst));
-        if (subtype === "code")
-            return Math.max(108, Math.min(192, 68 + clampedLines * 19));
-        return Math.max(92, Math.min(180, 68 + clampedLines * 18));
+    function pageStep(): int {
+        return _columnCount * Math.max(1, Math.floor(height / (metrics.header + metrics.body * 3)));
     }
 
     function recomputeLayout(): void {
-        const inset = root.edgeInset;
-        const gap = NexusStyle.spacing.medium;
-        const availW = Math.max(320, flickable.width - inset * 2 - NexusStyle.padding.small);
-        const cols = availW >= 680 ? 3 : 2;
-        const colW = Math.floor((availW - gap * (cols - 1)) / cols);
-        const colHeights = [];
-        for (let c = 0; c < cols; c++)
-            colHeights.push(0);
+        if (!flickable)
+            return;
+        const result = Masonry.layout(root.visibleEntries, root.width, root.metrics);
+        root._columnCount = result.columns;
+        root._maxCardHeight = result.maxHeight;
+        root._layoutPositions = result.positions;
+        root._totalContentHeight = result.height;
+        if (!root.hoverEnabled)
+            root.ensureCurrentVisible();
+        syncViewport();
+    }
 
-        const list = root.visibleEntries;
-        const positions = [];
-        for (let i = 0; i < list.length; i++) {
-            let bestCol = 0;
-            for (let c = 1; c < cols; c++) {
-                if (colHeights[c] < colHeights[bestCol])
-                    bestCol = c;
-            }
-            const h = root.cardHeightFor(list[i], colW);
-            const x = inset + bestCol * (colW + gap);
-            const y = inset + colHeights[bestCol];
-            positions.push({
-                index: i,
-                col: bestCol,
-                x: x,
-                y: y,
-                w: colW,
-                h: h
-            });
-            colHeights[bestCol] += h + gap;
+    // Only instantiate notes in and around the viewport. Incremental changes
+    // preserve images and pointer state on the notes still in view.
+    function syncViewport(): void {
+        if (!flickable || !slots)
+            return;
+        const range = Masonry.range(root._layoutPositions, root._maxCardHeight, flickable.bucket * flickable.step, flickable.height, flickable.step);
+        while (slots.count && slots.get(0).sourceIndex < range.first)
+            slots.remove(0);
+        while (slots.count && slots.get(slots.count - 1).sourceIndex >= range.end)
+            slots.remove(slots.count - 1);
+        if (!slots.count && range.first < range.end)
+            slots.append({sourceIndex: range.first});
+        if (slots.count) {
+            for (let i = slots.get(0).sourceIndex - 1; i >= range.first; i--)
+                slots.insert(0, {sourceIndex: i});
+            for (let i = slots.get(slots.count - 1).sourceIndex + 1; i < range.end; i++)
+                slots.append({sourceIndex: i});
         }
-
-        let maxH = 0;
-        for (let c = 0; c < cols; c++) {
-            if (colHeights[c] > maxH)
-                maxH = colHeights[c];
-        }
-        root._columnCount = cols;
-        root._layoutPositions = positions;
-        root._totalContentHeight = Math.max(0, maxH + inset * 2);
     }
 
     function resetScroll(): void {
+        flickable.cancelFlick();
         flickable.contentY = 0;
     }
 
     function resetView(): void {
-        _displayCap = 120;
-        recomputeLayout();
+        root.resetScroll();
+        root.recomputeLayout();
     }
 
     function ensureIndexAvailable(idx: int): void {
-        if (idx < _displayCap)
-            return;
-        _displayCap = Math.ceil((idx + 1) / 120) * 120;
-        recomputeLayout();
+        if (root.visible && idx >= root._layoutPositions.length && idx < root.entries.length)
+            root.recomputeLayout();
+    }
+
+    function pasteAt(index: int): void {
+        root.currentIndexChangedRequested(index);
+        if (!root.selecting)
+            root.pasteRequested(index);
     }
 
     function ensureCurrentVisible(): void {
@@ -141,7 +116,7 @@ Item {
         if (idx < 0 || idx >= root._layoutPositions.length)
             return;
         const pos = root._layoutPositions[idx];
-        const pad = root.edgeInset + NexusStyle.padding.extraSmall;
+        const pad = root.edgeInset + M3Tokens.padding.extraSmall;
         const top = pos.y - pad;
         const bottom = pos.y + pos.h + pad;
         const viewTop = flickable.contentY;
@@ -198,19 +173,19 @@ Item {
         return bestIdx;
     }
 
-    onEntriesChanged: {
-        Qt.callLater(() => root.recomputeLayout());
-    }
+    onMetricsChanged: recomputeLayout()
     onVisibleEntriesChanged: recomputeLayout()
-    onCurrentIndexChanged: ensureCurrentVisible()
+    onCurrentIndexChanged: if (!root.hoverEnabled) ensureCurrentVisible()
     onWidthChanged: recomputeLayout()
+
+    ListModel { id: slots }
 
     Flickable {
         id: flickable
         anchors.fill: parent
         clip: true
         readonly property real maskRadius: Math.min(root.viewportMaskRadius, width / 2, height / 2)
-        layer.enabled: true
+        layer.enabled: root.visible && GraphicsInfo.api !== GraphicsInfo.Software
         layer.effect: OpacityMask {
             maskSource: Rectangle {
                 width: flickable.width
@@ -224,7 +199,15 @@ Item {
             }
         }
         contentWidth: width
-        contentHeight: root._totalContentHeight + (showMoreBtn.visible ? showMoreBtn.height + NexusStyle.spacing.medium : 0) + root.bottomSpacer
+        readonly property real step: Math.max(M3Tokens.dp(96), Math.ceil(height / 4))
+        readonly property int bucket: Math.max(0, Math.floor(contentY / step))
+        contentHeight: root._totalContentHeight + root.bottomSpacer
+        onBucketChanged: root.syncViewport()
+        onHeightChanged: {
+            if (!root.hoverEnabled)
+                root.ensureCurrentVisible();
+            root.syncViewport();
+        }
         boundsBehavior: Flickable.StopAtBounds
 
         ScrollBar.vertical: StyledScrollBar {}
@@ -232,88 +215,55 @@ Item {
             flickable: flickable
         }
 
-        Behavior on contentY {
-            M3.SpatialAnim {
-                speed: M3Motion.fast
-                schemeOverride: "standard"
-            }
-        }
-
         Item {
-            id: canvas
             width: flickable.width
             height: root._totalContentHeight
 
             Repeater {
-                model: root.visibleEntries
+                model: slots
 
                 delegate: ClipboardNoteCard {
-                    required property var modelData
-                    required property int index
-
-                    readonly property var pos: index < root._layoutPositions.length ? root._layoutPositions[index] : ({
-                            x: 0,
-                            y: 0,
-                            w: 220,
-                            h: 120
-                        })
+                    required property int sourceIndex
+                    readonly property var pos: root._layoutPositions[sourceIndex] || {x: 0, y: 0, w: 0, h: 0}
 
                     x: pos.x
                     y: pos.y
                     width: pos.w
                     height: pos.h
 
-                    entry: modelData
-                    cardIndex: index
-                    selected: index === root.currentIndex
-                    quickIndex: index + 1
+                    entry: root.visibleEntries[sourceIndex] || null
+                    cardIndex: sourceIndex
+                    selected: sourceIndex === root.currentIndex
+                    selecting: root.selecting
+                    markOrder: root.markedIds.indexOf(entryId) + 1
+                    quickIndex: sourceIndex + 1
                     altHeld: root.altHeld
                     hoverEnabled: root.hoverEnabled
                     actionRunning: root.actionRunning
-                    actionForThis: root.actionEntryId !== "" && root.actionEntryId === String(modelData?.id || "")
+                    actionForThis: root.actionEntryId !== "" && root.actionEntryId === entryId
                     actionState: root.actionState
                     canPaste: root.canPaste
 
                     onHoveredIndex: idx => {
-                        if (root.hoverEnabled)
+                        if (root.hoverEnabled && idx !== root.currentIndex)
                             root.currentIndexChangedRequested(idx);
                     }
-                    onClicked: root.currentIndexChangedRequested(index)
-                    onDoubleClicked: {
-                        root.currentIndexChangedRequested(index);
-                        root.pasteRequested(index);
+                    onClicked: {
+                        if (root.selecting)
+                            root.markRequested(sourceIndex);
+                        else
+                            root.currentIndexChangedRequested(sourceIndex);
                     }
-                    onPasteClicked: {
-                        root.currentIndexChangedRequested(index);
-                        root.pasteRequested(index);
-                    }
+                    onDoubleClicked: root.pasteAt(sourceIndex)
+                    onPasteClicked: root.pasteAt(sourceIndex)
                     onCopyClicked: {
-                        root.currentIndexChangedRequested(index);
-                        root.copyRequested(index);
+                        root.currentIndexChangedRequested(sourceIndex);
+                        root.copyRequested(sourceIndex);
                     }
-                    onPinClicked: {
-                        root.currentIndexChangedRequested(index);
-                        root.pinRequested(index);
-                    }
-                    onDeleteClicked: root.deleteRequested(index)
-                    onContextMenuRequested: (sx, sy) => {
-                        root.currentIndexChangedRequested(index);
-                        root.contextMenuRequested(index, sx, sy);
-                    }
+                    onPinClicked: root.pinRequested(sourceIndex)
+                    onDeleteClicked: root.deleteRequested(sourceIndex)
+                    onContextMenuRequested: (sx, sy) => root.contextMenuRequested(sourceIndex, sx, sy)
                 }
-            }
-        }
-
-        ActionButton {
-            id: showMoreBtn
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: root._totalContentHeight + NexusStyle.spacing.small
-            visible: Array.isArray(root.entries) && root.entries.length > root._displayCap
-            iconName: "expand_more"
-            text: I18n.tr("Show more (%1)").arg(Math.max(0, (root.entries ? root.entries.length : 0) - root._displayCap))
-            onClicked: {
-                root._displayCap += 120;
-                root.recomputeLayout();
             }
         }
     }

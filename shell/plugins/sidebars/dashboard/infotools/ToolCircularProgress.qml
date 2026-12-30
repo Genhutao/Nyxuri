@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Shapes
 import qs.commons
-import qs.ui
 import qs.ui.m3 as M3
 
 Item {
@@ -10,22 +9,22 @@ Item {
     property int implicitSize: 30
     property int lineWidth: 2
     property real value: 0
-    property color primaryColor: Appearance.colors.colOnSecondaryContainer
-    property color trackColor: Appearance.colors.colSecondaryContainer
-    property real gapAngle: 20
+    property color primaryColor: M3Tokens.color.m3primary
+    property color trackColor: M3Tokens.color.m3surfaceContainerHighest
+    property real gapAngle: 6
     property bool enableAnimation: true
-    property int animationDuration: 800
 
     property real degree: Math.max(0, Math.min(1, value)) * 360
+    readonly property real trackSweep: degree <= 0 ? 360 : Math.max(0, 360 - degree - 2 * gapAngle)
     readonly property real centerX: width / 2
     readonly property real centerY: height / 2
-    readonly property real arcRadius: Math.min(width, height) / 2 - lineWidth
+    readonly property real arcRadius: Math.max(0, Math.min(width, height) / 2 - lineWidth)
 
     implicitWidth: implicitSize
     implicitHeight: implicitSize
 
     Behavior on degree {
-        enabled: root.enableAnimation
+        enabled: root.enableAnimation && M3Motion.activeFor(root)
 
         M3.SpatialAnim {
             speed: M3Motion.fast
@@ -35,12 +34,10 @@ Item {
 
     Shape {
         anchors.fill: parent
-        layer.enabled: true
-        layer.smooth: true
         preferredRendererType: Shape.CurveRenderer
 
         ShapePath {
-            strokeColor: root.trackColor
+            strokeColor: root.trackSweep > 0 ? root.trackColor : "transparent"
             strokeWidth: root.lineWidth
             capStyle: ShapePath.RoundCap
             fillColor: "transparent"
@@ -51,12 +48,12 @@ Item {
                 radiusX: root.arcRadius
                 radiusY: root.arcRadius
                 startAngle: -90 - root.gapAngle
-                sweepAngle: -(360 - root.degree - 2 * root.gapAngle)
+                sweepAngle: -root.trackSweep
             }
         }
 
         ShapePath {
-            strokeColor: root.primaryColor
+            strokeColor: root.degree > 0 ? root.primaryColor : "transparent"
             strokeWidth: root.lineWidth
             capStyle: ShapePath.RoundCap
             fillColor: "transparent"

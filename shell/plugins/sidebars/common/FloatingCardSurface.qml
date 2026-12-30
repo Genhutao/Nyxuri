@@ -16,7 +16,7 @@ Item {
     property real spatialProgress: root.revealProgress
     property real effectsProgress: root.revealProgress
     property real uiScale: 1
-    property real cardRadius: NexusStyle.rounding.extraLarge
+    property real cardRadius: M3Tokens.shape.extraLarge
     property real borderWidth: 1
     property bool blurEnabled: true
     property color surfaceColor: Appearance.applyAlpha(Appearance.colors.colLayer0Base, PersonalizationConfig.sidebarOpacity >= 0 ? PersonalizationConfig.sidebarOpacity : PersonalizationConfig.shellBackgroundOpacity)

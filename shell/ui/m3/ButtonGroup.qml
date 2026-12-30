@@ -66,6 +66,13 @@ Item {
     signal selectionChanged(var indices)
     signal itemClicked(int index)
 
+    function segmentItemAt(index) {
+        const count = root.useModel ? modelRepeater.count : root._customKids.length;
+        if (!Number.isInteger(index) || index < 0 || index >= count)
+            return null;
+        return root.useModel ? modelRepeater.itemAt(index) : root._customKids[index];
+    }
+
     function isItemSelected(idx) {
         if (root.effectiveSelectionMode === "single")
             return root.selectedIndex === idx;

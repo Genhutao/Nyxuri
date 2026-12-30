@@ -4,12 +4,15 @@ import Quickshell.Services.Notifications
 import qs.commons
 import qs.ui
 import qs.ui.m3 as M3
+import "InboxNavigation.js" as Inbox
 
 M3.Surface {
     id: root
 
     property string iconName: ""
     property string buttonText: ""
+    property string accessibleName: buttonText
+    property Flickable scrollHost: null
     property string urgency: NotificationUrgency.Normal.toString()
     readonly property bool critical: urgency === NotificationUrgency.Critical || urgency === NotificationUrgency.Critical.toString()
     readonly property bool iconOnly: iconName !== "" && buttonText === ""
@@ -22,12 +25,27 @@ M3.Surface {
     radius: M3Tokens.shape.small
     animateRadius: false
     surfaceColor: root.critical ? M3Tokens.color.m3secondaryContainer : M3Tokens.color.m3surfaceContainerHighest
+    Accessible.role: Accessible.Button
+    Accessible.name: root.accessibleName
+    Accessible.focusable: root.activeFocusOnTab
+    Accessible.onPressAction: root.clicked()
+    Keys.onReturnPressed: root.clicked()
+    Keys.onEnterPressed: root.clicked()
+    Keys.onSpacePressed: root.clicked()
+    onActiveFocusChanged: {
+        if (root.activeFocus && root.scrollHost) {
+            const host = root.scrollHost;
+            host.contentX = Inbox.revealOffset(host.originX, host.contentX, host.width, host.contentWidth, root.x, root.width);
+        }
+    }
 
     M3.StateLayer {
         id: stateLayer
         anchors.fill: parent
         radius: root.radius
         hovered: pointer.containsMouse
+        focused: root.activeFocus
+        focusInset: true
         pressed: pointer.pressed
         color: root.fgColor
     }

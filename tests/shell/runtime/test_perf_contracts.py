@@ -98,6 +98,7 @@ class PerformanceContractTest(unittest.TestCase):
             "onPanelsPresentedChanged:",
             "root._rolesOpen || root.anySidebarOpen",
             "property bool _postFrameReady: false",
+            "PersonalizationConfig.keepSidebarsLoaded && root._postFrameReady",
             "readonly property bool postFrameWanted: PersonalizationConfig.keepSidebarsLoaded && ShellStartupService.postFirstFrame && !root._postFrameReady",
             "onPostFrameWantedChanged: root.prewarmAfterFirstFrame()",
             "root.prewarmAfterFirstFrame();",
@@ -113,9 +114,12 @@ class PerformanceContractTest(unittest.TestCase):
             "active: root.contentRetained && root.isToolsView",
             "sourceComponent: notificationListComponent",
             "sourceComponent: toolsPaneComponent",
-            "sourceComponent: weatherComponent",
+            'source: "weather/WeatherView.qml"',
+            "active: root.contentRetained && root.isWeatherView",
         ):
             self.assertIn(token, dashboard)
+        self.assertNotIn('import "./weather"', dashboard)
+        self.assertNotIn("WeatherView {", dashboard)
         qs = QUICKSETTINGS.read_text(encoding="utf-8")
         for token in (
             "readonly property var mediaCard: mediaLoader.item",
@@ -124,6 +128,16 @@ class PerformanceContractTest(unittest.TestCase):
             "mediaCard ? mediaCard.implicitHeight : 0",
         ):
             self.assertIn(token, qs)
+
+    def test_wallpaper_palette_session_outlives_the_editor_window(self):
+        source = (SHELL_DIR / "plugins" / "wallpaper" / "WallpaperColorPicker.qml").read_text(encoding="utf-8")
+        handle, window = source.split("LazyLoader {", 1)
+        self.assertIn("function onInvalidated(token)", handle)
+        self.assertIn("Component.onDestruction: root.close()", handle)
+        self.assertIn("active: root.shouldBeVisible", window)
+        self.assertIn("FloatingWindow {", window)
+        self.assertIn("ZenPaletteEditor {", window)
+        self.assertIn("onClosed: root.close()", window)
 
     def test_large_banner_avatar_and_preview_images_are_decode_bounded(self):
         for path in (

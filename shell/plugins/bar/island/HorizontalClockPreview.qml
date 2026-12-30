@@ -1,9 +1,8 @@
 import QtQuick
-import Qt5Compat.GraphicalEffects
 import qs.commons
 import qs.services
 import "clock"
-import qs.ui
+import qs.ui.m3 as M3
 
 Item {
     id: root
@@ -21,33 +20,17 @@ Item {
     implicitHeight: 42
     implicitWidth: 220
 
-    Rectangle {
-        id: shadowSource
-
-        anchors.fill: parent
-        radius: height / 2
-        color: BlurService.backgroundColor(Appearance.colors.colLayer0)
-        visible: false
+    function digitColor(id) {
+        return clockContent.horizontalDigitColor(id);
     }
 
-    DropShadow {
-        anchors.fill: shadowSource
-        source: shadowSource
-        horizontalOffset: 0
-        verticalOffset: 6
-        radius: 20
-        samples: 32
-        color: "#80000000"
-        cached: true
-    }
-
-    Rectangle {
+    M3.Surface {
         id: surface
 
         anchors.fill: parent
-        radius: height / 2
-        color: BlurService.backgroundColor(Appearance.colors.colLayer0)
-        clip: true
+        radius: M3Tokens.resolvedRadius(M3Tokens.shape.full, width, height)
+        surfaceColor: BlurService.backgroundColor(Appearance.colors.colLayer0)
+        elevation: 1
 
         Item {
             id: scaledClockContent
@@ -62,6 +45,9 @@ Item {
 
                 anchors.fill: parent
                 edge: root.edge
+                crossSize: root.referenceHeight
+                widthLimit: root.referenceWidth - M3Tokens.padding.large * 2
+                surfaceColor: surface.surfaceColor
             }
         }
     }

@@ -42,51 +42,29 @@ PanelWindow {
     property string activeCategory: "all"
     property bool showClearConfirm: false
     property bool quickPreviewOpen: false
-    property int _menuEntryIndex: -1
     property string _menuEntryId: ""
     property bool keyboardNavActive: false
     property bool altHeld: false
-    readonly property var _keyConstants: ({
-            Key_1: Qt.Key_1,
-            Key_9: Qt.Key_9,
-            Menu: Qt.Key_Menu,
-            Escape: Qt.Key_Escape,
-            Backtab: Qt.Key_Backtab,
-            Tab: Qt.Key_Tab,
-            Down: Qt.Key_Down,
-            Up: Qt.Key_Up,
-            J: Qt.Key_J,
-            N: Qt.Key_N,
-            K: Qt.Key_K,
-            P: Qt.Key_P,
-            Left: Qt.Key_Left,
-            Right: Qt.Key_Right,
-            Space: Qt.Key_Space,
-            Return: Qt.Key_Return,
-            Enter: Qt.Key_Enter,
-            V: Qt.Key_V,
-            C: Qt.Key_C,
-            Z: Qt.Key_Z,
-            Backslash: Qt.Key_Backslash,
-            Delete: Qt.Key_Delete,
-            D: Qt.Key_D
-        })
-    property string actionState: "idle"
-    property string actionEntryId: ""
-    property bool actionKeepOpen: false
-    property bool actionPaste: false
-    property string actionError: ""
+    readonly property bool concealed: ClipboardService.historyHidden
+    readonly property bool live: windowPhase === "open" || windowPhase === "opening"
+    readonly property bool canRead: live && !concealed
+    readonly property bool _actionBusy: feedback.busy || batch.active
+    property var sourceRows: []
+    property var sourceById: ({})
+    property var sourceCounts: ({})
+    property int sourceDetailsRevision: -1
+    readonly property var _keyConstants: ClipboardKeys.constants(Qt)
     property string _pendingPasteAfterCloseId: ""
     property string _pendingPasteShortcut: ""
     property int currentIndex: -1
     property var filteredEntries: []
     property var availableCategories: []
     property bool _pendingViewReset: false
+    property bool _openingList: false
 
     readonly property string layoutMode: UiPreferences.spotlightClipboardStyle
     readonly property bool notesMode: layoutMode === "notes"
     readonly property bool detailsMode: layoutMode === "details"
-    readonly property bool _actionBusy: ClipboardService.actionRunning || root.actionState === "copying" || root.actionState === "copied" || root.actionState === "pasting" || root.actionState === "pasted"
 
     onNotesModeChanged: {
         if (notesMode && activeCategory !== "all") {
@@ -95,8 +73,8 @@ PanelWindow {
             rebuildFiltered();
         }
     }
-    readonly property int panelWidth: notesMode ? 880 : (detailsMode ? 880 : 540)
-    readonly property int panelMaxHeight: notesMode ? 610 : 590
+    readonly property int panelWidth: M3Tokens.dp(notesMode || detailsMode ? 896 : 584)
+    readonly property int panelMaxHeight: M3Tokens.dp(notesMode ? 640 : 616) + Math.max(0, M3Tokens.scaledSize(120) - 120)
     readonly property bool available: ClipboardService.canList
     readonly property string selectedEntryId: {
         const idx = root.currentIndex;
@@ -106,9 +84,7 @@ PanelWindow {
     }
 
     function setSearchText(value: string): void {
-        const next = String(value || "");
-        if (root.searchText !== next)
-            root.searchText = next;
+        root.searchText = value.slice(0, 2048);
     }
 
     function indexOfEntryId(id: string): int {
@@ -119,21 +95,25 @@ PanelWindow {
         return ClipboardView.menuIndex(root.filteredEntries, root._menuEntryId);
     }
 
-    function copyTextFromPreview(value): void {
-        const text = String(value || "");
-        if (!text || ClipboardService.actionRunning)
-            return;
-        feedbackTimer.stop();
-        root.actionState = "copying";
-        root.actionEntryId = "text";
-        root.actionKeepOpen = true;
-        root.actionPaste = false;
-        root.actionError = "";
-        if (!ClipboardService.restoreText(text)) {
-            root.actionState = "error";
-            root.actionKeepOpen = false;
-            root.actionError = I18n.tr("Copy failed");
-            actionErrorTimer.restart();
+    function togglePrivacy(): void {
+        ClipboardService.historyHidden = !root.concealed;
+    }
+
+    onConcealedChanged: {
+        root.quickPreviewOpen = false;
+        root.showClearConfirm = false;
+        entryContextMenu.close();
+        root.activeCategory = "all";
+        root.setSearchText("");
+        if (root.concealed) {
+            ClipboardService.cancelPendingInspections();
+            discardRows();
+            panelContainer.forceActiveFocus();
+        } else if (root.live) {
+            root._openingList = true;
+            ClipboardService.refresh(ClipboardService.historyLimit);
+            rebuildSource();
+            focusInput();
         }
     }
 
@@ -152,7 +132,6 @@ PanelWindow {
         root.activeCategory = "all";
         root.showClearConfirm = false;
         root.quickPreviewOpen = false;
-        root._menuEntryIndex = -1;
         root._menuEntryId = "";
         if (entryContextMenu.opened)
             entryContextMenu.close();
@@ -161,11 +140,14 @@ PanelWindow {
         root._pendingViewReset = true;
         root._pendingPasteAfterCloseId = "";
         root._pendingPasteShortcut = "";
-        root.resetActionState();
-        ClipboardService.refresh(ClipboardService.historyLimit);
-        rebuildFiltered();
         root.visible = true;
         root.windowPhase = "opening";
+        panelReveal.open = true;
+        if (root.canRead) {
+            root._openingList = true;
+            ClipboardService.refresh(ClipboardService.historyLimit);
+            rebuildSource();
+        }
         focusInput();
     }
 
@@ -175,12 +157,14 @@ PanelWindow {
         root.windowPhase = "closing";
         root.showClearConfirm = false;
         root.quickPreviewOpen = false;
-        root._menuEntryIndex = -1;
         root._menuEntryId = "";
         if (entryContextMenu.opened)
             entryContextMenu.close();
         root.altHeld = false;
+        detailUpdates.stop();
+        searchInspect.stop();
         ClipboardService.cancelPendingInspections();
+        panelReveal.open = false;
     }
 
     function toggleWindow(): void {
@@ -192,59 +176,72 @@ PanelWindow {
 
     function focusInput(): void {
         Qt.callLater(() => {
-            if (root.visible && root.windowPhase !== "closing")
+            if (root.canRead)
                 headerBar.focusSearch();
+            else if (root.live)
+                panelContainer.forceActiveFocus();
         });
     }
 
-    function resetActionState(): void {
-        feedbackTimer.stop();
-        actionErrorTimer.stop();
-        root.actionState = "idle";
-        root.actionEntryId = "";
-        root.actionKeepOpen = false;
-        root.actionPaste = false;
-        root.actionError = "";
+    function discardRows(): void {
+        root.sourceRows = [];
+        root.sourceById = {};
+        root.filteredEntries = [];
+        root.currentIndex = -1;
     }
 
     function entryCategory(entry): string {
         return ClipboardParser.entryCategory(entry);
     }
 
-    function _allMergedSource(): var {
-        const merged = [];
+    function rebuildSource(): void {
+        if (!root.canRead)
+            return;
+        detailUpdates.stop();
+        const source = [];
+        const index = Object.create(null);
+        const previous = root.sourceById;
         const pins = ClipboardService.pins || [];
-        for (let i = 0; i < pins.length; i++)
-            merged.push(ClipboardService._buildPinEntry(pins[i]));
-
+        for (const pin of pins) {
+            const row = ClipboardView.indexedRow(previous[pin.id], pin, null, ClipboardService._buildPinEntry);
+            index[pin.id] = row;
+            source.push(row);
+        }
         const history = ClipboardService.entries || [];
-        for (let i = 0; i < history.length; i++) {
-            const entry = history[i];
+        const details = ClipboardService.detailsById;
+        for (const entry of history) {
             if (entry.pinned === true)
                 continue;
-            const detail = ClipboardService.detail(String(entry.id || ""));
-            merged.push(detail ? Object.assign({}, entry, detail) : entry);
+            const row = ClipboardView.indexedRow(previous[entry.id], entry, details[entry.id], null);
+            index[entry.id] = row;
+            source.push(row);
         }
-        return merged;
+        root.sourceRows = source;
+        root.sourceById = index;
+        root.sourceDetailsRevision = ClipboardService.detailsRevision;
+        root.sourceCounts = ClipboardView.categoryCounts(source, root.entryCategory);
+        root.availableCategories = ClipboardView.visibleCategories(categoryBar.categoryDefinitions(), root.sourceCounts, "all");
+        root.rebuildFiltered();
     }
 
     function rebuildFiltered(): void {
-        const needle = root.searchText.trim().toLocaleLowerCase();
-        const source = root._allMergedSource();
+        if (!root.canRead)
+            return;
+        const needle = root.searchText.trim();
+        const source = root.sourceRows;
         const previousId = root.selectedEntryId;
-
-        const counts = ClipboardView.categoryCounts(source, root.entryCategory);
+        const counts = root.sourceCounts;
         const effectiveCategory = ClipboardView.resolveEffectiveCategory(root.activeCategory, counts);
         if (effectiveCategory !== root.activeCategory)
             root.activeCategory = effectiveCategory;
 
-        root.availableCategories = ClipboardView.visibleCategories(categoryBar.categoryDefinitions(), counts, effectiveCategory);
         const next = ClipboardView.filterEntries(source, effectiveCategory, needle, root.entryCategory);
 
+        if (ClipboardView.sameRows(root.filteredEntries, next) && !root._pendingViewReset)
+            return;
         root.filteredEntries = next;
         if (root._menuEntryId !== "" && root.indexOfEntryId(root._menuEntryId) < 0) {
             root._menuEntryId = "";
-            root._menuEntryIndex = -1;
             if (entryContextMenu.opened)
                 entryContextMenu.close();
         }
@@ -252,8 +249,6 @@ PanelWindow {
             root.setCurrentIndex(-1);
         } else if (root._pendingViewReset) {
             root._pendingViewReset = false;
-            if (root.notesMode)
-                masonryView.resetView();
             root.setCurrentIndex(0);
             Qt.callLater(() => {
                 if (root.notesMode)
@@ -263,19 +258,16 @@ PanelWindow {
             });
         } else {
             const restored = ClipboardView.findRestoredIndex(next, previousId);
-            if (root.notesMode && restored >= 0)
-                masonryView.ensureIndexAvailable(restored);
             root.setCurrentIndex(restored >= 0 ? restored : 0);
         }
     }
 
     function setCurrentIndex(idx: int): void {
-        const clamped = ClipboardView.clampIndex(root.filteredEntries.length, idx);
-        if (root.notesMode && clamped >= 0)
-            masonryView.ensureIndexAvailable(clamped);
-        root.currentIndex = clamped;
-        if (!root.notesMode)
-            entryList.setCurrentIndex(clamped);
+        root.currentIndex = ClipboardView.clampIndex(root.filteredEntries.length, idx);
+        if (root.notesMode)
+            masonryView.ensureIndexAvailable(root.currentIndex);
+        else
+            entryList.setCurrentIndex(root.currentIndex);
     }
 
     function cycleCategory(delta: int): void {
@@ -288,75 +280,44 @@ PanelWindow {
     }
 
     function activateAt(idx: int, keepOpen: bool, plainText: bool, autoPaste: bool): void {
-        if (idx < 0 || idx >= root.filteredEntries.length)
+        if (!root.canRead || root.showClearConfirm || idx < 0 || idx >= root.filteredEntries.length)
             return;
         const entry = root.filteredEntries[idx];
-        const id = String(entry?.id || "");
-        if (!id || ClipboardService.actionRunning)
-            return;
-        if (!ClipboardService.canRestore) {
-            root.actionState = "error";
-            root.actionEntryId = id;
-            root.actionError = I18n.tr("Clipboard restore is unavailable");
-            actionErrorTimer.restart();
-            return;
-        }
-        const shouldPaste = (autoPaste === true) && !keepOpen && ClipboardService.canPaste;
-        if (shouldPaste)
-            root._pendingPasteShortcut = ClipboardService.resolvePasteShortcut();
+        if (batch.selecting)
+            batch.toggle(entry, false);
         else
-            root._pendingPasteShortcut = "";
-        feedbackTimer.stop();
-        root.actionState = shouldPaste ? "pasting" : "copying";
-        root.actionEntryId = id;
-        root.actionKeepOpen = keepOpen;
-        root.actionPaste = shouldPaste;
-        root.actionError = "";
-        if (!ClipboardService.restore(id, plainText === true)) {
-            root.actionState = "error";
-            root.actionPaste = false;
-            root._pendingPasteShortcut = "";
-            root.actionError = I18n.tr("Copy failed");
-            actionErrorTimer.restart();
-        }
+            feedback.activate(String(entry.id || ""), keepOpen, plainText, autoPaste);
     }
 
     function pinAt(idx: int): void {
-        if (idx < 0 || idx >= root.filteredEntries.length)
+        if (!root.canRead || batch.selecting || root.showClearConfirm || idx < 0 || idx >= root.filteredEntries.length)
             return;
-        const entry = root.filteredEntries[idx];
-        const id = String(entry?.id || "");
-        if (!id)
-            return;
-        ClipboardService.togglePin(id);
+        ClipboardService.togglePin(String(root.filteredEntries[idx].id));
     }
 
     function deleteAt(idx: int): void {
-        if (idx < 0 || idx >= root.filteredEntries.length)
+        if (!root.canRead || batch.selecting || root.showClearConfirm || idx < 0 || idx >= root.filteredEntries.length)
             return;
-        const entry = root.filteredEntries[idx];
-        const id = String(entry?.id || "");
-        if (!id || ClipboardService.actionRunning)
-            return;
-        ClipboardService.deleteEntry(id);
+        if (!root._actionBusy)
+            ClipboardService.deleteEntry(String(root.filteredEntries[idx].id));
     }
 
     function openContextMenu(idx: int, sceneX: real, sceneY: real): void {
-        if (idx < 0 || idx >= root.filteredEntries.length)
+        if (!root.canRead || batch.selecting || root.showClearConfirm || idx < 0 || idx >= root.filteredEntries.length)
             return;
         root.setCurrentIndex(idx);
-        root._menuEntryIndex = idx;
         root._menuEntryId = String(root.filteredEntries[idx]?.id || "");
         let lx = panelSurface.width / 2 - entryContextMenu.width / 2;
-        let ly = panelSurface.height / 2 - 120;
+        let ly = (panelSurface.height - entryContextMenu.implicitHeight) / 2;
         if (sceneX >= 0 && sceneY >= 0) {
             const pt = panelSurface.mapFromItem(null, sceneX, sceneY);
             lx = pt.x;
             ly = pt.y;
         }
-        const maxX = Math.max(8, panelSurface.width - entryContextMenu.width - 8);
-        const maxY = Math.max(8, panelSurface.height - entryContextMenu.implicitHeight - 8);
-        entryContextMenu.popup(panelSurface, Math.max(8, Math.min(maxX, lx)), Math.max(8, Math.min(maxY, ly)));
+        const inset = M3Tokens.spacing.small;
+        const maxX = Math.max(inset, panelSurface.width - entryContextMenu.width - inset);
+        const maxY = Math.max(inset, panelSurface.height - entryContextMenu.implicitHeight - inset);
+        entryContextMenu.popup(panelSurface, Math.max(inset, Math.min(maxX, lx)), Math.max(inset, Math.min(maxY, ly)));
     }
 
     function moveVertical(delta: int): void {
@@ -383,11 +344,21 @@ PanelWindow {
             root.setCurrentIndex(next);
     }
 
+    function markAt(index: int, extend: bool): void {
+        if (!root.canRead || root._actionBusy || root.showClearConfirm || index < 0 || index >= root.filteredEntries.length)
+            return;
+        root.setCurrentIndex(index);
+        batch.toggle(root.filteredEntries[index], extend);
+    }
+
     function handleOverlayKey(event): void {
+        if (!root.live || headerBar.composing)
+            return;
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0;
         const alt = (event.modifiers & Qt.AltModifier) !== 0;
-        root.altHeld = alt;
+        // Virtual keyboards may send only a modifier mask, with no Alt release event.
+        root.altHeld = event.key === Qt.Key_Alt || (root.altHeld && alt);
         const action = ClipboardKeys.resolveKeyAction({
             key: event.key,
             ctrl: ctrl,
@@ -395,6 +366,13 @@ PanelWindow {
             alt: alt
         }, root._keyConstants, {
             notesMode: root.notesMode,
+            narrowDetails: entryList.narrowDetails,
+            repeating: event.isAutoRepeat,
+            editing: headerBar.editing,
+            privacy: root.concealed,
+            selecting: batch.selecting,
+            joining: batch.active,
+            hasHistory: ClipboardService.entries.length > 0,
             menuOpened: entryContextMenu.opened,
             quickPreviewOpen: root.quickPreviewOpen,
             showClearConfirm: root.showClearConfirm,
@@ -408,6 +386,32 @@ PanelWindow {
             return;
         event.accepted = true;
         switch (action.action) {
+        case "togglePrivacy":
+            root.togglePrivacy();
+            break;
+        case "toggleSelection":
+            root.markAt(action.index, false);
+            break;
+        case "extendSelection":
+            root.markAt(root.currentIndex, true);
+            root.moveVertical(action.delta);
+            root.markAt(root.currentIndex, true);
+            break;
+        case "cycleSeparator":
+            batch.changeSeparator();
+            break;
+        case "copySelection":
+            batch.submit();
+            break;
+        case "cancelSelection":
+            batch.cancel();
+            break;
+        case "movePage":
+        case "moveTo":
+            root.keyboardNavActive = true;
+            const step = root.notesMode ? masonryView.pageStep() : entryList.pageStep;
+            root.setCurrentIndex(action.action === "moveTo" ? action.index : root.currentIndex + action.delta * step);
+            break;
         case "activate":
             if (action.select === true)
                 root.setCurrentIndex(action.index);
@@ -457,7 +461,7 @@ PanelWindow {
             root.cycleLayout();
             break;
         case "clearAll":
-            ClipboardService.clear(true);
+            root.confirmClear();
             break;
         case "askClear":
             root.showClearConfirm = true;
@@ -468,85 +472,94 @@ PanelWindow {
         }
     }
 
+    function confirmClear(): void {
+        if (root.showClearConfirm && root.canRead && !root._actionBusy && !batch.selecting) {
+            root.showClearConfirm = false;
+            ClipboardService.clear(true);
+        }
+    }
+
     onSearchTextChanged: {
-        rebuildFiltered();
-        if (searchText.trim() !== "") {
+        if (!root.canRead)
+            return;
+        root._pendingViewReset = true;
+        if (root.sourceDetailsRevision !== ClipboardService.detailsRevision)
+            root.rebuildSource();
+        else
+            root.rebuildFiltered();
+        searchInspect.stop();
+        if (root.searchText.trim())
+            searchInspect.restart();
+    }
+
+    Timer {
+        id: searchInspect
+        interval: 180
+        onTriggered: {
+            if (!root.canRead || !root.searchText.trim())
+                return;
             const source = ClipboardService.entries || [];
             for (let i = 0; i < Math.min(source.length, 30); i++) {
-                if (source[i].payloadKind !== "image")
-                    ClipboardService.inspect(String(source[i].id || ""));
+                const entry = source[i];
+                if (entry.payloadKind === "text" && !entry.pinned && !ClipboardService.detailsById[entry.id])
+                    ClipboardService.inspect(String(entry.id));
             }
         }
+    }
+
+    Timer {
+        id: detailUpdates
+        interval: 80
+        onTriggered: root.rebuildSource()
     }
 
     Connections {
         target: ClipboardService
+        enabled: root.canRead
         function onRevisionChanged() {
-            root.rebuildFiltered();
+            if (root._openingList && !root.keyboardNavActive && !batch.selecting && !root.searchText && !root.quickPreviewOpen)
+                root._pendingViewReset = true;
+            root._openingList = false;
+            if (batch.active)
+                batch.invalidate();
+            Qt.callLater(root.rebuildSource);
         }
         function onDetailsRevisionChanged() {
-            if (root.searchText.trim() !== "")
-                root.rebuildFiltered();
+            if (root.searchText.trim() && !detailUpdates.running)
+                detailUpdates.start();
         }
-        function onPinnedChanged() {
-            root.rebuildFiltered();
-        }
-        function onRestored(id) {
-            if ((root.actionState !== "copying" && root.actionState !== "pasting") || String(id) !== root.actionEntryId)
-                return;
-            if (root.actionPaste) {
-                root.actionState = "pasted";
-                root._pendingPasteAfterCloseId = String(id);
-                root.requestClose();
-                return;
-            }
-            root.actionState = "copied";
-            feedbackTimer.interval = root.actionKeepOpen ? 800 : 180;
-            feedbackTimer.restart();
-        }
-        function onDeleted(id) {
-            root.rebuildFiltered();
-        }
+        function onPinnedChanged() { Qt.callLater(root.rebuildSource); }
+        function onDeleted(id) { root.rebuildSource(); }
         function onCleared() {
             root.showClearConfirm = false;
             root.quickPreviewOpen = false;
-            root.rebuildFiltered();
-        }
-        function onActionFailed(action, id, code, message) {
-            root.actionState = "error";
-            root.actionEntryId = String(id || "");
-            root.actionKeepOpen = false;
-            root.actionPaste = false;
-            root.actionError = String(message || I18n.tr("Clipboard operation failed"));
-            actionErrorTimer.restart();
+            root.rebuildSource();
         }
     }
 
-    Timer {
-        id: actionErrorTimer
-        interval: 4500
-        repeat: false
-        onTriggered: {
-            if (root.actionState === "error")
-                root.resetActionState();
-        }
+    ClipboardBatchBackend {
+        id: batch
+        contextActive: root.canRead
+        byId: root.sourceById
+        onFailed: message => feedback.fail(message)
+        onTextReady: value => feedback.copyText(value, true)
     }
 
-    Timer {
-        id: feedbackTimer
-        repeat: false
-        onTriggered: {
-            if (root.actionKeepOpen)
-                root.resetActionState();
-            else
-                root.requestClose();
+    ClipboardFeedback {
+        id: feedback
+        listening: root.canRead
+        onSelectionCopied: batch.cancel()
+        onCloseRequested: root.requestClose()
+        onPasteRequested: (id, shortcut) => {
+            root._pendingPasteAfterCloseId = id;
+            root._pendingPasteShortcut = shortcut;
+            root.requestClose();
         }
     }
 
     M3.RevealContainer {
         id: panelReveal
         controllerOnly: true
-        open: root.windowPhase === "opening" || root.windowPhase === "open"
         originEdge: "top"
         revealMode: "grow"
         speed: M3Motion.normal
@@ -564,7 +577,7 @@ PanelWindow {
                 root._pendingPasteShortcut = "";
                 root.windowPhase = "hidden";
                 root.visible = false;
-                root.resetActionState();
+                root.discardRows();
                 root.closedAndHidden();
                 if (pendingPasteId !== "")
                     ClipboardService.triggerPasteKeystroke(pendingPasteId, pendingPasteShortcut);
@@ -573,7 +586,6 @@ PanelWindow {
     }
 
     CompositorBlurRegion {
-        id: blurRegion
         targetWindow: root
         backgroundItem: panelBlurAnchor
         blurEnabled: root.visible && panelReveal.settled && PersonalizationConfig.spotlightBlurEnabled
@@ -582,7 +594,7 @@ PanelWindow {
     // Soft scrim + click outside to close
     Rectangle {
         anchors.fill: parent
-        color: Appearance.applyAlpha(Appearance.m3colors.m3scrim, Math.max(0, Math.min(1, panelReveal.effectsProgress)) * 0.24)
+        color: Appearance.applyAlpha(M3Tokens.color.m3scrim, Math.max(0, Math.min(1, panelReveal.effectsProgress)) * 0.24)
 
         MouseArea {
             anchors.fill: parent
@@ -594,8 +606,8 @@ PanelWindow {
     FocusScope {
         id: panelContainer
         focus: true
-        width: Math.min(root.panelWidth, Math.max(360, root.width - NexusStyle.padding.extraLarge))
-        height: Math.min(root.panelMaxHeight, Math.max(340, root.height - NexusStyle.padding.extraLarge * 2))
+        width: Math.min(root.panelWidth, Math.max(0, root.width - M3Tokens.padding.extraLarge))
+        height: Math.min(root.panelMaxHeight, Math.max(0, root.height - M3Tokens.padding.extraLarge))
         anchors.centerIn: parent
 
         Behavior on width {
@@ -613,7 +625,7 @@ PanelWindow {
         opacity: Math.max(0, Math.min(1, panelReveal.effectsProgress))
         scale: M3Motion.reducedMotion ? 1 : (0.95 + 0.05 * panelReveal.spatialProgress)
         transform: Translate {
-            y: M3Motion.reducedMotion ? 0 : ((1 - panelReveal.spatialProgress) * -16)
+            y: M3Motion.reducedMotion ? 0 : ((1 - panelReveal.spatialProgress) * -M3Tokens.spacing.large)
         }
 
         Keys.priority: Keys.BeforeItem
@@ -632,28 +644,31 @@ PanelWindow {
         Item {
             id: panelBlurAnchor
             anchors.fill: parent
-            readonly property real radius: NexusStyle.rounding.extraLarge
+            readonly property real radius: M3Tokens.shape.extraLarge
         }
 
-        StyledRectangularShadow {
-            target: panelSurface
-            opacity: panelSurface.opacity
+        M3.Elevation {
+            anchors.fill: panelSurface
+            radius: panelSurface.radius
+            level: 2
         }
 
         Rectangle {
             id: panelSurface
             anchors.fill: parent
-            radius: NexusStyle.rounding.extraLarge
+            radius: M3Tokens.shape.extraLarge
             antialiasing: true
-            color: Appearance.applyAlpha(Appearance.colors.colLayer0Base, PersonalizationConfig.spotlightOpacity >= 0 ? PersonalizationConfig.spotlightOpacity : PersonalizationConfig.shellBackgroundOpacity)
-            border.width: 1
-            border.color: Appearance.colors.colLayer0Border
+            color: Appearance.applyAlpha(M3Tokens.color.m3surfaceContainerLow, PersonalizationConfig.spotlightOpacity >= 0 ? PersonalizationConfig.spotlightOpacity : PersonalizationConfig.shellBackgroundOpacity)
+            border.width: M3Tokens.size.divider
+            border.color: M3Tokens.color.m3outlineVariant
             clip: true
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: NexusStyle.padding.large
-                spacing: NexusStyle.spacing.medium
+                visible: !root.concealed
+                readonly property bool compact: panelSurface.width < M3Tokens.dp(440) || panelSurface.height < M3Tokens.dp(400)
+                anchors.margins: compact ? M3Tokens.padding.small : M3Tokens.padding.large
+                spacing: compact ? M3Tokens.spacing.extraSmall : M3Tokens.spacing.medium
 
                 ClipboardHeaderBar {
                     id: headerBar
@@ -662,6 +677,18 @@ PanelWindow {
                     notesMode: root.notesMode
                     detailsMode: root.detailsMode
                     showClearConfirm: root.showClearConfirm
+                    selecting: batch.selecting
+                    actionBusy: root._actionBusy
+                    onPrivacyRequested: root.togglePrivacy()
+                    onSelectionRequested: {
+                        root.quickPreviewOpen = false;
+                        if (batch.selecting)
+                            batch.cancel();
+                        else
+                            batch.selecting = true;
+                        root.focusInput();
+                    }
+                    onClearConfirmed: root.confirmClear()
                     onSearchEdited: value => root.setSearchText(value)
                     onCycleLayoutRequested: root.cycleLayout()
                     onClearConfirmRequested: root.showClearConfirm = true
@@ -669,6 +696,12 @@ PanelWindow {
                     onCloseRequested: root.requestClose()
                     onKeyPressed: event => root.handleOverlayKey(event)
                     onAltReleased: root.altHeld = false
+                }
+
+                ClipboardBatchBar {
+                    visible: batch.selecting
+                    controller: batch
+                    entries: root.filteredEntries
                 }
 
                 ClipboardCategoryBar {
@@ -687,6 +720,7 @@ PanelWindow {
                 Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
+                    enabled: !root.showClearConfirm && !batch.active
 
                     // 1. Staggered Masonry Notes View
                     ClipboardMasonryView {
@@ -694,12 +728,15 @@ PanelWindow {
                         anchors.fill: parent
                         visible: root.notesMode && root.available && root.filteredEntries.length > 0
                         entries: root.filteredEntries
+                        selecting: batch.selecting
+                        markedIds: batch.ids
+                        onMarkRequested: idx => root.markAt(idx, false)
                         currentIndex: root.currentIndex
                         hoverEnabled: !root.keyboardNavActive
                         altHeld: root.altHeld
                         actionRunning: root._actionBusy
-                        actionEntryId: root.actionEntryId
-                        actionState: root.actionState
+                        actionEntryId: feedback.entryId
+                        actionState: feedback.phase
                         canPaste: ClipboardService.canPaste
                         onCurrentIndexChangedRequested: idx => root.setCurrentIndex(idx)
                         onPasteRequested: idx => root.activateAt(idx, false, false, true)
@@ -717,6 +754,9 @@ PanelWindow {
                     ClipboardEntryList {
                         id: entryList
                         entries: root.filteredEntries
+                        selecting: batch.selecting
+                        markedIds: batch.ids
+                        onMarkRequested: idx => root.markAt(idx, false)
                         currentIndex: root.currentIndex
                         notesMode: root.notesMode
                         detailsMode: root.detailsMode
@@ -725,12 +765,13 @@ PanelWindow {
                         keyboardNavActive: root.keyboardNavActive
                         altHeld: root.altHeld
                         actionRunning: root._actionBusy
-                        actionEntryId: root.actionEntryId
-                        actionState: root.actionState
+                        actionEntryId: feedback.entryId
+                        actionState: feedback.phase
                         canPaste: ClipboardService.canPaste
                         canRestore: ClipboardService.canRestore
-                        actionError: root.actionError
+                        actionError: feedback.error
                         onSelectRequested: idx => root.setCurrentIndex(idx)
+                        onPreviewRequested: root.quickPreviewOpen = true
                         onActivateRequested: (idx, keepOpen, plainText, autoPaste) => root.activateAt(idx, keepOpen, plainText, autoPaste)
                         onPinRequested: idx => root.pinAt(idx)
                         onDeleteRequested: idx => root.deleteAt(idx)
@@ -740,7 +781,7 @@ PanelWindow {
                             root.setCurrentIndex(idx);
                         }
                         onPointerMoved: root.keyboardNavActive = false
-                        onCopyTextRequested: value => root.copyTextFromPreview(value)
+                        onCopyTextRequested: value => feedback.copyText(value, false)
                         onRoutedKey: event => root.handleOverlayKey(event)
                     }
 
@@ -749,21 +790,26 @@ PanelWindow {
                         resultCount: root.filteredEntries.length
                         searchText: root.searchText
                         activeCategory: root.activeCategory
-                        windowWidth: root.width
+                        onResetRequested: {
+                            root.activeCategory = "all";
+                            root.setSearchText("");
+                            root.rebuildFiltered();
+                            root.focusInput();
+                        }
                     }
 
                     ClipboardQuickPreview {
-                        open: root.notesMode && root.quickPreviewOpen
+                        open: (root.notesMode || entryList.narrowDetails) && root.quickPreviewOpen && !batch.selecting
                         entryId: root.selectedEntryId
                         currentIndex: root.currentIndex
                         canRestore: ClipboardService.canRestore
                         canPaste: ClipboardService.canPaste
                         actionRunning: root._actionBusy
-                        actionError: root.actionError
+                        actionError: feedback.error
                         onCloseRequested: root.quickPreviewOpen = false
                         onActivateRequested: (idx, keepOpen, plainText, autoPaste) => root.activateAt(idx, keepOpen, plainText, autoPaste)
                         onPinRequested: idx => root.pinAt(idx)
-                        onCopyTextRequested: value => root.copyTextFromPreview(value)
+                        onCopyTextRequested: value => feedback.copyText(value, false)
                         onRoutedKey: event => root.handleOverlayKey(event)
                     }
                 }
@@ -773,23 +819,32 @@ PanelWindow {
                 id: entryContextMenu
                 parent: panelSurface
                 menuEntry: root._menuEntryId !== "" && root.menuIndex() >= 0 ? root.filteredEntries[root.menuIndex()] : null
-                notesMode: root.notesMode
+                notesMode: root.notesMode || entryList.narrowDetails
                 onClosed: root.focusInput()
                 onActivateRequested: (keepOpen, plainText, autoPaste) => root.activateAt(root.menuIndex(), keepOpen, plainText, autoPaste)
                 onPreviewRequested: {
                     root.setCurrentIndex(root.menuIndex());
                     root.quickPreviewOpen = true;
                 }
+                onMarkRequested: root.markAt(root.menuIndex(), false)
                 onPinRequested: root.pinAt(root.menuIndex())
                 onDeleteRequested: root.deleteAt(root.menuIndex())
             }
 
             ClipboardActionToast {
                 id: actionErrorToast
-                actionError: root.actionError
+                actionError: feedback.error
+                copied: feedback.phase === "copied" && feedback.entryId === "joined"
             }
 
-            ClipboardUndoSnackbar {}
+            ClipboardUndoSnackbar { enabled: !root.concealed && !batch.selecting && !root.showClearConfirm }
+
+            ClipboardShield {
+                anchors.fill: parent
+                visible: root.concealed
+                onRevealRequested: root.togglePrivacy()
+                onCloseRequested: root.requestClose()
+            }
         }
     }
 }

@@ -127,9 +127,14 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         anchors.verticalCenterOffset: -2
         spacing: 4
+        Accessible.role: Accessible.StaticText
+        Accessible.name: root.valueNumberText() + " " + root.valueUnitText()
 
         Text {
             text: root.valueNumberText()
+            width: Math.min(implicitWidth, root.width * 0.5)
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: M3Tokens.dp(16)
             renderType: Fonts.renderType
             font.hintingPreference: Fonts.hintingPreference
             color: Appearance.colors.colOnWeatherCardSurface
@@ -140,12 +145,12 @@ Item {
         }
 
         Text {
-            text: root.valueUnitText()
+            text: isNaN(root.visibilityMeters) ? "" : root.visibilityMeters >= 1000 ? "km" : "m"
             renderType: Fonts.renderType
             font.hintingPreference: Fonts.hintingPreference
             color: Appearance.colors.colOnWeatherCardSurface
             font.family: Fonts.expressive
-            font.pixelSize: Math.round(root.width * 0.12)
+            font.pixelSize: Math.round(root.width * 0.10)
             font.bold: true
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: 6
@@ -156,7 +161,9 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.verticalCenter
         anchors.topMargin: root.height * 0.12
-        width: parent.width * 0.36
+        width: parent.width * 0.62
+        fontSizeMode: Text.HorizontalFit
+        minimumPixelSize: M3Tokens.dp(11)
         renderType: Fonts.renderType
         font.hintingPreference: Fonts.hintingPreference
         text: root.descriptionText()

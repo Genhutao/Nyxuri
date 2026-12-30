@@ -25,6 +25,7 @@ function nextLayout(current) {
 
 function categoryCounts(source, categoryOf) {
     const counts = {
+        text: 0,
         pinned: 0,
         image: 0,
         link: 0,
@@ -37,7 +38,7 @@ function categoryCounts(source, categoryOf) {
         const item = list[i];
         if (item.isPin || item.pinned)
             counts.pinned += 1;
-        const cat = categoryOf(item);
+        const cat = item.payloadKind === "binary" ? "binary" : categoryOf(item);
         if (counts[cat] !== undefined)
             counts[cat] += 1;
     }
@@ -58,17 +59,44 @@ function visibleCategories(catDefs, counts, effectiveCategory) {
     return visible;
 }
 
-function searchHaystack(item) {
-    const fileNames = Array.isArray(item.files) ? item.files.map(f => String(f.name || "")).join(" ") : "";
-    return [String(item.preview || ""), String(item.searchText || ""), fileNames, String(item.mimeType || "")].join("\n").toLocaleLowerCase();
+// Cache only on rows owned by the current window. ClipboardService entries are
+// immutable here, and closing the window releases the lower-case search index.
+function indexedRow(previous, entry, detail, pinFactory) {
+    if (previous && previous._entry === entry && previous._detail === detail)
+        return previous;
+    const base = pinFactory ? pinFactory(entry) : entry;
+    return Object.assign({}, base, detail || {}, {_entry: entry, _detail: detail, _indexText: null});
 }
 
-function matchesSearch(item, needle) {
-    return searchHaystack(item).indexOf(needle) >= 0;
+function searchHaystack(item) {
+    const fileNames = Array.isArray(item.files) ? item.files.map(f => String(f.name || "")).join(" ") : "";
+    const preview = String(item.preview || "");
+    const full = String(item.searchText || "");
+    const text = full.startsWith(preview) ? full : preview + "\n" + full;
+    return [text, fileNames, String(item.mimeType || "")].join("\n").toLocaleLowerCase();
+}
+
+function matchesSearch(item, words) {
+    if (item._indexText === null)
+        item._indexText = searchHaystack(item);
+    const haystack = item._indexText !== undefined ? item._indexText : searchHaystack(item);
+    for (let i = 0; i < words.length; i++) {
+        if (haystack.indexOf(words[i]) < 0)
+            return false;
+    }
+    return true;
 }
 
 function filterEntries(source, effectiveCategory, needle, categoryOf) {
-    const query = String(needle || "").toLocaleLowerCase();
+    const query = String(needle || "").trim().toLocaleLowerCase();
+    if (effectiveCategory === "all" && !query)
+        return source;
+    // A quoted query is literal. Multiple terms may match different fields.
+    let words = query.split(/\s+/, 13);
+    if (query.length > 2 && query.startsWith('"') && query.endsWith('"'))
+        words = [query.slice(1, -1)];
+    else if (words.length > 12)
+        words = [query];
     const next = [];
     for (let i = 0; i < source.length; i++) {
         const item = source[i];
@@ -76,13 +104,17 @@ function filterEntries(source, effectiveCategory, needle, categoryOf) {
             if (!item.isPin && !item.pinned)
                 continue;
         } else if (effectiveCategory !== "all") {
-            if (categoryOf(item) !== effectiveCategory)
+            if (item.payloadKind === "binary" || categoryOf(item) !== effectiveCategory)
                 continue;
         }
-        if (query === "" || matchesSearch(item, query))
+        if (!query || matchesSearch(item, words))
             next.push(item);
     }
     return next;
+}
+
+function sameRows(before, after) {
+    return before === after || (before.length === after.length && before.every((row, i) => row === after[i]));
 }
 
 function cycleCategoryValue(items, activeCategory, delta) {

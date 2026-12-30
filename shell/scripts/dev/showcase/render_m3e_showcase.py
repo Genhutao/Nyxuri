@@ -96,6 +96,7 @@ def _build_import_tree(root: Path) -> None:
         dst = ui_dir / nav_name
         dst.symlink_to(SHELL / "plugins" / "settings" / nav_name)
         ui_files.append(dst)
+    (ui_dir / "SettingsSearchIndex.js").symlink_to(SHELL / "plugins" / "settings" / "SettingsSearchIndex.js")
     ui_comp_dir = ui_dir / "components"
     ui_comp_dir.mkdir(parents=True)
     for comp_name in ("NexusSearchBar.qml", "VerticalFadeFlickable.qml"):

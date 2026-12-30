@@ -155,7 +155,7 @@ def fetch_now_playing(art_dir: Path) -> dict | None:
 
 COMMONS_SINGLETONS = [
     "Appearance", "ColorUtils", "Fonts",
-    "Metrics", "NexusStyle", "Resources",
+    "Metrics", "NexusStyle", "Resources", "M3Tokens", "M3Motion",
 ]
 # Non-singleton commons types referenced through the module namespace.
 COMMONS_TYPES = ["CoverScheme"]
@@ -204,6 +204,8 @@ def build_harness(root: Path) -> Path:
           "import QtQuick\nItem {\n"
           "  property var command: []\n"
           "  property bool running: false\n"
+          "  property bool stdinEnabled: false\n"
+          "  function write(data) {}\n"
           "  property int exitCode: -1\n"
           "  property var stdout: null\n"
           "  property var stderr: null\n"
@@ -260,7 +262,7 @@ def build_harness(root: Path) -> Path:
           "module qs.commons.i18n\nsingleton I18n 1.0 I18n.qml\n")
     write(imports / "qs" / "commons" / "i18n" / "I18n.qml",
           "pragma Singleton\nimport QtQuick\nQtObject {\n"
-          "  function tr(key) { return key; }\n}\n")
+          "  function tr(key, context, count) { return count === undefined ? key : key.replace('%n', String(count)); }\n}\n")
 
     # ui: real atoms, plus a stub for the one Quickshell-bound popup that
     # never shows in a still render.
@@ -272,6 +274,7 @@ def build_harness(root: Path) -> Path:
     write(ui_dir / "PopupToolTip.qml",
           "import QtQuick\nItem {\n"
           "  property string text: \"\"\n"
+          "  property int textFormat: Text.PlainText\n"
           "  property bool extraVisibleCondition: false\n}\n")
     lines.append("PopupToolTip 1.0 PopupToolTip.qml")
     write(ui_dir / "CompositorBlurRegion.qml",
@@ -286,6 +289,13 @@ def build_harness(root: Path) -> Path:
     symlink(UI / "shapes", ui_dir / "shapes")
     write(ui_dir / "qmldir", "\n".join(lines) + "\n")
 
+    m3 = ui_dir / "m3"
+    lines = ["module qs.ui.m3"]
+    for path in sorted((UI / "m3").glob("*.qml")):
+        symlink(path, m3 / path.name)
+        lines.append(f"{path.stem} 1.0 {path.name}")
+    write(m3 / "qmldir", "\n".join(lines) + "\n")
+
     # services: stubs for everything that would touch the live session.
     services = imports / "qs" / "services"
     write(services / "qmldir",
@@ -295,6 +305,7 @@ def build_harness(root: Path) -> Path:
           "singleton VolumeService 1.0 VolumeService.qml\n"
           "singleton ClipboardService 1.0 ClipboardService.qml\n"
           "singleton ApplicationService 1.0 ApplicationService.qml\n"
+          "singleton IconThemeService 1.0 IconThemeService.qml\n"
           "singleton ThemeService 1.0 ThemeService.qml\n"
           "singleton MediaPalette 1.0 MediaPalette.qml\n"
           "singleton StateProjection 1.0 StateProjection.qml\n"
@@ -331,6 +342,8 @@ def build_harness(root: Path) -> Path:
     write(services / "ClipboardService.qml",
           "pragma Singleton\nimport QtQuick\nItem {\n"
           "  property int detailsRevision: 0\n"
+          "  property var detailsById: ({})\n"
+          "  property bool historyHidden: false\n"
           "  property int revision: 0\n"
           "  property bool canList: true\n"
           "  property bool watcherRunning: true\n"
@@ -342,7 +355,8 @@ def build_harness(root: Path) -> Path:
           "  property bool canPaste: true\n"
           "  property string lastUndoToken: \"\"\n"
           "  property int historyLimit: 500\n"
-          "  property string restoreText: \"\"\n"
+          "  function restoreText(value) { return false; }\n"
+          "  function restoreJoinedText(value) { return false; }\n"
           "  property var error: null\n"
           "  property var lastActionError: null\n"
           "  function _buildPinEntry(p) { const o = Object.assign({}, p); o.isPin = true; return o; }\n"
@@ -360,11 +374,16 @@ def build_harness(root: Path) -> Path:
           "  function clear(keepPinned) {}\n"
           "  function triggerPasteKeystroke(id, shortcut) {}\n"
           "  signal pinnedChanged()\n"
+          "  signal inspected(string id)\n"
+          "  signal inspectFailed(string id, string code, string message)\n"
           "  signal restored(string id)\n"
           "  signal deleted(string id)\n"
           "  signal cleared()\n"
           "  signal actionFailed(string action, string id, int code, string message)\n"
           "}\n")
+    write(services / "IconThemeService.qml",
+          "pragma Singleton\nimport QtQuick\nQtObject {\n"
+          "  function resolveFileIcons(candidates) { return []; }\n}\n")
     write(services / "ApplicationService.qml",
           "pragma Singleton\nimport QtQuick\nQtObject {\n"
           "  function iconSource(name) { return String(name || \"\"); }\n"
@@ -417,44 +436,19 @@ CLIPBOARD_ENTRIES = q_array([
     '{"id":"e1","payloadKind":"text","textSubtype":"plain","isPin":true,'
     '"preview":"Nyxuri deploy notes:\\n- __custom__ files survive updates\\n- forms switch in one command","byteSize":96}',
     # Link card — domain badge.
-    '{"id":"e2","payloadKind":"text","textSubtype":"link",'
+    '{"id":"e2","payloadKind":"text","textSubtype":"link","icon":"link",'
     '"preview":"https://nyxuri.pages.dev/docs/forms","byteSize":43}',
     # Code card.
-    '{"id":"e3","payloadKind":"text","textSubtype":"code","lineCount":12,'
+    '{"id":"e3","payloadKind":"text","textSubtype":"code","lineCount":4,"icon":"code",'
     '"preview":"def atomic_replace_item(src, dst):\\n    tmp = dst.with_suffix(\\".tmp\\")\\n    shutil.copy2(src, tmp)\\n    os.replace(tmp, dst)","byteSize":118}',
     # Color card — the default Monet primary itself.
-    '{"id":"e4","payloadKind":"text","textSubtype":"plain","colorHex":"#88d0ec","byteSize":8}',
+    '{"id":"e4","payloadKind":"text","textSubtype":"plain","colorHex":"#88d0ec","icon":"palette","byteSize":8}',
     # Plain text — selected card.
     '{"id":"e6","payloadKind":"text","textSubtype":"plain",'
     '"preview":"ゆっくりしていってね！","byteSize":30}',
     # File card.
-    '{"id":"e7","payloadKind":"file","fileCount":1,"files":[{"name":"monitor.kdl"}],"byteSize":1126}',
+    '{"id":"e7","payloadKind":"file","icon":"description","fileCount":1,"files":[{"name":"monitor.kdl"}],"byteSize":1126}',
 ])
-
-CLIPBOARD_PROBE = """\
-import QtQuick
-import qs.commons
-import "." as Clipboard
-
-Item {
-    id: root
-
-    width: %(width)d
-    height: %(height)d
-
-    Component.onCompleted: {
-        Fonts.ui = "%(font)s";
-        Fonts.mono = "%(font)s";
-    }
-
-    Clipboard.ClipboardMasonryView {
-        anchors.fill: parent
-        entries: %(entries)s
-        currentIndex: 5
-    }
-__TAIL__
-"""
-
 
 def media_card_clone(case: Path) -> None:
     """Copy the real card with the two layer hooks that depend on
@@ -553,49 +547,6 @@ def find_app_icon(names: list[str]) -> str:
     return ""
 
 
-LAUNCHER_PROBE = """\
-import QtQuick
-import qs.commons
-import "file://%(plugin_dir)s/views" as Launcher
-
-Rectangle {
-    id: root
-
-    width: %(width)d
-    height: rows.implicitHeight + %(pad)d * 2
-    radius: NexusStyle.rounding.extraLarge
-    color: Appearance.colors.colLayer0Base
-    border.width: 1
-    border.color: Appearance.colors.colLayer0Border
-
-    Component.onCompleted: {
-        Fonts.ui = "%(font)s";
-        Fonts.mono = "%(font)s";
-    }
-
-    Column {
-        id: rows
-
-        x: %(pad)d
-        y: %(pad)d
-        width: parent.width - %(pad)d * 2
-        spacing: 2
-
-        Repeater {
-            model: %(rows)s
-
-            Launcher.ExpressiveListItem {
-                width: rows.width
-                selected: index === %(selected)d
-                unifiedSearch: true
-                hoverEnabled: false
-            }
-        }
-    }
-__TAIL__
-"""
-
-
 def build_launcher_rows() -> tuple[list[dict], int]:
     rows = [
         {
@@ -621,9 +572,12 @@ def build_launcher_rows() -> tuple[list[dict], int]:
             "provider": "settings",
         },
     ]
-    for row in rows:
+    for index, row in enumerate(rows):
+        row.setdefault("id", str(index))
+        row.setdefault("provider", "apps")
         if not row.get("icon"):
             row.pop("icon", None)
+            row.setdefault("symbol", ("music_note", "sports_esports", "terminal", "settings")[index])
     selected = 0 if rows[0].get("icon") else 2
     return rows, selected
 
@@ -897,65 +851,35 @@ def clipboard_case(case: Path) -> None:
         src = src.replace(old, new)
     (case / "ClipboardWindow.qml").write_text(src, encoding="utf-8")
 
-    for name in ("ClipboardMasonryView.qml", "ClipboardNoteCard.qml",
-                 "ClipboardItemCard.qml", "ClipboardPreviewPane.qml",
-                 "ClipboardHeaderBar.qml", "ClipboardCategoryBar.qml",
-                 "ClipboardEntryList.qml", "ClipboardEmptyState.qml",
-                 "ClipboardQuickPreview.qml", "ClipboardActionMenu.qml",
-                 "ClipboardActionToast.qml", "ClipboardUndoSnackbar.qml",
-                 "ClipboardView.js", "ClipboardKeys.js"):
-        symlink(PLUGINS / "clipboard" / name, case / name)
+    for path in sorted((PLUGINS / "clipboard").glob("Clipboard*")):
+        if path.suffix in (".js", ".qml") and path.stem not in {"ClipboardWindow", "ClipboardHost", "ClipboardPage"}:
+            symlink(path, case / path.name)
     symlink(SERVICES / "ClipboardParser.js", case.parent.parent / "services" / "ClipboardParser.js")
 
 
 def launcher_case(case: Path) -> None:
-    """Selective launcher mirror: the visible bar + results panel chain,
-    with an explicit qmldir so the plugin-root singletons register.
-    MultiEffect renders nothing under offscreen EGL, so both panelSurface
-    and SpotlightModeMorphSurface bypass MultiEffect and show their base
-    surfaces directly."""
-    for name in ("SpotlightSearchBar.qml",
-                 "SpotlightStyle.qml",
-                 "SpotlightAppDrag.qml", "SpotlightSearchService.qml",
-                 "FileSearchService.qml", "LauncherState.qml"):
-        symlink(PLUGINS / "launcher" / name, case / name)
-
-    panel_src = (PLUGINS / "launcher" / "SpotlightResultsPanel.qml").read_text(encoding="utf-8")
-    panel_hook = "        visible: false\n    }\n\n    MultiEffect {"
-    if panel_hook not in panel_src:
-        raise RuntimeError("SpotlightResultsPanel.qml: panelSurface hook not found for patching")
-    (case / "SpotlightResultsPanel.qml").write_text(
-        panel_src.replace(panel_hook, "        visible: true\n    }\n\n    MultiEffect {\n        visible: false", 1),
-        encoding="utf-8",
-    )
-
-    morph_src = (PLUGINS / "launcher" / "SpotlightModeMorphSurface.qml").read_text(encoding="utf-8")
-    morph_hook = "    MultiEffect {\n        anchors.fill: surfaceSource"
-    if morph_hook not in morph_src:
-        raise RuntimeError("SpotlightModeMorphSurface.qml: surface hook not found for patching")
-    pill_fallback = (
-        "    Rectangle {\n"
-        "        x: root.mainLeft\n"
-        "        y: root.shapeCenterY - root.shapeHeight / 2\n"
-        "        width: root.mainWidth\n"
-        "        height: root.shapeHeight\n"
-        "        radius: root.shapeHeight / 2\n"
-        "        color: root.surfaceColor\n"
-        "    }\n\n"
-        "    MultiEffect {\n"
-        "        visible: false\n"
-        "        anchors.fill: surfaceSource"
-    )
-    (case / "SpotlightModeMorphSurface.qml").write_text(
-        morph_src.replace(morph_hook, pill_fallback, 1), encoding="utf-8"
-    )
+    """Use the production software surfaces, independent of offscreen EGL."""
+    launcher = PLUGINS / "launcher"
+    for name in ("SpotlightSearchBar.qml", "SpotlightStyle.qml", "SpotlightAppDrag.qml",
+                 "LauncherState.qml", "FileThemeIcon.qml", "SearchText.js"):
+        symlink(launcher / name, case / name)
+    write(case / "SpotlightSearchService.qml",
+          'pragma Singleton\nimport QtQuick\nQtObject { property string searchEngineName: "Web" }\n')
+    for name, hook in (
+        ("SpotlightResultsPanel.qml", "root.GraphicsInfo.api === GraphicsInfo.Software"),
+        ("SpotlightModeMorphSurface.qml", "GraphicsInfo.api === GraphicsInfo.Software"),
+    ):
+        source = (launcher / name).read_text(encoding="utf-8")
+        if hook not in source:
+            raise RuntimeError(f"{name}: software surface hook not found")
+        write(case / name, source.replace(hook, "true", 1))
 
     symlink(PLUGINS / "launcher" / "views", case / "views")
     symlink(PLUGINS / "launcher" / "shaders", case / "shaders")
     write(case / "qmldir",
-          "singleton FileSearchService 1.0 FileSearchService.qml\n"
           "singleton SpotlightSearchService 1.0 SpotlightSearchService.qml\n"
           "singleton LauncherState 1.0 LauncherState.qml\n"
+          "FileThemeIcon 1.0 FileThemeIcon.qml\n"
           "SpotlightSearchBar 1.0 SpotlightSearchBar.qml\n"
           "SpotlightResultsPanel 1.0 SpotlightResultsPanel.qml\n"
           "SpotlightStyle 1.0 SpotlightStyle.qml\n"
@@ -972,7 +896,7 @@ Item {
     id: root
 
     // Window-size stage: the panel centers itself inside this frame
-    // (panelWidth 880 x panelMaxHeight 610 in staggered notes mode); the
+    // (896 x 516 at standard density in staggered notes mode); the
     // scrim margin is cropped away when post-processing the PNG.
     width: 928
     height: 540
@@ -982,18 +906,7 @@ Item {
         Fonts.mono = "%(font)s";
         ClipboardService.entries = %(entries)s;
         ClipboardService.pins = %(pins)s;
-        win.revealProgress = 1;
-        win.windowPhase = "open";
-        win.rebuildFiltered();
-    }
-
-    // Qt emits entriesChanged before dependent var-bindings re-evaluate, so
-    // the first rebuildFiltered lays out against a stale masonry cache; the
-    // second pass sees the settled array and positions every card.
-    Timer {
-        interval: 150
-        running: true
-        onTriggered: win.rebuildFiltered()
+        win.openWindow();
     }
 
     Clipboard.ClipboardWindow {
@@ -1071,7 +984,7 @@ Item {
 __TAIL__
 """
 
-CROP_CLIPBOARD = (56, 56, 1744, 968)  # centered 872x484 panel at 2x
+CROP_CLIPBOARD = tuple(int(SCALE) * n for n in (16, 12, 896, 516))
 
 
 def main() -> int:
@@ -1127,7 +1040,7 @@ def main() -> int:
             failures += 1
 
     print()
-    corner_radius = 28 * int(SCALE)  # NexusStyle.rounding.extraLarge
+    corner_radius = 28 * int(SCALE)  # M3Tokens.shape.extraLarge
     post = {
         "clipboard-masonry.png": {"radius": corner_radius, "crop": CROP_CLIPBOARD},
         "media-card.png": {"radius": corner_radius, "downscale": True},

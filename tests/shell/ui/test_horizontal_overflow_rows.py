@@ -1,6 +1,11 @@
+import os
+import shutil
+import subprocess
 import unittest
 
-from tests.utils import SHELL_DIR
+from tests.shell.sidebars.test_sidebars_m3 import _setup_mock_qs_tree
+from tests.shell.ui.test_m3e_controls import QML_RUNNER
+from tests.utils import SHELL_DIR, TempEnv
 
 UI = SHELL_DIR / "ui"
 CLIPBOARD = SHELL_DIR / "plugins" / "clipboard"
@@ -24,7 +29,73 @@ def block(source, marker):
     raise ValueError("unclosed block: " + marker)
 
 
+def make_software_probe(home):
+    imports = _setup_mock_qs_tree(home)
+    ui = imports / "qs" / "ui"
+    with (ui / "qmldir").open("a", encoding="utf-8") as module:
+        for name in ("HorizontalFadeFlickable", "StyledFlickable", "WheelScrollController"):
+            shutil.copyfile(UI / f"{name}.qml", ui / f"{name}.qml")
+            module.write(f"{name} 1.0 {name}.qml\n")
+        module.write("StyledScrollBar 1.0 StyledScrollBar.qml\n")
+    (ui / "StyledScrollBar.qml").write_text("import QtQuick.Controls\nScrollBar {}\n", encoding="utf-8")
+    shutil.copyfile(CLIPBOARD / "ClipboardCategoryBar.qml", home / "ClipboardCategoryBar.qml")
+    probe = home / "probe.qml"
+    probe.write_text("""import QtQuick
+import qs.ui.m3 as M3
+
+Window {
+    width: 260
+    height: 120
+    visible: true
+    ClipboardCategoryBar {
+        id: strip
+        width: 220
+        categories: categoryDefinitions()
+    }
+    M3.Elevation { id: shadow; width: 80; height: 24; level: 3 }
+    Timer {
+        property int step: 0
+        interval: 40
+        running: true
+        repeat: true
+        onTriggered: {
+            if (strip.GraphicsInfo.api !== GraphicsInfo.Software || !strip.overflows) return Qt.exit(1);
+            if (!strip.clip || strip.layer.enabled || strip.leftFadeOpacity !== 1 || strip.rightFadeOpacity !== 1)
+                return Qt.exit(2);
+            if (shadow.children.some(child => child.item)) return Qt.exit(3);
+            if (step === 0) {
+                strip.activeCategory = "file";
+            } else if (step === 1) {
+                if (strip.contentX < strip.contentWidth - strip.width - 1) return Qt.exit(4);
+                strip.activeCategory = "all";
+            } else {
+                return Qt.exit(strip.contentX === 0 ? 0 : 5);
+            }
+            step++;
+        }
+    }
+}
+""", encoding="utf-8")
+    return imports, probe
+
+
 class HorizontalFadeFlickableTest(unittest.TestCase):
+    @unittest.skipUnless(QML_RUNNER.is_file(), "Qt 6 QML runner unavailable")
+    def test_software_keeps_overflowing_categories_visible_and_reveals_selection(self):
+        with TempEnv() as env:
+            imports, probe = make_software_probe(env.home)
+            cmd = [str(QML_RUNNER), "-I", str(imports), str(probe)]
+            result = subprocess.run(
+                cmd, cwd=env.home, capture_output=True, text=True, timeout=20,
+                env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software",
+                     "QT_QUICK_CONTROLS_STYLE": "Basic"},
+            )
+            self.assertEqual(result.args, cmd)
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output)
+        for diagnostic in ("ReferenceError", "TypeError", "Binding loop", "Cannot assign"):
+            self.assertNotIn(diagnostic, output)
+
     def test_shared_horizontal_flickable_fades_both_edges_only_when_overflowing(self):
         source = read(UI / "HorizontalFadeFlickable.qml")
         self.assertIn("import QtQuick.Effects", source)
@@ -36,7 +107,9 @@ class HorizontalFadeFlickableTest(unittest.TestCase):
         self.assertIn("function revealItem(item, margin)", source)
         self.assertIn("flickableDirection: Flickable.HorizontalFlick", source)
         self.assertIn("showVerticalScrollBar: false", source)
-        self.assertIn("layer.enabled: root.visible && (root.leftFadeOpacity < 1 || root.rightFadeOpacity < 1)", source)
+        self.assertIn("horizontalOverflow && fadeWidth > 0 && GraphicsInfo.api !== GraphicsInfo.Software", source)
+        self.assertIn("layer.enabled: root._canFade && (root.leftFadeOpacity < 1 || root.rightFadeOpacity < 1)", source)
+        self.assertIn("layer.enabled: root.layer.enabled", block(source, "layer.effect: MultiEffect"))
         self.assertIn("layer.effect: MultiEffect {", source)
         self.assertIn("maskEnabled: true", source)
         self.assertIn("maskSource: mask", source)
@@ -65,11 +138,16 @@ class ClipboardCategoryBarOverflowTest(unittest.TestCase):
         self.assertIn("function revealActive()", source)
         self.assertIn("root.categories.findIndex(", source)
         self.assertIn("root.revealItem(categoryGroup.segmentItemAt(index), root.fadeWidth)", source)
-        self.assertIn("StyledButtonGroup {", source)
-        self.assertIn("onValueSelected: value => root.categorySelected(String(value || \"all\"))", source)
+        self.assertIn("M3.ButtonGroup {", source)
+        self.assertIn("onItemClicked: index => root.categorySelected(root.categories[index].value)", source)
         self.assertIn("signal categorySelected(string value)", source)
         self.assertIn("function categoryDefinitions()", source)
-        self.assertEqual(source.count('value: "'), 7)
+        self.assertEqual(source.count('value: "'), 8)
+        group = read(UI / "m3" / "ButtonGroup.qml")
+        segment = block(group, "function segmentItemAt(index)")
+        self.assertIn("!Number.isInteger(index) || index < 0 || index >= count", segment)
+        self.assertIn("return null;", segment)
+        self.assertIn("root.useModel ? modelRepeater.itemAt(index) : root._customKids[index]", segment)
 
     def test_shared_button_group_exposes_segments_and_accessible_names(self):
         source = read(UI / "legacy" / "StyledButtonGroup.qml")

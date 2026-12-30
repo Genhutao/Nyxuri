@@ -25,6 +25,8 @@ Singleton {
     property bool historyConfigBusy: false
     property var historyConfigError: null
 
+    // Session-only screen-sharing shield. It does not disable history capture.
+    property bool historyHidden: false
     property bool loading: false
     property bool actionRunning: false
     property bool inspecting: false
@@ -63,7 +65,6 @@ Singleton {
     property int detailsRevision: 0
 
     property string lastUndoToken: ""
-    property string lastUndoLabel: ""
     property string _undoFilePath: ""
 
     property bool _hasSetpriv: false
@@ -83,11 +84,9 @@ Singleton {
 
     property string _actionName: ""
     property string _actionId: ""
-    property string _actionStdinPayload: ""
     property string _pendingPinId: ""
     property string _pendingDeleteId: ""
     property string _pendingDeleteRawLine: ""
-    property string _pendingDeleteLabel: ""
     property string _pendingPasteId: ""
     property string _pendingPasteShortcut: ""
 
@@ -293,7 +292,6 @@ Singleton {
         root.lastActionError = null;
         root._actionName = plan.name;
         root._actionId = plan.id;
-        root._actionStdinPayload = plan.stdinPayload;
         root.clipProcesses.startAction(plan.command, plan.stdinPayload, plan.stdinEnabled);
     }
 
@@ -329,6 +327,13 @@ Singleton {
         if (!payload || !root.dependencies.wlCopy || root.clipProcesses.actionRunning || root.actionRunning)
             return false;
         root._beginAction(ClipboardActions.restoreTextPlan(Paths.systemScriptsDir + "/clipboard-copy.sh", payload, UiPreferences.clipboardOrderOnUse !== "promote"));
+        return true;
+    }
+
+    function restoreJoinedText(payload) {
+        if (!payload || !root.dependencies.wlCopy || root.clipProcesses.actionRunning || root.actionRunning)
+            return false;
+        root._beginAction(ClipboardActions.restoreJoinedPlan(Paths.systemScriptsDir + "/clipboard-copy.sh", payload));
         return true;
     }
 
@@ -446,7 +451,7 @@ Singleton {
             return false;
         if (target.startsWith("pin:"))
             return root.unpin(target);
-        if (root.clipProcesses.actionRunning || root.clipProcesses.deletePrepRunning || root.actionRunning)
+        if (root.clipProcesses.actionRunning || root.clipProcesses.deletePrepRunning || root.clipProcesses.undoRestoreRunning || root.actionRunning)
             return root._failAction("delete", target, "clipboard_action_busy", I18n.tr("A clipboard operation is already running"));
         const entry = root.findEntry(target);
         if (!entry || !entry.rawLine)
@@ -454,7 +459,6 @@ Singleton {
         root.actionRunning = true;
         root._pendingDeleteId = target;
         root._pendingDeleteRawLine = entry.rawLine;
-        root._pendingDeleteLabel = String(entry.preview || "").replace(/\s+/g, " ").trim().slice(0, 32);
         const undoPath = root.undoDir + "/last.bin";
         root.clipProcesses.startDeletePrep(["python3", Paths.systemScriptsDir + "/clipboard-ops.py", "backup-delete", root.undoDir, target, undoPath]);
         return true;
@@ -462,6 +466,7 @@ Singleton {
 
     function _failDeletePrep(message) {
         const id = root._pendingDeleteId;
+        root._pendingDeleteRawLine = "";
         root.actionRunning = false;
         const fail = root.normalizedError({
             message: message || ""
@@ -490,11 +495,13 @@ Singleton {
     function _executeDeleteAfterBackup(undoSaved, undoPath) {
         root.actionRunning = true;
         root.lastActionError = null;
+        root._resetUndo(false);
         root._actionName = "delete";
         root._actionId = root._pendingDeleteId;
-        root._actionStdinPayload = root._pendingDeleteRawLine + "\n";
+        const rawLine = root._pendingDeleteRawLine + "\n";
+        root._pendingDeleteRawLine = "";
         root._undoFilePath = undoSaved ? undoPath : "";
-        root.clipProcesses.startAction(["cliphist", "delete"], root._actionStdinPayload, true);
+        root.clipProcesses.startAction(["cliphist", "delete"], rawLine, true);
     }
 
     function _failUndo(message) {
@@ -513,10 +520,7 @@ Singleton {
         }
         if (exitCode === 0) {
             root.actionRunning = false;
-            undoExpireTimer.stop();
-            root.lastUndoToken = "";
-            root.lastUndoLabel = "";
-            root._undoFilePath = "";
+            root._resetUndo(false);
             root.lastActionError = null;
             root.undone();
             root.refresh(root.historyLimit);
@@ -548,13 +552,10 @@ Singleton {
             root._saveState();
             root.pinnedChanged();
         }
-        root.lastUndoToken = "";
-        root.lastUndoLabel = "";
-        undoExpireTimer.stop();
         root._beginAction({
             name: "clear",
             id: "",
-            command: ["python3", Paths.systemScriptsDir + "/clipboard-ops.py", "clear", root.imageCacheDir],
+            command: ["python3", Paths.systemScriptsDir + "/clipboard-ops.py", "clear", root.imageCacheDir, root.undoDir],
             stdinPayload: "",
             stdinEnabled: false,
             selfCopy: false
@@ -568,7 +569,7 @@ Singleton {
             return false;
         if (!refreshEntry && root.detailsById[normalizedId])
             return true;
-        if (root._inspectId === normalizedId)
+        if (root._inspectId === normalizedId && !root._discardInspect)
             return true;
         if (priority) {
             root._priorityInspectId = normalizedId;
@@ -589,6 +590,11 @@ Singleton {
     }
 
     function cancelPendingInspections() {
+        root._discardInspect = true;
+        if (root.historyHidden) {
+            root.detailsById = {};
+            root.detailsRevision += 1;
+        }
         root._inspectQueue = [];
         root._priorityInspectId = "";
         root.inspecting = root._inspectId !== "";
@@ -714,18 +720,26 @@ Singleton {
         onTriggered: root._selfCopy = false
     }
 
+    function _resetUndo(expireBackup) {
+        undoExpireTimer.stop();
+        if (expireBackup && root._undoFilePath) {
+            const cutoff = root.lastUndoToken || String(Date.now());
+            root.clipProcesses.startUndoRestore(["python3", Paths.systemScriptsDir + "/clipboard-ops.py", "expire-undo", root.undoDir, cutoff], true);
+        }
+        root.lastUndoToken = "";
+        root._undoFilePath = "";
+    }
+
     Timer {
         id: undoExpireTimer
         interval: 5500
         repeat: false
         onTriggered: {
-            if (root.clipProcesses.undoRestoreRunning) {
+            if (root.clipProcesses.undoRestoreRunning || root.actionRunning) {
                 undoExpireTimer.restart();
                 return;
             }
-            root.lastUndoToken = "";
-            root.lastUndoLabel = "";
-            root._undoFilePath = "";
+            root._resetUndo(true);
         }
     }
 
@@ -775,6 +789,8 @@ Singleton {
         const act = root._actionName;
         const id = root._actionId;
         if (exitCode !== 0) {
+            if (act === "delete")
+                root._resetUndo(true);
             const code = act === "restore" ? "wl_copy_failed" : (act === "delete" ? "cliphist_delete_failed" : "cliphist_clear_failed");
             const fail = root.normalizedError({
                 message: errText
@@ -797,11 +813,11 @@ Singleton {
             root.detailsRevision += 1;
             if (root._undoFilePath !== "") {
                 root.lastUndoToken = String(Date.now());
-                root.lastUndoLabel = root._pendingDeleteLabel;
                 undoExpireTimer.restart();
             }
             root.deleted(id);
         } else if (act === "clear") {
+            root._resetUndo(false);
             root._discardInspect = true;
             root._inspectQueue = [];
             root._priorityInspectId = "";

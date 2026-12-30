@@ -9,19 +9,31 @@ function getDateInXMonthsTime(monthShift) {
     );
 }
 
-function getCalendarLayout(dateObject, highlightToday) {
+function shiftMonth(date, delta) {
+    const target = new Date(date.getFullYear(), date.getMonth() + delta, 1, 12);
+    const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+    target.setDate(Math.min(lastDay, date.getDate()));
+    return target;
+}
+
+function shiftDay(date, delta) {
+    // Calendar arithmetic keeps local dates stable across daylight-saving jumps.
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate() + delta, 12);
+}
+
+function getCalendarLayout(dateObject, highlightToday, referenceDate) {
     const year = dateObject.getFullYear();
     const month = dateObject.getMonth();
     const firstDay = new Date(year, month, 1);
     const leadingDays = (firstDay.getDay() + 6) % 7;
-    const today = new Date();
+    const today = referenceDate || new Date();
     const calendar = [];
 
     for (let week = 0; week < 6; week += 1) {
         const row = [];
         for (let weekday = 0; weekday < 7; weekday += 1) {
             const dayOffset = week * 7 + weekday - leadingDays + 1;
-            const cellDate = new Date(year, month, dayOffset);
+            const cellDate = new Date(year, month, dayOffset, 12);
             const inCurrentMonth = cellDate.getMonth() === month;
             const isToday = highlightToday
                 && cellDate.getFullYear() === today.getFullYear()
@@ -29,6 +41,7 @@ function getCalendarLayout(dateObject, highlightToday) {
                 && cellDate.getDate() === today.getDate();
 
             row.push({
+                "date": cellDate,
                 "day": cellDate.getDate(),
                 "today": isToday ? 1 : inCurrentMonth ? 0 : -1
             });

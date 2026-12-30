@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 import qs.commons
 import qs.services
@@ -155,6 +156,86 @@ ColumnLayout {
                             icon: "folder_open"
                             text: I18n.tr("Choose file")
                             onClicked: root.chooseFileRequested()
+                        }
+                    }
+                }
+
+                // These local scenes work before the optional wallpaper pack
+                // is installed. Reuse the normal per-screen/per-mode setter.
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: M3Tokens.spacing.small
+
+                    Repeater {
+                        model: [
+                            { file: "vesper", name: I18n.tr("Moon ferry") },
+                            { file: "dawn", name: I18n.tr("First light") },
+                            { file: "valley", name: I18n.tr("Green valley") }
+                        ]
+
+                        delegate: ColumnLayout {
+                            id: scene
+
+                            required property var modelData
+                            readonly property string path: Paths.shareRoot + "/commons/assets/scenes/" + modelData.file + ".webp"
+                            readonly property bool selected: root.currentPath === scene.path
+
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 1
+                            Layout.minimumWidth: 0
+                            spacing: M3Tokens.spacing.extraSmall
+
+                            Image {
+                                id: art
+
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.preferredHeight: Math.min(M3Tokens.dp(112), Math.round(width * 0.5625))
+                                source: Paths.fileUrl(scene.path)
+                                sourceSize.width: M3Tokens.dp(448)
+                                fillMode: Image.PreserveAspectCrop
+                                clip: !layer.enabled
+                                asynchronous: true
+                                layer.enabled: status === Image.Ready && GraphicsInfo.api !== GraphicsInfo.Software
+                                layer.effect: MultiEffect {
+                                    maskEnabled: true
+                                    maskSource: sceneMask
+                                    maskThresholdMin: 0.5
+                                    maskSpreadAtMin: 1
+                                }
+
+                                Rectangle {
+                                    id: sceneMask
+                                    anchors.fill: parent
+                                    radius: M3Tokens.shape.medium
+                                    visible: false
+                                    layer.enabled: art.layer.enabled
+                                }
+
+                                HoverHandler {
+                                    cursorShape: Qt.PointingHandCursor
+                                }
+                                TapHandler {
+                                    onTapped: chooseScene.clicked()
+                                }
+                            }
+
+                            M3.Button {
+                                id: chooseScene
+
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                size: "xs"
+                                variant: scene.selected ? "filled" : "tonal"
+                                text: scene.modelData.name
+                                icon: scene.selected ? "check" : ""
+                                accessibleName: scene.modelData.name
+                                Accessible.selected: scene.selected
+                                onClicked: {
+                                    if (!scene.selected && art.status === Image.Ready)
+                                        WallpaperService.setWallpaper(scene.path, root.selectedOutput);
+                                }
+                            }
                         }
                     }
                 }

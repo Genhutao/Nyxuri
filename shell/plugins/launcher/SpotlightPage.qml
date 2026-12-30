@@ -116,12 +116,11 @@ NexusPageBase {
                         color: M3Tokens.color.m3onSurfaceVariant
                     }
 
-                    StyledText {
+                    M3.Label {
                         Layout.fillWidth: true
                         text: I18n.tr("Launcher style")
                         color: M3Tokens.color.m3onSurface
-                        font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyMedium.size)
-                        font.weight: M3Tokens.type.baseline.bodyMedium.weight
+                        role: "bodyMedium"
                         elide: Text.ElideRight
                     }
 
@@ -159,12 +158,11 @@ NexusPageBase {
                         color: M3Tokens.color.m3onSurfaceVariant
                     }
 
-                    StyledText {
+                    M3.Label {
                         Layout.fillWidth: true
                         text: I18n.tr("Layout")
                         color: M3Tokens.color.m3onSurface
-                        font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyMedium.size)
-                        font.weight: M3Tokens.type.baseline.bodyMedium.weight
+                        role: "bodyMedium"
                         elide: Text.ElideRight
                     }
 

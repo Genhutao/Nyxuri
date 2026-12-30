@@ -90,6 +90,7 @@ qs ipc call plugin rescan                      # 手动触发重扫（第三方 
 ```
 
 - **第三方 `~/.local/share/nyxuri/plugins/**`**：inotify 写源自动重扫（`inotifywait` 可用时）；无 inotify 用 `plugin rescan`。`sourceRevision` 取 manifest + 全部 `.qml`/`.js` 内容哈希。
+  启动时复用清理器探测 `inotifywait` 与 `setpriv`。后者可用时用 `--pdeathsig TERM` 让监听随 Shell 一同退出。缺少时保留原生监听，后续启动只清理同用户、同路径且已经被 init 或 systemd 接收的旧监听。
 - **一方 `shell/plugins/**`**：写源后 `plugin rescan` 即可无重启重载该插件 QML（`sourceRevision` 取 manifest + `.qml`/`.js`/`qmldir` 元数据哈希）；`hot-reload.sh` 轮询自动触发。
 - **宿主 QML（`shell.qml`、`services/`、`commons/`、`ui/` 等）**：不做进程内重载；`hot-reload.sh` 检测到变化后调用 `NYXURI_DEV_RESTART_CMD`（若设置）或 `nyxuri shell restart`。仅改 Python CLI/引擎代码时重启 CLI 进程即可。
 - 真实验证：`tests/shell/runtime/test_hot_reload.py`（watcher 分派 dry-run）与 `tests/shell/plugins/test_plugin_scan_protocol.py::PluginSourceRevisionTest`（一方/三方 revision 变化）；`probe-thirdparty` 覆盖第三方 V1→V2。

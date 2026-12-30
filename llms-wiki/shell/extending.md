@@ -128,8 +128,30 @@ settings 值：PluginSettings → manifest controls 默认值（单一默认来�
 | `property var searchLeaf` | 搜索定位的滚动目标；缺省回到页面本身 |
 | `property bool rendersPageTitle` | `true` 时页面自绘标题，宿主隐藏通用标题 |
 | `property var parentModal` / `presentationActive` | 宿主注入的父窗口与展示状态 |
+| `property bool showCompactBack` / `signal compactBackRequested` | 自绘标题的页在单栏展示返回键，点击后通知宿主返回列表 |
 | `function handleBack()` | 拦截返回键；返回 `true` 表示已处理 |
-| `function openSearchPath(path, serial)` | 处理嵌套路由的搜索直达 |
+| `function openSection(section)` | 按路由打开子页，宿主等对应页面就绪后再调用 |
+| `function openSearchPath(path, serial)` | 处理嵌套路由的搜索直达，返回 `ready`、`loading`、`cancelled` 或 `unavailable` |
+
+**窗口与焦点**　设置窗口的初始尺寸受当前屏幕约束。宽度低于 840dp 时先显示单栏列表，
+选中后才创建详情页，指定路由或搜索锚点则直达详情。退回列表时 `presentationActive` 会变为
+`false`，页面应据此暂停订阅和轮询。独立页面用 `handleBack()` 优先处理内部返回。
+
+- `Ctrl+F` 聚焦搜索并选中原查询。上下键移动，回车打开，列表聚焦时 `Home`、`End` 跳到首尾。
+  `Esc` 先清除搜索，再交给页面或返回单栏列表。关闭仍走窗口管理器或设置开关。
+- `Alt+←`、`Alt+→` 和鼠标后退、前进键浏览本次窗口的顶层路由历史。后退先处理页内返回
+  和单栏列表。历史最多 32 项，按路由 ID 查找，跳过已卸载或停用的插件。
+- 导航和搜索复用可见行，边缘渐变直接绘制，软件渲染时也可用。搜索只在输入后建立匹配索引，
+  可组合标题、原文、别名、说明和上级路径。插件或译文变动后，标题与路径从同一批目录数据重建。
+
+搜索需要异步创建控件时，返回 `loading`，就绪时调用 `SettingsSearch.retrySearch()`。
+用户离开目标页时返回 `cancelled`。目标确实不存在时返回 `unavailable`，宿主会立即提示。
+例如 `bar.modules.tray` 打开当前 Bar 的托盘实例编辑器，能识别胶囊组里的托盘。
+没有托盘时保留部件列表，搜索不会改动布局。
+
+`SettingsPageHost` 同时核对来源 URL、路由 ID 和所属插件，防止两个插件共用
+`SchemaSettingsPage.qml` 时沿用旧控件。清空来源会释放子页，加载失败可原地重试。
+用 `python3 -m unittest tests.shell.ui.test_settings_navigation` 验证键盘、搜索、加载与恢复。
 
 路由规则：`id` 派生路径，嵌套只一层且父路由必须同 manifest；`description`/`group` 必填，`group`
 在导航序中连续；顶层可见顺序由 `tests/shell/plugins/test_search_catalog.py` 的 `NAV_ORDER` 约束。

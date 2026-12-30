@@ -1,7 +1,6 @@
 import QtQuick
-import QtQuick.Layouts
 
-Column {
+Grid {
     id: root
 
     property var weatherSource
@@ -32,235 +31,203 @@ Column {
     property string moonRiseText: "--"
     property string moonSetText: "--"
 
-    spacing: 14 + root.sectionExpansion
+    property real contentTop: 0
+    property real cardSize: 0
+    columnSpacing: 10
+    rowSpacing: 14 + root.sectionExpansion
 
-    RowLayout {
-        id: precipitationWindRow
+    WeatherRevealCard {
+        id: precipitationReveal
 
-        width: parent.width
-        spacing: 10
+        width: root.cardSize
+        height: width
+        contentTop: root.contentTop + y
+        viewportContentY: root.viewportContentY
+        viewportHeight: root.viewportHeight
+        activationEnabled: root.presentationActive
+        staggerIndex: 0
 
-        WeatherRevealCard {
-            id: precipitationReveal
-
-            Layout.preferredWidth: (parent.width - parent.spacing) / 2
-            Layout.preferredHeight: Layout.preferredWidth
-            contentTop: root.y + precipitationWindRow.y
-            viewportContentY: root.viewportContentY
-            viewportHeight: root.viewportHeight
-            activationEnabled: root.presentationActive
-            staggerIndex: 0
-
-            WeatherPrecipitationCard {
-                anchors.fill: parent
-                valueText: root.precipitationValue
-                descriptionText: root.precipitationDescription
-                animationEnabled: true
-                animationActive: precipitationReveal.contentAnimationActive
-            }
-        }
-
-        WeatherRevealCard {
-            id: windReveal
-
-            Layout.preferredWidth: (parent.width - parent.spacing) / 2
-            Layout.preferredHeight: Layout.preferredWidth
-            contentTop: root.y + precipitationWindRow.y
-            viewportContentY: root.viewportContentY
-            viewportHeight: root.viewportHeight
-            activationEnabled: root.presentationActive
-            staggerIndex: 1
-
-            WeatherWindCard {
-                anchors.fill: parent
-                directionDegrees: root.weatherSource.currentWindDirection
-                valueText: root.windValue
-                detailText: root.windDetail
-                accent: root.windAccent
-                animationEnabled: true
-                animationActive: windReveal.contentAnimationActive
-            }
+        WeatherPrecipitationCard {
+            anchors.fill: parent
+            valueText: root.precipitationValue
+            descriptionText: root.precipitationDescription
+            animationEnabled: true
+            animationActive: precipitationReveal.contentAnimationActive
         }
     }
 
-    RowLayout {
-        id: aqiHumidityRow
+    WeatherRevealCard {
+        id: windReveal
 
-        width: parent.width
-        spacing: 10
+        width: root.cardSize
+        height: width
+        contentTop: root.contentTop + y
+        viewportContentY: root.viewportContentY
+        viewportHeight: root.viewportHeight
+        activationEnabled: root.presentationActive
+        staggerIndex: root.columns > 1 ? 1 : 0
 
-        WeatherRevealCard {
-            id: aqiReveal
-
-            Layout.preferredWidth: (parent.width - parent.spacing) / 2
-            Layout.preferredHeight: Layout.preferredWidth
-            contentTop: root.y + aqiHumidityRow.y
-            viewportContentY: root.viewportContentY
-            viewportHeight: root.viewportHeight
-            activationEnabled: root.presentationActive
-            staggerIndex: 0
-
-            WeatherAqiCard {
-                anchors.fill: parent
-                aqiValue: root.aqiSummary.value
-                levelText: root.aqiSummary.level
-                accent: root.aqiSummary.color
-                animationEnabled: true
-                animationActive: aqiReveal.contentAnimationActive
-            }
-        }
-
-        WeatherRevealCard {
-            id: humidityReveal
-
-            Layout.preferredWidth: (parent.width - parent.spacing) / 2
-            Layout.preferredHeight: Layout.preferredWidth
-            contentTop: root.y + aqiHumidityRow.y
-            viewportContentY: root.viewportContentY
-            viewportHeight: root.viewportHeight
-            activationEnabled: root.presentationActive
-            staggerIndex: 1
-
-            WeatherHumidityCard {
-                anchors.fill: parent
-                humidityValue: root.weatherSource.currentRelativeHumidity
-                humidityText: root.humidityText
-                dewPointText: root.dewPointText
-                accent: root.humidityAccent
-                animationEnabled: true
-                animationActive: humidityReveal.contentAnimationActive
-            }
+        WeatherWindCard {
+            anchors.fill: parent
+            directionDegrees: root.weatherSource.currentWindDirection
+            valueText: root.windValue
+            detailText: root.windDetail
+            accent: root.windAccent
+            animationEnabled: true
+            animationActive: windReveal.contentAnimationActive
         }
     }
 
-    RowLayout {
-        id: uvVisibilityRow
+    WeatherRevealCard {
+        id: aqiReveal
 
-        width: parent.width
-        spacing: 10
+        width: root.cardSize
+        height: width
+        contentTop: root.contentTop + y
+        viewportContentY: root.viewportContentY
+        viewportHeight: root.viewportHeight
+        activationEnabled: root.presentationActive
+        staggerIndex: 0
 
-        WeatherRevealCard {
-            id: uvReveal
-
-            Layout.preferredWidth: (parent.width - parent.spacing) / 2
-            Layout.preferredHeight: Layout.preferredWidth
-            contentTop: root.y + uvVisibilityRow.y
-            viewportContentY: root.viewportContentY
-            viewportHeight: root.viewportHeight
-            activationEnabled: root.presentationActive
-            staggerIndex: 0
-
-            WeatherUvCard {
-                anchors.fill: parent
-                value: root.weatherSource.currentUvIndex
-                level: root.uvLevelText
-                activeIndex: root.uvBucket
-                animationEnabled: true
-                animationActive: uvReveal.contentAnimationActive
-            }
-        }
-
-        WeatherRevealCard {
-            id: visibilityReveal
-
-            Layout.preferredWidth: (parent.width - parent.spacing) / 2
-            Layout.preferredHeight: Layout.preferredWidth
-            contentTop: root.y + uvVisibilityRow.y
-            viewportContentY: root.viewportContentY
-            viewportHeight: root.viewportHeight
-            activationEnabled: root.presentationActive
-            staggerIndex: 1
-
-            WeatherVisibilityCard {
-                anchors.fill: parent
-                visibilityMeters: root.weatherSource.currentVisibilityM
-                animationEnabled: true
-                animationActive: visibilityReveal.contentAnimationActive
-            }
+        WeatherAqiCard {
+            anchors.fill: parent
+            aqiValue: root.aqiSummary.value
+            levelText: root.aqiSummary.level
+            accent: root.aqiSummary.color
+            animationEnabled: true
+            animationActive: aqiReveal.contentAnimationActive
         }
     }
 
-    RowLayout {
-        id: pressureSunRow
+    WeatherRevealCard {
+        id: humidityReveal
 
-        width: parent.width
-        spacing: 10
+        width: root.cardSize
+        height: width
+        contentTop: root.contentTop + y
+        viewportContentY: root.viewportContentY
+        viewportHeight: root.viewportHeight
+        activationEnabled: root.presentationActive
+        staggerIndex: root.columns > 1 ? 1 : 0
 
-        WeatherRevealCard {
-            id: pressureReveal
-
-            Layout.preferredWidth: (parent.width - parent.spacing) / 2
-            Layout.preferredHeight: Layout.preferredWidth
-            contentTop: root.y + pressureSunRow.y
-            viewportContentY: root.viewportContentY
-            viewportHeight: root.viewportHeight
-            activationEnabled: root.presentationActive
-            staggerIndex: 0
-
-            WeatherPressureCard {
-                anchors.fill: parent
-                pressureValue: root.weatherSource.currentPressureHpa
-                valueText: root.pressureText
-                unitText: "hPa"
-                animationEnabled: true
-                animationActive: pressureReveal.contentAnimationActive
-            }
-        }
-
-        WeatherRevealCard {
-            id: sunReveal
-
-            Layout.preferredWidth: (parent.width - parent.spacing) / 2
-            Layout.preferredHeight: Layout.preferredWidth
-            contentTop: root.y + pressureSunRow.y
-            viewportContentY: root.viewportContentY
-            viewportHeight: root.viewportHeight
-            activationEnabled: root.presentationActive
-            staggerIndex: 1
-
-            WeatherAstroCard {
-                anchors.fill: parent
-                moon: false
-                riseText: root.sunRiseText
-                setText: root.sunSetText
-                riseEpoch: root.today.sunrise || 0
-                setEpoch: root.today.sunset || 0
-                currentEpoch: root.currentEpoch
-                animationEnabled: true
-                animationActive: sunReveal.contentAnimationActive
-            }
+        WeatherHumidityCard {
+            anchors.fill: parent
+            humidityValue: root.weatherSource.currentRelativeHumidity
+            humidityText: root.humidityText
+            dewPointText: root.dewPointText
+            accent: root.humidityAccent
+            animationEnabled: true
+            animationActive: humidityReveal.contentAnimationActive
         }
     }
 
-    RowLayout {
-        id: moonRow
+    WeatherRevealCard {
+        id: uvReveal
 
-        width: parent.width
-        spacing: 10
+        width: root.cardSize
+        height: width
+        contentTop: root.contentTop + y
+        viewportContentY: root.viewportContentY
+        viewportHeight: root.viewportHeight
+        activationEnabled: root.presentationActive
+        staggerIndex: 0
 
-        WeatherRevealCard {
-            id: moonReveal
+        WeatherUvCard {
+            anchors.fill: parent
+            value: root.weatherSource.currentUvIndex
+            level: root.uvLevelText
+            activeIndex: root.uvBucket
+            animationEnabled: true
+            animationActive: uvReveal.contentAnimationActive
+        }
+    }
 
-            Layout.preferredWidth: (parent.width - parent.spacing) / 2
-            Layout.preferredHeight: Layout.preferredWidth
-            contentTop: root.y + moonRow.y
-            viewportContentY: root.viewportContentY
-            viewportHeight: root.viewportHeight
-            activationEnabled: root.presentationActive
-            staggerIndex: 0
+    WeatherRevealCard {
+        id: visibilityReveal
 
-            WeatherAstroCard {
-                anchors.fill: parent
-                moon: true
-                riseText: root.moonRiseText
-                setText: root.moonSetText
-                riseEpoch: root.today.moonrise || 0
-                setEpoch: root.today.moonset || 0
-                currentEpoch: root.currentEpoch
-                phaseAngle: root.today.moonPhaseAngle || 0
-                animationEnabled: true
-                animationActive: moonReveal.contentAnimationActive
-            }
+        width: root.cardSize
+        height: width
+        contentTop: root.contentTop + y
+        viewportContentY: root.viewportContentY
+        viewportHeight: root.viewportHeight
+        activationEnabled: root.presentationActive
+        staggerIndex: root.columns > 1 ? 1 : 0
+
+        WeatherVisibilityCard {
+            anchors.fill: parent
+            visibilityMeters: root.weatherSource.currentVisibilityM
+            animationEnabled: true
+            animationActive: visibilityReveal.contentAnimationActive
+        }
+    }
+
+    WeatherRevealCard {
+        id: pressureReveal
+
+        width: root.cardSize
+        height: width
+        contentTop: root.contentTop + y
+        viewportContentY: root.viewportContentY
+        viewportHeight: root.viewportHeight
+        activationEnabled: root.presentationActive
+        staggerIndex: 0
+
+        WeatherPressureCard {
+            anchors.fill: parent
+            pressureValue: root.weatherSource.currentPressureHpa
+            valueText: root.pressureText
+            unitText: "hPa"
+            animationEnabled: true
+            animationActive: pressureReveal.contentAnimationActive
+        }
+    }
+
+    WeatherRevealCard {
+        id: sunReveal
+
+        width: root.cardSize
+        height: width
+        contentTop: root.contentTop + y
+        viewportContentY: root.viewportContentY
+        viewportHeight: root.viewportHeight
+        activationEnabled: root.presentationActive
+        staggerIndex: root.columns > 1 ? 1 : 0
+
+        WeatherAstroCard {
+            anchors.fill: parent
+            moon: false
+            riseText: root.sunRiseText
+            setText: root.sunSetText
+            riseEpoch: root.today.sunrise || 0
+            setEpoch: root.today.sunset || 0
+            currentEpoch: root.currentEpoch
+            animationEnabled: true
+            animationActive: sunReveal.contentAnimationActive
+        }
+    }
+
+    WeatherRevealCard {
+        id: moonReveal
+
+        width: root.cardSize
+        height: width
+        contentTop: root.contentTop + y
+        viewportContentY: root.viewportContentY
+        viewportHeight: root.viewportHeight
+        activationEnabled: root.presentationActive
+        staggerIndex: 0
+
+        WeatherAstroCard {
+            anchors.fill: parent
+            moon: true
+            riseText: root.moonRiseText
+            setText: root.moonSetText
+            riseEpoch: root.today.moonrise || 0
+            setEpoch: root.today.moonset || 0
+            currentEpoch: root.currentEpoch
+            phaseAngle: root.today.moonPhaseAngle || 0
+            animationEnabled: true
+            animationActive: moonReveal.contentAnimationActive
         }
     }
 }

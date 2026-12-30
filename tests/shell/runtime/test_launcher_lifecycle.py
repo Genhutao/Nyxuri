@@ -241,14 +241,14 @@ for (const first of ['toggle', 'apps', 'web', 'command']) {
     const host = makeHost();
     assert.equal(host.windowPhase, 'hidden'); assert.equal(host.launcherItem, null);
     if (first === 'toggle') host.toggleWindow();
-    // Existing cold-host web route passes web to normalizedMode, which rejects it.
+    // The first web request must enter the tool even on a cold host.
     else if (first === 'web') host.openWebMode();
     else if (first === 'command') assert.equal(host.runCommand('files'), 'EXECUTED');
     else host.openSpotlight(first);
     const window = host.launcherItem;
     assert.equal(host.windowPhase, 'opening'); assert.ok(window.panel);
     flush(); window.completeAnimation();
-    assert.equal(window.mode, {toggle:'search', apps:'apps', web:'search', command:'files'}[first]);
+    assert.equal(window.mode, {toggle:'search', apps:'apps', web:'web', command:'files'}[first]);
     host.requestClose(); assert.ok(window.panel); window.completeAnimation();
     assert.equal(window.panel, null); assert.equal(host.active, true);
     host.openSpotlight('files'); flush();

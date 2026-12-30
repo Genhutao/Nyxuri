@@ -1,72 +1,26 @@
-// Adapted from references/iNiR/modules/ii/sidebarRight/quickToggles/AndroidQuickPanel.qml (Fork & Trim -> Material You / NexusStyle).
-import QtQuick
-import QtQuick.Layouts
-import Quickshell
-import qs.commons
-import qs.services
-import qs.ui
-import qs.commons.i18n
-import qs.ui.m3 as M3
-import qs.ui.legacy
+// Adapted from iNiR AndroidQuickPanel. Service actions and descriptions
+// are shared by the compact grid and the on-demand tile editor.
+pragma ComponentBehavior: Bound
 
-Rectangle {
+import QtQuick
+import qs.commons
+import qs.commons.i18n
+import qs.services
+import qs.ui.m3 as M3
+
+Loader {
     id: root
 
     signal subViewRequested(string view, bool openSidebar)
 
     property bool editMode: false
-    property real pullExpansion: 0
-    readonly property bool capturesWheel: editMode
-    readonly property real panelPadding: NexusStyle.padding.small
-    readonly property real tileSpacing: NexusStyle.spacing.small
-    readonly property real baseCellHeight: 56
-    readonly property int toggleColumns: Math.max(2, Math.min(4, Math.floor((width - panelPadding * 2 + tileSpacing) / (baseCellHeight * 1.25 + tileSpacing))))
-    readonly property real baseCellWidth: {
-        const availableWidth = Math.max(0, width - panelPadding * 2 - tileSpacing * (toggleColumns - 1));
-        return Math.max(baseCellHeight, Math.min(baseCellHeight * 1.65, availableWidth / toggleColumns));
-    }
+    readonly property bool canUndo: editMode && !!item && !!item.canUndo
 
-    readonly property var toggleRows: rowsForToggles(QuickToggleConfig.toggles)
-    readonly property var toggleRowKeys: toggleRows.map((row, index) => index)
-    readonly property var unusedToggles: {
-        const used = QuickToggleConfig.toggles;
-        return QuickToggleConfig.availableTypes.filter(type => !used.some(t => t && t.type === type)).map(type => ({
-                    "type": type,
-                    "size": 1
-                }));
-    }
-    readonly property var unusedToggleRows: rowsForToggles(unusedToggles)
-    readonly property var unusedRowKeys: unusedToggleRows.map((row, index) => index)
+    sourceComponent: root.editMode ? editor : grid
 
-    function sizeForToggle(toggle) {
-        return Number(toggle && toggle.size) === 2 ? 2 : 1;
-    }
-
-    function rowsForToggles(togglesList) {
-        const rows = [];
-        let row = [];
-        let totalSize = 0;
-
-        for (let i = 0; i < togglesList.length; i += 1) {
-            const toggle = togglesList[i];
-            if (!toggle)
-                continue;
-
-            const size = Math.min(root.toggleColumns, Math.max(1, root.sizeForToggle(toggle)));
-            if (totalSize + size > root.toggleColumns && row.length > 0) {
-                rows.push(row);
-                row = [];
-                totalSize = 0;
-            }
-
-            row.push(toggle);
-            totalSize += size;
-        }
-
-        if (row.length > 0)
-            rows.push(row);
-
-        return rows;
+    function busyForType(type) {
+        return (type === "network" && NetworkService.busy)
+            || (type === "bluetooth" && BluetoothService.busy);
     }
 
     function hasAltActionForType(type) {
@@ -99,10 +53,12 @@ Rectangle {
     function subtitleForType(type) {
         switch (type) {
         case "night":
-            return !DisplayColor.available ? I18n.tr("Unavailable") : DisplayColor.preferences.nightEnabled ? I18n.tr("%1 K").arg(DisplayColor.schedule.temperature) : "";
+            return !DisplayColor.available ? I18n.tr("Unavailable") : DisplayColor.preferences.nightEnabled ? I18n.tr("%1 K").arg(DisplayColor.schedule.temperature) : I18n.tr("Off");
         case "network":
             if (!NetworkService.available)
                 return I18n.tr("Unavailable");
+            if (NetworkService.wiredConnected)
+                return NetworkService.activeConnection || I18n.tr("Wired");
             if (!NetworkService.wifiAvailable)
                 return I18n.tr("No Wi-Fi device");
             return NetworkService.wifiEnabled ? NetworkService.activeConnection : I18n.tr("Off");
@@ -115,8 +71,12 @@ Rectangle {
         case "caffeine":
             return IdleInhibitorService.isInhibited ? I18n.tr("Keep awake") : I18n.tr("Normal sleep");
         case "mic":
+            if (!VolumeService.inputAvailable)
+                return I18n.tr("Unavailable");
             return VolumeService.sourceMuted ? I18n.tr("Muted") : I18n.tr("On");
         case "audio":
+            if (!VolumeService.outputAvailable)
+                return I18n.tr("Unavailable");
             return VolumeService.sinkMuted ? I18n.tr("Muted") : Math.round(VolumeService.sinkVolume * 100) + "%";
         case "theme":
             return PersonalizationConfig.themeMode === "dark" ? I18n.tr("Dark") : I18n.tr("Light");
@@ -178,9 +138,13 @@ Rectangle {
         case "night":
             return DisplayColor.ready && DisplayColor.available;
         case "network":
-            return NetworkService.available && NetworkService.wifiAvailable;
+            return NetworkService.available && NetworkService.wifiAvailable && NetworkService.wifiHardwareEnabled;
         case "bluetooth":
-            return BluetoothService.available;
+            return BluetoothService.available && !BluetoothService.blocked;
+        case "mic":
+            return VolumeService.inputAvailable;
+        case "audio":
+            return VolumeService.outputAvailable;
         default:
             return true;
         }
@@ -235,215 +199,133 @@ Rectangle {
         root.subViewRequested(view, true);
     }
 
-    function tooltipForType(type, unused) {
-        if (unused)
-            return titleForType(type) + I18n.tr("\nClick to add");
-        const subtitle = subtitleForType(type);
-        const base = titleForType(type) + (subtitle ? " · " + subtitle : "");
-        if (root.editMode)
-            return base + I18n.tr("\nClick to hide · Right-click to resize · Scroll to reorder");
-        if (root.hasAltActionForType(type))
-            return base + I18n.tr("\nRight-click to open the details panel");
-        return base;
+    function undo() {
+        if (root.canUndo)
+            root.item.undoLastChange();
     }
 
-    function capturesWheelAt(x, y) {
-        if (!capturesWheel)
-            return false;
-        return x >= 0 && x <= width && y >= 0 && y <= height;
+    function reset() {
+        if (root.editMode && root.item)
+            root.item.change("reset", "");
     }
 
-    Layout.fillWidth: true
-    implicitHeight: contentColumn.implicitHeight + panelPadding * 2
-    radius: NexusStyle.rounding.largeIncreased
-    color: Appearance.m3colors.m3surfaceContainer
+    Component {
+        id: grid
 
-    Behavior on implicitHeight {
-        enabled: Appearance.animationsEnabled && root.pullExpansion === 0
-        M3.SpatialAnim {
-            speed: M3Motion.normal
+        QuickToggleGroup {
+            panel: root
+            toggles: QuickToggleConfig.toggles
         }
     }
 
-    Column {
-        id: contentColumn
-
-        anchors {
-            left: parent.left
-            right: parent.right
-            top: parent.top
-            margins: root.panelPadding
-        }
-        spacing: root.tileSpacing
+    Component {
+        id: editor
 
         Column {
-            id: usedRows
-            width: parent.width
-            spacing: root.tileSpacing + root.pullExpansion
+            id: list
+
+            property var history: []
+            property bool changing: false
+            readonly property bool canUndo: history.length > 0
+            readonly property int count: QuickToggleConfig.toggles.length
+            readonly property var items: {
+                const active = QuickToggleConfig.toggles;
+                const unused = QuickToggleConfig.availableTypes
+                    .filter(type => !active.some(toggle => toggle.type === type))
+                    .map(type => ({ type: type, size: 1 }));
+                return active.concat(unused);
+            }
+
+            spacing: M3Tokens.spacing.small
+
+            function focusType(type) {
+                const index = list.items.findIndex(item => item.type === type);
+                const row = rows.itemAt(index);
+                if (row)
+                    row.focusMain();
+            }
+
+            function change(action, type) {
+                const previous = QuickToggleConfig.toggles;
+                // The config object replaces entries and rebinds its array on save.
+                const before = previous.slice();
+                list.changing = true;
+                try {
+                    if (action === "visibility")
+                        QuickToggleConfig.toggleEnabled(type);
+                    else if (action === "size")
+                        QuickToggleConfig.toggleSize(type);
+                    else if (action === "up" || action === "down")
+                        QuickToggleConfig.move(type, action === "up" ? -1 : 1);
+                    else if (action === "reset")
+                        QuickToggleConfig.resetDefaults();
+                } finally {
+                    list.changing = false;
+                }
+                if (previous === QuickToggleConfig.toggles)
+                    return;
+                list.history = list.history.slice(-19).concat([{ tiles: before, type: type }]);
+                if (type)
+                    Qt.callLater(list.focusType, type);
+            }
+
+            function undoLastChange() {
+                if (!list.canUndo)
+                    return;
+                const previous = list.history[list.history.length - 1];
+                list.history = list.history.slice(0, -1);
+                list.changing = true;
+                try {
+                    QuickToggleConfig.restore(previous.tiles);
+                } finally {
+                    list.changing = false;
+                }
+                if (previous.type)
+                    Qt.callLater(list.focusType, previous.type);
+            }
+
+            // A reload from disk invalidates this edit session's history.
+            Connections {
+                target: QuickToggleConfig
+                function onTogglesChanged() {
+                    if (!list.changing)
+                        list.history = [];
+                }
+            }
+
+            M3.Label {
+                width: parent.width
+                role: "bodySmall"
+                color: M3Tokens.color.m3onSurfaceVariant
+                text: I18n.tr("Ctrl+↑/↓ to move · Right-click to resize")
+                wrapMode: Text.WordWrap
+            }
 
             Repeater {
-                model: ScriptModel {
-                    values: root.toggleRowKeys
-                }
+                id: rows
 
-                QuickToggleGroup {
-                    id: toggleRow
-                    anchors.horizontalCenter: parent.horizontalCenter
+                model: list.items.length
 
-                    required property int modelData
-                    readonly property var rowData: root.toggleRows[modelData] || []
+                SettingsActionRow {
+                    id: row
 
-                    spacing: root.tileSpacing
+                    required property int index
+                    readonly property var entry: list.items[index]
+                    readonly property string kind: entry ? entry.type : ""
 
-                    Repeater {
-                        model: ScriptModel {
-                            values: toggleRow.rowData
-                            objectProp: "type"
-                        }
-
-                        QuickToggleButton {
-                            required property var modelData
-                            required property int index
-
-                            readonly property string toggleType: modelData.type
-                            readonly property int toggleSize: root.sizeForToggle(modelData)
-
-                            title: root.titleForType(toggleType)
-                            subtitle: root.subtitleForType(toggleType)
-                            iconName: root.iconForType(toggleType)
-                            toggled: root.toggledForType(toggleType)
-                            available: root.availableForType(toggleType)
-                            expanded: toggleSize === 2
-                            editMode: root.editMode
-                            isUnused: false
-                            hasAltAction: root.hasAltActionForType(toggleType)
-                            baseCellWidth: root.baseCellWidth
-                            baseCellHeight: root.baseCellHeight
-                            cellSpacing: root.tileSpacing
-                            cellSize: toggleSize
-                            tooltipText: root.tooltipForType(toggleType, false)
-
-                            onTriggered: {
-                                if (!root.editMode)
-                                    root.triggerType(toggleType);
-                            }
-
-                            onAltTriggered: {
-                                if (root.editMode)
-                                    QuickToggleConfig.toggleSize(toggleType);
-                                else
-                                    root.altType(toggleType);
-                            }
-
-                            onToggleEnabledRequested: QuickToggleConfig.toggleEnabled(toggleType)
-
-                            onWheelMoved: delta => {
-                                if (root.editMode)
-                                    QuickToggleConfig.move(toggleType, delta < 0 ? 1 : -1);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Edit mode drawer: reset + unused quick toggles tray (from iNiR AndroidQuickPanel)
-        Column {
-            width: parent.width
-            visible: root.editMode
-            spacing: NexusStyle.spacing.small
-
-            Rectangle {
-                width: parent.width - NexusStyle.padding.large
-                anchors.horizontalCenter: parent.horizontalCenter
-                height: 1
-                color: Appearance.m3colors.m3outlineVariant
-            }
-
-            RowLayout {
-                width: parent.width
-                spacing: NexusStyle.spacing.small
-
-                StyledText {
-                    Layout.fillWidth: true
-                    text: I18n.tr("Tap to add/hide · Right-click to resize · Scroll to reorder")
-                    font.family: Fonts.ui
-                    font.pixelSize: NexusStyle.font.bodySmall
-                    color: Appearance.m3colors.m3onSurfaceVariant
-                    elide: Text.ElideRight
-                }
-
-                RippleButton {
-                    implicitWidth: resetLabel.implicitWidth + NexusStyle.padding.medium * 2
-                    implicitHeight: 28
-                    buttonRadius: NexusStyle.rounding.full
-                    buttonRadiusPressed: NexusStyle.rounding.small
-                    containerColor: Appearance.m3colors.m3secondaryContainer
-                    rippleColor: Appearance.m3colors.m3onSecondaryContainer
-                    hoverStateLayerColor: Appearance.m3colors.m3onSecondaryContainer
-                    focusStateLayerColor: Appearance.m3colors.m3onSecondaryContainer
-                    pressedStateLayerColor: Appearance.m3colors.m3onSecondaryContainer
-                    onClicked: QuickToggleConfig.resetDefaults()
-
-                    contentItem: StyledText {
-                        id: resetLabel
-                        anchors.centerIn: parent
-                        text: I18n.tr("Reset")
-                        font.family: Fonts.ui
-                        font.pixelSize: NexusStyle.font.labelMedium
-                        font.weight: NexusStyle.font.labelMediumWeight
-                        color: Appearance.m3colors.m3onSecondaryContainer
-                    }
-                }
-            }
-
-            Column {
-                id: unusedRows
-                width: parent.width
-                visible: root.unusedToggles.length > 0
-                spacing: root.tileSpacing
-
-                Repeater {
-                    model: ScriptModel {
-                        values: root.unusedRowKeys
-                    }
-
-                    QuickToggleGroup {
-                        id: unusedRow
-                        anchors.horizontalCenter: parent.horizontalCenter
-
-                        required property int modelData
-                        readonly property var rowData: root.unusedToggleRows[modelData] || []
-
-                        spacing: root.tileSpacing
-
-                        Repeater {
-                            model: ScriptModel {
-                                values: unusedRow.rowData
-                                objectProp: "type"
-                            }
-
-                            QuickToggleButton {
-                                required property var modelData
-
-                                readonly property string toggleType: modelData.type
-
-                                title: root.titleForType(toggleType)
-                                iconName: root.iconForType(toggleType)
-                                toggled: false
-                                expanded: false
-                                editMode: true
-                                isUnused: true
-                                hasAltAction: false
-                                baseCellWidth: root.baseCellWidth
-                                baseCellHeight: root.baseCellHeight
-                                cellSpacing: root.tileSpacing
-                                cellSize: 1
-                                tooltipText: root.tooltipForType(toggleType, true)
-
-                                onToggleEnabledRequested: QuickToggleConfig.toggleEnabled(toggleType)
-                            }
-                        }
+                    width: list.width
+                    title: root.titleForType(kind)
+                    symbol: root.iconForType(kind)
+                    inGrid: index < list.count
+                    wide: !!entry && entry.size === 2
+                    canHide: list.count > 1
+                    canMoveUp: index > 0
+                    canMoveDown: index < list.count - 1
+                    onAction: name => list.change(name, row.kind)
+                    onNavigate: offset => {
+                        const target = rows.itemAt(row.index + offset);
+                        if (target)
+                            target.focusMain();
                     }
                 }
             }

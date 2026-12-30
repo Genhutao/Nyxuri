@@ -1,6 +1,6 @@
 // Session-only navigation. These functions never mutate preferences or execute actions.
 var modes = ["search", "apps", "wallpapers", "files", "commands"];
-var tools = ["web", "settings", "actions"];
+var tools = ["web", "settings", "actions", "calculator"];
 var overrideValues = {
     appsLayout: ["list", "grid"],
     appsOrder: ["smart", "most-used", "recently-used", "name"]
@@ -79,7 +79,7 @@ function canBackspace(state, event) {
 
 function route(state, text) {
     if (state.tool || state.literal) return { kind: "query", query: text };
-    if (/^\\[/>]/.test(text)) return { kind: "literal", query: text.slice(1) };
+    if (/^\\[/>=]/.test(text)) return { kind: "literal", query: text.slice(1) };
     if (state.mode !== "commands" && text.charAt(0) === ">")
         return { kind: "commands", query: text.slice(1) };
     if (text.charAt(0) === "/") {

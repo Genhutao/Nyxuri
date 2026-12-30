@@ -2,13 +2,13 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import Qt5Compat.GraphicalEffects
 import qs.commons
 import qs.services
 import qs.ui
 import qs.commons.i18n
 import "../../commons/FileUtils.js" as FileUtils
-import qs.ui.legacy
+import qs.ui.m3 as M3
+import "ClipboardSelection.js" as Selection
 
 // M3 Expressive list row delegate for split details and compact list views.
 Item {
@@ -17,6 +17,8 @@ Item {
     required property var entry
     required property int index
     required property bool selected
+    property bool selecting: false
+    property int markOrder: 0
     property int quickIndex: 0
     property bool altHeld: false
     property bool actionRunning: false
@@ -46,14 +48,6 @@ Item {
     readonly property bool isLink: subtype === "link"
     readonly property bool isCode: subtype === "code"
     readonly property bool isFile: kind === "file" || kind === "file-list"
-    readonly property string previewUrl: {
-        const direct = String(entry?.previewUrl || "");
-        if (direct !== "")
-            return direct;
-        const _rev = ClipboardService.detailsRevision;
-        const detail = ClipboardService.detail(entryId);
-        return detail ? String(detail.previewUrl || "") : "";
-    }
     readonly property bool isImage: kind === "image"
 
     readonly property string titleText: {
@@ -105,9 +99,8 @@ Item {
         const lines = rawPreview.replace(/\r\n/g, "\n").split("\n").map(l => l.replace(/\t/g, " ").trim()).filter(Boolean);
         if (lines.length > 1)
             return prefix + lines[1].slice(0, 120);
-        const bytes = entry?.byteSize ? FileUtils.humanReadableSize(entry.byteSize) : "";
-        const typeLabel = isCode ? I18n.tr("Code") : I18n.tr("Text");
-        return prefix + [typeLabel, bytes].filter(Boolean).join(" · ");
+        // Cliphist text rows only expose a shortened display preview, not its byte size.
+        return prefix + (isCode ? I18n.tr("Code") : subtype === "html" ? "HTML" : I18n.tr("Text"));
     }
 
     readonly property string iconSymbol: {
@@ -124,263 +117,164 @@ Item {
         return "notes";
     }
 
-    function ensureImageDecoded(): void {
-        if (visible && isImage && previewUrl === "" && entryId !== "")
-            ClipboardService.inspect(entryId);
-    }
+    readonly property bool quick: altHeld && quickIndex >= 1 && quickIndex <= 9
+    readonly property bool markable: Selection.selectable(entry)
+    readonly property color ink: selected ? M3Tokens.color.m3onSecondaryContainer : M3Tokens.color.m3onSurface
 
-    onVisibleChanged: ensureImageDecoded()
-    onEntryIdChanged: ensureImageDecoded()
-    Component.onCompleted: ensureImageDecoded()
+    implicitHeight: Math.max(M3Tokens.dp(isImage && compactMode ? 76 : 68), content.implicitHeight + M3Tokens.padding.large)
+    Accessible.role: selecting ? Accessible.CheckBox : Accessible.ListItem
+    Accessible.name: titleText
+    Accessible.description: subtitleText
+    Accessible.selected: selected
+    Accessible.checked: selecting && markOrder > 0
+    Accessible.onPressAction: root.clicked(false)
 
-    implicitHeight: root.isImage && root.compactMode ? 72 : 64
-
-    StateLayer {
+    M3.StateLayer {
+        id: layer
         anchors.fill: parent
-        layerRadius: NexusStyle.rounding.large
+        radius: M3Tokens.shape.large
         hovered: itemMouse.containsMouse
         pressed: itemMouse.pressed
-        color: root.selected ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurface
+        color: root.ink
+        selectedEnabled: root.selecting && root.markOrder > 0
+        selected: selectedEnabled
+        selectedColor: M3Tokens.color.m3primary
     }
 
     MouseArea {
         id: itemMouse
         anchors.fill: parent
-        anchors.rightMargin: actionsRow.visible ? actionsRow.width + NexusStyle.padding.small : 0
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        onPositionChanged: {
-            if (root.hoverEnabled)
-                root.hoveredIndex(root.index);
-        }
-        onEntered: {
-            if (root.hoverEnabled)
-                root.hoveredIndex(root.index);
-        }
+        onPressed: mouse => layer.startRipple(mouse.x, mouse.y)
+        onPositionChanged: if (root.hoverEnabled && !root.selected) root.hoveredIndex(root.index)
+        onEntered: if (root.hoverEnabled && !root.selected) root.hoveredIndex(root.index)
         onClicked: mouse => {
             if (mouse.button === Qt.RightButton) {
                 const pt = itemMouse.mapToItem(null, mouse.x, mouse.y);
                 root.contextMenuRequested(pt.x, pt.y);
             } else {
-                root.clicked((mouse.modifiers & Qt.ControlModifier) !== 0 || (mouse.modifiers & Qt.ShiftModifier) !== 0);
+                root.clicked((mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)) !== 0);
             }
         }
         onDoubleClicked: mouse => {
-            if (mouse.button === Qt.LeftButton)
-                root.doubleClicked((mouse.modifiers & Qt.ControlModifier) !== 0 || (mouse.modifiers & Qt.ShiftModifier) !== 0);
+            if (mouse.button === Qt.LeftButton && !root.selecting)
+                root.doubleClicked((mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)) !== 0);
         }
     }
 
     RowLayout {
+        id: content
         anchors.fill: parent
-        anchors.leftMargin: NexusStyle.padding.medium
-        anchors.rightMargin: NexusStyle.padding.medium
-        spacing: NexusStyle.spacing.medium
+        anchors.leftMargin: M3Tokens.padding.medium
+        anchors.rightMargin: M3Tokens.padding.medium
+        spacing: M3Tokens.spacing.medium
 
-        // Leading visual: Image thumbnail / Color M3E shape / M3E Shape-wrapped icon
         Item {
-            Layout.preferredWidth: root.isImage && root.compactMode ? 52 : 40
-            Layout.preferredHeight: root.isImage && root.compactMode ? 52 : 40
+            Layout.preferredWidth: root.isImage && root.compactMode ? M3Tokens.dp(52) : M3Tokens.size.controlS
+            Layout.preferredHeight: Layout.preferredWidth
             Layout.alignment: Qt.AlignVCenter
 
-            // Image thumbnail
-            Rectangle {
-                id: thumbFrame
+            Loader {
                 anchors.fill: parent
-                visible: root.isImage
-                radius: NexusStyle.rounding.medium
-                color: Appearance.m3colors.m3surfaceContainerHigh
-                border.width: 1
-                border.color: Appearance.colors.colOutlineVariant
-
-                Item {
-                    id: thumbMaskBox
-                    anchors.fill: parent
-                    anchors.margins: 1
-                    layer.enabled: thumbFrame.visible
-                    layer.effect: OpacityMask {
-                        maskSource: Rectangle {
-                            width: thumbMaskBox.width
-                            height: thumbMaskBox.height
-                            radius: Math.max(0, NexusStyle.rounding.medium - 1)
-                        }
-                    }
-
-                    Image {
-                        id: thumbImg
-                        anchors.fill: parent
-                        source: root.isImage && root.previewUrl !== "" ? root.previewUrl : ""
-                        asynchronous: true
-                        fillMode: Image.PreserveAspectCrop
-                        sourceSize.width: 104
-                        sourceSize.height: 104
-                    }
-                }
-
-                MaterialLoadingIndicator {
-                    anchors.centerIn: parent
-                    visible: root.isImage && thumbImg.status !== Image.Ready
-                    running: visible
-                    contained: false
-                    implicitWidth: 26
-                    implicitHeight: 26
+                active: root.isImage && !root.selecting && root.visible
+                sourceComponent: ClipboardThumbnail {
+                    entryId: root.entryId
+                    previewUrl: String(root.entry?.previewUrl || "")
+                    radius: M3Tokens.shape.medium
                 }
             }
 
-            // Color M3E shape swatch
             MaterialShapeCanvas {
                 anchors.centerIn: parent
-                visible: root.isColor
-                implicitSize: 40
+                visible: !root.isImage && !root.selecting && !root.quick
+                implicitSize: M3Tokens.size.controlS
                 shape: root.selected ? MaterialShapeCanvas.Shape.Cookie4Sided : MaterialShapeCanvas.Shape.Square
-                color: root.colorHex || "transparent"
+                color: root.isColor ? root.colorHex : root.isPin ? M3Tokens.color.m3tertiaryContainer
+                     : root.selected ? M3Tokens.color.m3primaryContainer : M3Tokens.color.m3surfaceContainerHigh
             }
 
-            // M3E shape badge for text/link/code/file/binary
-            Item {
-                anchors.fill: parent
-                visible: !root.isImage && !root.isColor
-
-                MaterialShapeCanvas {
-                    anchors.centerIn: parent
-                    implicitSize: 40
-                    shape: root.selected ? MaterialShapeCanvas.Shape.Cookie4Sided : MaterialShapeCanvas.Shape.Square
-                    color: root.isPin ? Appearance.colors.colTertiaryContainer : (root.selected ? Appearance.colors.colPrimaryContainer : Appearance.m3colors.m3surfaceContainerHigh)
-                }
-
-                MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: root.iconSymbol
-                    iconSize: NexusStyle.icon.small
-                    fill: root.selected || root.isPin ? 1 : 0
-                    color: root.isPin ? Appearance.colors.colOnTertiaryContainer : (root.selected ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnSurfaceVariant)
-                }
+            MaterialSymbol {
+                anchors.centerIn: parent
+                visible: !root.isImage && !root.isColor && !root.selecting && !root.quick
+                text: root.iconSymbol
+                iconSize: M3Tokens.size.iconM
+                fill: root.selected || root.isPin ? 1 : 0
+                color: root.isPin ? M3Tokens.color.m3onTertiaryContainer
+                     : root.selected ? M3Tokens.color.m3onPrimaryContainer : M3Tokens.color.m3onSurfaceVariant
             }
 
-            // Alt+1..9 quick index overlay
-            Rectangle {
-                anchors.fill: parent
-                radius: NexusStyle.rounding.medium
-                visible: root.altHeld && root.quickIndex >= 1 && root.quickIndex <= 9
-                color: Appearance.colors.colPrimary
-
-                StyledText {
-                    anchors.centerIn: parent
-                    text: String(root.quickIndex)
-                    textFormat: Text.PlainText
-                    font.family: Fonts.mono
-                    font.pixelSize: NexusStyle.font.labelLarge
-                    font.weight: NexusStyle.font.labelLargeWeight
-                    color: Appearance.colors.colOnPrimary
-                }
+            ClipboardMark {
+                anchors.centerIn: parent
+                visible: root.selecting || root.quick
+                number: root.quick ? root.quickIndex : root.markOrder
+                selectable: root.markable
             }
         }
 
-        // Title + Subtitle
         ColumnLayout {
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             Layout.alignment: Qt.AlignVCenter
-            spacing: 2
+            spacing: M3Tokens.spacing.extraSmall
 
             RowLayout {
                 Layout.fillWidth: true
-                spacing: NexusStyle.spacing.extraSmall
+                spacing: M3Tokens.spacing.extraSmall
 
-                StyledText {
+                M3.Label {
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     text: root.titleText
                     textFormat: Text.PlainText
-                    font.family: (root.isColor || root.isCode) ? Fonts.mono : Fonts.ui
-                    font.pixelSize: NexusStyle.font.bodyMedium
-                    font.weight: root.selected ? Font.Medium : Font.Normal
-                    color: root.selected ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurface
+                    fontKind: root.isColor || root.isCode ? "mono" : "ui"
+                    emphasized: root.selected || root.markOrder > 0
+                    color: root.ink
                     elide: Text.ElideRight
                     maximumLineCount: 1
                 }
 
                 MaterialSymbol {
-                    visible: root.isPinned
+                    visible: root.isPinned && !root.isPin
                     text: "keep"
-                    iconSize: NexusStyle.icon.small
+                    iconSize: M3Tokens.size.iconS
                     fill: 1
-                    color: root.selected ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colTertiary
+                    color: root.selected ? root.ink : M3Tokens.color.m3tertiary
                 }
             }
 
-            StyledText {
+            M3.Label {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 text: root.subtitleText
                 textFormat: Text.PlainText
-                font.family: Fonts.ui
-                font.pixelSize: NexusStyle.font.bodySmall
-                color: root.selected ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurfaceVariant
-                opacity: root.selected ? 0.85 : 1.0
+                role: "bodySmall"
+                color: root.selected ? root.ink : M3Tokens.color.m3onSurfaceVariant
                 elide: Text.ElideMiddle
                 maximumLineCount: 1
             }
         }
 
-        // Trailing inline actions & feedback
-        Row {
-            id: actionsRow
+        Loader {
             Layout.alignment: Qt.AlignVCenter
-            spacing: NexusStyle.spacing.extraSmall
-            visible: root.selected || itemMouse.containsMouse || root.actionForThis
-
-            StyledText {
-                anchors.verticalCenter: parent.verticalCenter
-                visible: root.actionForThis && (root.actionState === "copied" || root.actionState === "pasted" || root.actionState === "error")
-                text: root.actionState === "pasted" ? I18n.tr("Pasted") : (root.actionState === "copied" ? I18n.tr("Copied") : I18n.tr("Failed"))
-                textFormat: Text.PlainText
-                font.family: Fonts.ui
-                font.pixelSize: NexusStyle.font.labelMedium
-                font.weight: NexusStyle.font.labelMediumWeight
-                color: root.actionState === "error" ? Appearance.colors.colError : Appearance.colors.colPrimary
-            }
-
-            IconButton {
-                visible: (!root.actionForThis || root.actionState === "idle") && !root.isImage && root.kind !== "binary"
-                controlSize: 30
-                iconSize: NexusStyle.icon.small
-                iconName: "keep"
-                selected: root.isPinned
-                tooltipText: root.isPinned ? I18n.tr("Unpin (Ctrl+P)") : I18n.tr("Pin (Ctrl+P)")
-                iconColor: root.selected ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurfaceVariant
-                onClicked: root.pinClicked()
-            }
-
-            IconButton {
-                visible: (!root.actionForThis || root.actionState === "idle") && root.canPaste
-                controlSize: 30
-                iconSize: NexusStyle.icon.small
-                iconName: "content_paste"
-                tooltipText: I18n.tr("Paste (Enter)")
-                enabled: !root.actionRunning
-                iconColor: root.selected ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurfaceVariant
-                onClicked: root.pasteClicked()
-            }
-
-            IconButton {
-                visible: !root.actionForThis || root.actionState === "idle"
-                controlSize: 30
-                iconSize: NexusStyle.icon.small
-                iconName: "content_copy"
-                tooltipText: I18n.tr("Copy")
-                enabled: !root.actionRunning
-                iconColor: root.selected ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurfaceVariant
-                onClicked: root.copyClicked()
-            }
-
-            IconButton {
-                visible: !root.actionForThis || root.actionState === "idle"
-                controlSize: 30
-                iconSize: NexusStyle.icon.small
-                iconName: "delete"
-                tooltipText: root.isPin ? I18n.tr("Unpin (Del)") : I18n.tr("Delete (Del)")
-                enabled: !root.actionRunning
-                iconColor: root.selected ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurfaceVariant
-                onClicked: root.deleteClicked()
+            active: visible
+            visible: !root.selecting && (root.selected || root.actionForThis)
+            sourceComponent: ClipboardCardActions {
+                budget: root.width - M3Tokens.dp(96) - Math.max(M3Tokens.dp(140), M3Tokens.scaledSize(120))
+                canPin: !root.isImage && root.kind !== "binary"
+                pinned: root.isPinned
+                canPaste: root.canPaste
+                busy: root.actionRunning
+                feedback: root.actionForThis ? root.actionState : "idle"
+                onPinRequested: root.pinClicked()
+                onPasteRequested: root.pasteClicked()
+                onCopyRequested: root.copyClicked()
+                onDeleteRequested: root.deleteClicked()
+                onMoreRequested: {
+                    const pt = root.mapToItem(null, root.width, root.height);
+                    root.contextMenuRequested(pt.x, pt.y);
+                }
             }
         }
     }

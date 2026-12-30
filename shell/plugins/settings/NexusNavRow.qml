@@ -20,6 +20,34 @@ ConnectedRect {
     property string icon: ""
 
     signal activated
+    signal moveRequested(int delta)
+    signal edgeRequested(bool last)
+
+    Accessible.role: Accessible.ListItem
+    Accessible.name: root.title
+    Accessible.description: root.description
+    Accessible.focusable: true
+    Accessible.selectable: true
+    Accessible.selected: root.active || root.highlighted
+    Accessible.onPressAction: root.activated()
+
+    Keys.onReturnPressed: event => root.activateOnce(event)
+    Keys.onEnterPressed: event => root.activateOnce(event)
+    Keys.onSpacePressed: event => root.activateOnce(event)
+    Keys.onUpPressed: root.moveRequested(-1)
+    Keys.onDownPressed: root.moveRequested(1)
+    Keys.onPressed: event => {
+        if (event.modifiers === Qt.NoModifier && (event.key === Qt.Key_Home || event.key === Qt.Key_End)) {
+            root.edgeRequested(event.key === Qt.Key_End);
+            event.accepted = true;
+        }
+    }
+
+    function activateOnce(event): void {
+        if (!event.isAutoRepeat)
+            root.activated();
+        event.accepted = true;
+    }
 
     Layout.fillWidth: true
     implicitHeight: rowContent.implicitHeight + M3Tokens.padding.large * 2
@@ -35,6 +63,8 @@ ConnectedRect {
         color: M3Tokens.color.m3onSurface
         hovered: rowPress.containsMouse || root.highlighted
         pressed: rowPress.pressed
+        focused: root.activeFocus
+        focusInset: true
     }
 
     MouseArea {
@@ -62,12 +92,11 @@ ConnectedRect {
         Rectangle {
             id: badge
 
-            Layout.fillHeight: true
-            Layout.topMargin: -1
-            Layout.bottomMargin: -1
-            implicitWidth: height
+            Layout.alignment: Qt.AlignVCenter
+            implicitHeight: Math.max(M3Tokens.size.iconM + M3Tokens.padding.medium, labels.implicitHeight)
+            implicitWidth: implicitHeight
             radius: M3Tokens.shape.full
-            color: root.active ? M3Tokens.color.m3primary : M3Tokens.color.m3secondaryContainer
+            color: root.active || root.highlighted ? M3Tokens.color.m3primary : M3Tokens.color.m3secondaryContainer
 
             Behavior on color {
                 M3.ColorAnim {
@@ -82,7 +111,7 @@ ConnectedRect {
                 fill: 1
                 grade: 25
                 text: root.icon
-                color: root.active ? M3Tokens.color.m3onPrimary : M3Tokens.color.m3onSecondaryContainer
+                color: root.active || root.highlighted ? M3Tokens.color.m3onPrimary : M3Tokens.color.m3onSecondaryContainer
 
                 Behavior on color {
                     M3.ColorAnim {
@@ -93,6 +122,8 @@ ConnectedRect {
         }
 
         ColumnLayout {
+            id: labels
+
             Layout.fillWidth: true
             spacing: 0
 

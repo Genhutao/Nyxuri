@@ -18,7 +18,7 @@ Item {
     readonly property int entryDelay: Math.max(0, staggerIndex) * 200
     readonly property int entryDuration: Math.max(250, 500 - Math.max(0, staggerIndex) * 50)
     readonly property bool layoutReady: width > 0 && height > 0 && contentTop > 0
-    readonly property real revealDepth: Math.min(height, Math.max(0, entryTravel))
+    readonly property real revealDepth: Math.min(height, Math.max(0, viewportHeight * 0.45), Math.max(0, entryTravel))
     readonly property bool inViewport: layoutReady && viewportHeight > 0 && contentTop + height > viewportContentY && contentTop < viewportContentY + viewportHeight
     readonly property bool thresholdCrossed: activationEnabled && inViewport && contentTop + revealDepth <= viewportContentY + viewportHeight
     readonly property real viewportOverscan: 96
@@ -35,6 +35,11 @@ Item {
 
     function maybeReveal() {
         if (thresholdCrossed && !revealStarted && !revealPending) {
+            if (!M3Motion.activeFor(root)) {
+                revealStarted = true;
+                settleReveal();
+                return;
+            }
             revealPending = true;
             entryAnimation.restart();
         }

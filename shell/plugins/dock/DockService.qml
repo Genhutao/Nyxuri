@@ -13,7 +13,13 @@ Singleton {
     readonly property string filePath: ConfigService.filePath
     readonly property int revision: root._revision
     readonly property bool enabled: StateProjection.isEnabled("dock")
-    onEnabledChanged: root.rebuild()
+    // The initial enabled binding can fire before config is applied.
+    // Component completion builds the first model, even with a delayed store.
+    property bool _completed: false
+    onEnabledChanged: {
+        if (root._completed)
+            root.rebuild();
+    }
 
     // Dock options (persisted via ConfigService under [dock.options])
     readonly property string position: root._options.position
@@ -214,6 +220,8 @@ Singleton {
     }
 
     function launch(keyOrDesktopId) {
+        if (!root.enabled)
+            return false;
         const raw = String(keyOrDesktopId || "");
         const item = root.itemFor(raw);
         const desktopId = item ? item.desktopId : DockModel.desktopId(raw.startsWith("app:") ? raw.slice(4) : raw);
@@ -452,17 +460,12 @@ Singleton {
         }
     }
 
-    Connections {
-        target: root.enabled ? SpotlightAppUsage : null
-        function onRecordsChanged() {
-            root.rebuild();
-        }
-    }
-
     Component.onCompleted: {
+        root._completed = true;
         if (ConfigService.storeReady)
             root.loadFromConfigStore();
-        root.rebuild();
+        else
+            root.rebuild();
     }
 
     Component.onDestruction: {

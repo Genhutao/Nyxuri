@@ -102,9 +102,11 @@ Singleton {
         _retryQueued = true;
         const serial = searchSerial;
         Qt.callLater(() => {
+            // A stale callback must not consume the replacement request's slot.
+            if (serial !== root.searchSerial)
+                return;
             _retryQueued = false;
-            if (serial === root.searchSerial)
-                root.trySearch();
+            root.trySearch();
         });
     }
 
@@ -116,11 +118,20 @@ Singleton {
             reportSearchError(I18n.tr("This setting is currently unavailable"));
             return;
         }
+        const serial = searchSerial;
+        let state;
         applyingSearch = true;
-        const state = searchWindow.advanceSearchTarget(searchTarget, searchSerial);
-        applyingSearch = false;
-        if (state === "cancelled") {
+        try {
+            state = searchWindow.advanceSearchTarget(searchTarget, serial);
+        } finally {
+            applyingSearch = false;
+        }
+        if (serial !== searchSerial || !searchTarget)
+            return;
+        if (state === "cancelled" || state === "unavailable") {
             cancelSearch();
+            if (state === "unavailable")
+                reportSearchError(I18n.tr("This setting is currently unavailable"));
             return;
         }
         if (state !== "ready")

@@ -1834,7 +1834,10 @@ class TestShellManagement(unittest.TestCase):
         self.assertIn("launchTimeout.stop();", dock_code)
         self.assertIn("target: root.enabled ? CompositorDriver : null", dock_code)
         self.assertIn("target: root.enabled ? ApplicationService : null", dock_code)
-        self.assertIn("target: root.enabled ? SpotlightAppUsage : null", dock_code)
+        # Usage affects launcher ranking only. Opening the Dock must not load
+        # history or subscribe to changes, but launches must still be counted.
+        self.assertIn("SpotlightAppUsage.launch(desktopId)", dock_code)
+        self.assertEqual(dock_code.count("SpotlightAppUsage"), 1)
 
         # 4. Service lifecycle teardown hooks
         ws_path = os.path.join(shell_dir, "plugins", "wallpaper", "WallpaperSceneService.qml")

@@ -76,6 +76,19 @@ class FloatingWindowCompositorCornersTest(unittest.TestCase):
             source = read(SHELL / relative)
             self.assertIn(target, block(source, "CompositorBlurRegion {"), relative)
 
+    def test_unsupported_compositor_does_not_instantiate_the_effect_to_clear_it(self):
+        self.assertIn("property bool compositorBlurEnabled: false", read(SHELL / "commons/Appearance.qml"))
+        self.assertIn("CompositorDriver.supportsBlurRegions && BlurService.enabled",
+                      read(SHELL / "services/ThemeService.qml"))
+        source = read(SHELL / "ui/CompositorBlurRegion.qml")
+        commit = block(source, "function commit()")
+        self.assertLess(commit.index("!targetRegion"), commit.index(".BackgroundEffect"))
+        clear = block(source, "function clear()")
+        self.assertLess(clear.index("if (!previous)"), clear.index(".BackgroundEffect"))
+        self.assertIn("previous.BackgroundEffect.blurRegion === combinedRegion", clear)
+        self.assertIn("root.clear()", block(source, "Component.onDestruction:"))
+        self.assertNotIn(".BackgroundEffect", block(source, "Component.onDestruction:"))
+
     def test_niri_and_umbriel_supply_the_toplevel_corner_radius(self):
         niri_layout = read(PLUGINS / "niri" / "layout.kdl")
         self.assertIn("geometry-corner-radius 16", niri_layout)

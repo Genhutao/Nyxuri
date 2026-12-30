@@ -1,18 +1,15 @@
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Controls.Material
 import qs.services
 import qs.commons
 import qs.ui
 import qs.commons.i18n
 import qs.ui.m3 as M3
-import qs.ui.legacy
 
 Item {
     id: root
 
     required property SpotlightStyle style
-    signal currencyExitRequested
+    signal modeRailRequested
     required property string mode
     required property bool modeRailExpanded
     required property int modeFocusIndex
@@ -43,7 +40,7 @@ Item {
             to: 1
         }
         PauseAnimation {
-            duration: 500
+            duration: M3Motion.spatialSpec(M3Motion.normal).duration
         }
         M3.EffectsAnim {
             speed: M3Motion.fast
@@ -52,7 +49,7 @@ Item {
             to: 0
         }
     }
-    readonly property real pillWidth: Math.min(220, Math.max(64, root.mainWidth - 180), pillLabel.implicitWidth + pillLabel.anchors.leftMargin + pillLabel.anchors.rightMargin)
+    readonly property real pillWidth: Math.min(M3Tokens.dp(220), Math.max(0, root.mainWidth - M3Tokens.dp(168)), pillLabel.implicitWidth + pillLabel.anchors.leftMargin + pillLabel.anchors.rightMargin)
     signal pillClosed
     property string pillSignature: ""
     signal pillTransitionRequested(real target)
@@ -75,7 +72,7 @@ Item {
             displayedPills = [];
     }
     property real requestedMainWidth: style.searchWidth
-    readonly property real buttonDiameter: Math.min(style.modeButtonDiameter, Math.max(24, (requestedMainWidth - 160) / style.modeButtonCount - style.modeButtonGap))
+    readonly property real buttonDiameter: Math.min(style.modeButtonDiameter, Math.max(M3Tokens.size.controlXS, (requestedMainWidth - M3Tokens.dp(140)) / style.modeButtonCount - style.modeButtonGap))
     readonly property real expandedMainWidth: Math.max(0, requestedMainWidth - style.modeButtonCount * (buttonDiameter + style.modeButtonGap))
     readonly property real stableMainLeft: (width - requestedMainWidth) / 2
     readonly property real mainCenterX: morphSurface.mainCenterX
@@ -185,16 +182,16 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             width: root.style.searchIconSize
             height: width
-            text: root.mode === "commands" ? "chevron_right" : "search"
+            text: root.mode === "commands" ? "terminal" : root.mode === "calculator" ? "calculate" : root.mode === "apps" ? "grid_view" : root.mode === "files" ? "draft" : root.mode === "wallpapers" ? "image" : root.mode === "web" ? "travel_explore" : "search"
             iconSize: root.style.searchIconSize
-            color: Appearance.colors.colOnSurfaceVariant
+            color: M3Tokens.color.m3primary
         }
         MouseArea {
             id: returnSearchMouse
-            x: searchIcon.x - 8
-            y: searchIcon.y - 8
-            width: searchIcon.width + 16
-            height: searchIcon.height + 16
+            x: searchIcon.x - M3Tokens.padding.small
+            y: searchIcon.y - M3Tokens.padding.small
+            width: searchIcon.width + M3Tokens.padding.large
+            height: searchIcon.height + M3Tokens.padding.large
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             Accessible.role: Accessible.Button
@@ -210,42 +207,41 @@ Item {
         Rectangle {
             id: enginePill
 
-            x: searchIcon.x + searchIcon.width + 12
+            x: searchIcon.x + searchIcon.width + M3Tokens.spacing.medium
             anchors.verticalCenter: parent.verticalCenter
             width: root.pillWidth * root.webEngineProgress
             height: root.style.enginePillHeight
-            radius: Appearance.rounding.full
-            color: Appearance.colors.colSecondaryContainer
+            radius: height / 2
+            color: M3Tokens.color.m3secondaryContainer
             opacity: root.webEngineProgress
             scale: 0.92 + 0.08 * root.webEngineProgress
             clip: true
 
-            StyledText {
+            M3.Label {
                 id: pillLabel
                 anchors.left: parent.left
-                anchors.leftMargin: 12
+                anchors.leftMargin: M3Tokens.padding.medium
                 anchors.right: parent.right
-                anchors.rightMargin: 30
+                anchors.rightMargin: M3Tokens.size.controlXS
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.displayedPills.map(entry => entry && entry.value === "web" ? SpotlightSearchService.searchEngineName : SpotlightCatalog.commandTitle(entry)).join(" · ")
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
-                color: Appearance.colors.colOnSecondaryContainer
-                font.family: Fonts.ui
-                font.pixelSize: NexusStyle.font.bodyMedium
-                font.weight: Font.DemiBold
+                color: M3Tokens.color.m3onSecondaryContainer
+                role: "bodyMedium"
+                emphasized: true
                 opacity: root.webEngineProgress
             }
         }
 
         MouseArea {
             id: pillClose
-            x: enginePill.x + Math.max(0, enginePill.width - 30)
+            x: enginePill.x + Math.max(0, enginePill.width - width)
             y: enginePill.y
-            width: 30
+            width: M3Tokens.size.controlXS
             height: enginePill.height
             enabled: root.pillEntries.length > 0
-            visible: root.webEngineProgress > 0.01
+            visible: root.webEngineProgress > 0.01 && enginePill.width >= width
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             Accessible.role: Accessible.Button
@@ -257,8 +253,8 @@ Item {
             MaterialSymbol {
                 anchors.centerIn: parent
                 text: "close"
-                iconSize: 16
-                color: Appearance.colors.colOnSecondaryContainer
+                iconSize: M3Tokens.size.iconXS
+                color: M3Tokens.color.m3onSecondaryContainer
                 opacity: root.webEngineProgress
             }
             PopupToolTip {
@@ -267,42 +263,74 @@ Item {
             }
         }
 
+        M3.IconButton {
+            id: trailing
+            anchors.right: parent.right
+            anchors.rightMargin: M3Tokens.padding.small
+            anchors.verticalCenter: parent.verticalCenter
+            readonly property bool hasQuery: searchInput.text.length > 0
+            visible: root.mainWidth >= M3Tokens.dp(228) && !root.modeRailExpanded && !root.inputComposing
+            icon: hasQuery ? "close" : "tune"
+            accessibleName: hasQuery ? I18n.tr("Clear") : I18n.tr("Tab to show and cycle modes")
+            onClicked: {
+                if (hasQuery)
+                    searchInput.clear();
+                else
+                    root.modeRailRequested();
+                root.focusInput();
+            }
+            PopupToolTip {
+                extraVisibleCondition: trailing.hovered
+                text: trailing.accessibleName
+            }
+        }
+
+        M3.Label {
+            id: shortcuts
+            anchors.right: trailing.left
+            anchors.rightMargin: M3Tokens.padding.small
+            anchors.verticalCenter: parent.verticalCenter
+            visible: trailing.visible && !trailing.hasQuery && root.mode === "search" && root.mainWidth > Math.max(M3Tokens.dp(420), M3Tokens.scaledSize(390)) + implicitWidth
+            text: I18n.tr("/ Commands   ·   Tab Modes")
+            role: "labelMedium"
+            color: M3Tokens.color.m3onSurfaceVariant
+        }
+
         Item {
             id: inputArea
 
-            x: searchIcon.x + searchIcon.width + 14 + (root.pillWidth + 10) * root.webTextProgress
-            width: Math.max(0, parent.width - x - root.style.searchHorizontalPadding)
+            x: searchIcon.x + searchIcon.width + M3Tokens.spacing.medium + (root.pillWidth + M3Tokens.spacing.small) * root.webTextProgress
+            width: Math.max(0, (shortcuts.visible ? shortcuts.x - M3Tokens.spacing.medium : trailing.visible ? trailing.x - M3Tokens.spacing.small : parent.width - root.style.searchHorizontalPadding) - x)
             height: parent.height
+            readonly property bool compact: width < M3Tokens.scaledSize(335)
 
-            StyledText {
+            M3.Label {
                 anchors.fill: parent
                 text: {
                     if (root.mode === "commands")
                         return I18n.tr("Search commands");
                     if (root.mode === "search")
-                        return I18n.tr("Search");
+                        return inputArea.compact ? I18n.tr("Search") : I18n.tr("Search apps, settings and more");
                     if (root.mode === "files")
                         return I18n.tr("Search files and folders");
                     if (root.mode === "wallpapers")
                         return I18n.tr("Search wallpapers");
                     return I18n.tr("Search apps");
                 }
-                color: Appearance.applyAlpha(Appearance.colors.colOnSurfaceVariant, 0.72)
-                font.family: Fonts.ui
-                font.pixelSize: NexusStyle.font.titleLarge
+                color: M3Tokens.color.m3onSurfaceVariant
+                role: inputArea.compact ? "bodyLarge" : "titleLarge"
                 verticalAlignment: Text.AlignVCenter
-                opacity: searchInput.text.length === 0 ? 1 - root.webTextProgress : 0
+                opacity: searchInput.text.length === 0 && !root.inputComposing ? 1 - root.webTextProgress : 0
                 elide: Text.ElideRight
             }
 
-            StyledText {
+            M3.Label {
                 anchors.fill: parent
-                text: root.mode === "settings" ? I18n.tr("Search settings") : root.mode === "actions" ? I18n.tr("Search actions") : root.mode === "web" ? I18n.tr("Search the web") : I18n.tr("Search")
-                color: Appearance.applyAlpha(Appearance.colors.colOnSurfaceVariant, 0.72)
-                font.family: Fonts.ui
-                font.pixelSize: NexusStyle.font.titleLarge
+                text: root.mode === "calculator" ? I18n.tr("Enter a supported expression") : root.mode === "settings" ? I18n.tr("Search settings") : root.mode === "actions" ? I18n.tr("Search actions") : root.mode === "web" ? I18n.tr("Search the web") : I18n.tr("Search")
+                color: M3Tokens.color.m3onSurfaceVariant
+                role: inputArea.compact ? "bodyLarge" : "titleLarge"
                 verticalAlignment: Text.AlignVCenter
-                opacity: searchInput.text.length === 0 ? root.webTextProgress : 0
+                opacity: searchInput.text.length === 0 && !root.inputComposing ? root.webTextProgress : 0
                 elide: Text.ElideRight
             }
 
@@ -311,13 +339,13 @@ Item {
                 enabled: visible
 
                 anchors.fill: parent
-                color: Qt.tint(Appearance.colors.colOnSurface, Appearance.applyAlpha(Appearance.colors.colError, root.errorStrength))
-                selectionColor: Appearance.colors.colPrimary
-                selectedTextColor: Appearance.colors.colOnPrimary
-                renderType: Fonts.renderType
-                font.family: Fonts.ui
-                font.pixelSize: NexusStyle.font.titleLarge
-                font.hintingPreference: Fonts.hintingPreference
+                color: Qt.tint(M3Tokens.color.m3onSurface, Appearance.applyAlpha(M3Tokens.color.m3error, root.errorStrength))
+                selectionColor: M3Tokens.color.m3primary
+                selectedTextColor: M3Tokens.color.m3onPrimary
+                renderType: M3Tokens.font.renderType
+                font.family: M3Tokens.font.ui
+                font.pixelSize: M3Tokens.scaledSize(inputArea.compact ? M3Tokens.type.baseline.bodyLarge.size : M3Tokens.type.baseline.titleLarge.size)
+                font.hintingPreference: M3Tokens.font.hintingPreference
                 verticalAlignment: TextInput.AlignVCenter
                 selectByMouse: true
                 clip: true
@@ -357,7 +385,7 @@ Item {
         model: [
             {
                 icon: "grid_view",
-                label: I18n.tr("Apply")
+                label: I18n.tr("Apps")
             },
             {
                 icon: "image",
@@ -386,27 +414,30 @@ Item {
             opacity: reveal
             scale: 0.9 + reveal * 0.1
 
-            StateLayer {
+            M3.StateLayer {
+                id: modeFeedback
                 anchors.fill: parent
-                layerRadius: width / 2
+                radius: width / 2
+                focused: modeButton.logicalFocus
+                focusInset: true
                 hovered: modeMouse.containsMouse
                 pressed: modeMouse.pressed
                 selected: modeButton.iconSelected
                 selectedEnabled: true
-                color: Appearance.colors.colOnSurface
+                color: M3Tokens.color.m3onSurface
             }
 
             MaterialSymbol {
                 anchors.centerIn: parent
                 text: modeButton.modelData.icon
-                iconSize: 23
+                iconSize: M3Tokens.size.iconM
                 // Selection changes only FILL, keeping font metrics and the
                 // centered icon box stable across outlined and filled states.
                 width: iconSize
                 height: iconSize
                 font.weight: Font.Normal
                 fill: modeButton.iconSelected ? 1 : 0
-                color: Appearance.colors.colOnSurfaceVariant
+                color: M3Tokens.color.m3onSurfaceVariant
             }
 
             MouseArea {
@@ -419,6 +450,8 @@ Item {
 
                 Accessible.name: modeButton.modelData.label
                 Accessible.role: Accessible.Button
+                Accessible.onPressAction: root.modeClicked(modeButton.index)
+                onPressed: mouse => modeFeedback.startRipple(mouse.x, mouse.y)
 
                 onClicked: {
                     root.modeClicked(modeButton.index);

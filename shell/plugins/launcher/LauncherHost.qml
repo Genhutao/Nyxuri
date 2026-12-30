@@ -172,6 +172,9 @@ Scope {
                 if (root.initialCommand !== "") {
                     window.runCommand(root.initialCommand);
                     root.initialCommand = "";
+                } else if (root.initialMode === "web") {
+                    window.openWebMode();
+                    root.initialMode = "";
                 } else if (root.initialMode !== "") {
                     window.openSpotlight(root.initialMode);
                     root.initialMode = "";
@@ -193,6 +196,9 @@ Scope {
                 if (root.initialCommand !== "") {
                     edgeWindow.runCommand(root.initialCommand);
                     root.initialCommand = "";
+                } else if (root.initialMode === "web") {
+                    edgeWindow.openWebMode();
+                    root.initialMode = "";
                 } else if (root.initialMode !== "") {
                     edgeWindow.openSpotlight(root.initialMode);
                     root.initialMode = "";

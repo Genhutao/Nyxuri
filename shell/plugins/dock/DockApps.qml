@@ -14,7 +14,10 @@ Item {
     property string dockPosition: DockService.position
     readonly property bool floatStyle: DockService.style === "float"
     readonly property bool pillStyle: DockService.style === "pill"
-    readonly property var toplevelsByKey: DockService.toplevelsByKey
+    // DockSurface enables only the active axis. Keep its model during auto-hide
+    // so the reveal area still follows the shelf size.
+    readonly property bool modelActive: root.enabled && DockService.enabled
+    readonly property var toplevelsByKey: root.modelActive ? DockService.toplevelsByKey : ({})
 
     property int floatHoveredIndex: -1
     Timer {
@@ -282,7 +285,7 @@ Item {
 
         model: ScriptModel {
             objectProp: "key"
-            values: DockService.enabled ? DockService.dockItems : []
+            values: root.modelActive ? DockService.dockItems : []
         }
 
         delegate: DockAppButton {

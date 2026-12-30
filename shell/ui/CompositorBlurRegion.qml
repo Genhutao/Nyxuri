@@ -23,6 +23,9 @@ Item {
     property bool surfaceReady: false
     property bool publishPending: false
     property bool destroying: false
+    // Looking up BackgroundEffect constructs an attached object even when
+    // clearing a null region. Do not touch it on unsupported compositors.
+    property QtObject _publishedWindow: null
     property var _regionObjects: []
     property var _subtractionRegionObjects: []
     property var _postSubtractionRegionObjects: []
@@ -185,16 +188,32 @@ Item {
 
     function commit() {
         root.publishPending = false;
-        if (!root.targetWindow)
-            return;
         const targetRegion = root.submittedRegion || null;
+        if (!root.targetWindow || !targetRegion) {
+            root.clear();
+            return;
+        }
+        if (root._publishedWindow !== root.targetWindow)
+            root.clear();
         if (root.targetWindow.BackgroundEffect.blurRegion !== targetRegion)
             root.targetWindow.BackgroundEffect.blurRegion = targetRegion;
+        root._publishedWindow = root.targetWindow;
     }
 
     function clear() {
-        if (root.targetWindow && root.targetWindow.BackgroundEffect.blurRegion !== null)
-            root.targetWindow.BackgroundEffect.blurRegion = null;
+        const previous = root._publishedWindow;
+        if (!previous)
+            return;
+        root._publishedWindow = null;
+        if (previous.BackgroundEffect.blurRegion === combinedRegion)
+            previous.BackgroundEffect.blurRegion = null;
+    }
+
+    onTargetWindowChanged: {
+        if (root._publishedWindow && root.targetWindow !== root._publishedWindow)
+            root.clear();
+        root.surfaceReady = !!root.targetWindow && root.targetWindow.visible;
+        root.publish();
     }
 
     onBackgroundItemChanged: rebuildRegions()
@@ -214,8 +233,7 @@ Item {
     Component.onDestruction: {
         root.destroying = true;
         root.publishPending = false;
-        if (root.targetWindow)
-            root.targetWindow.BackgroundEffect.blurRegion = null;
+        root.clear();
     }
 
     Connections {

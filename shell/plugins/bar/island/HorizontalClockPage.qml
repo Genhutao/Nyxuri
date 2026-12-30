@@ -28,7 +28,12 @@ NexusPageBase {
     readonly property int currentMinuteOnes: clockPreview.m1
     readonly property string currentPeriodLead: clockPreview.periodLead
 
-    readonly property var digitOptions: [
+    readonly property var digitOptions: UiPreferences.useTwelveHourClock ? allDigits : allDigits.slice(0, 5)
+    onDigitOptionsChanged: {
+        if (!root.digitOptions.some(option => option.value === root.selectedDigit))
+            root.selectedDigit = "h0";
+    }
+    readonly property var allDigits: [
         {
             "value": "h0",
             "label": String(root.currentHourTens)
@@ -85,8 +90,7 @@ NexusPageBase {
     }
 
     function selectedDigitThemeColor() {
-        const data = root.selectedDigitData();
-        return data && data.colorRole === "inversePrimary" ? M3Tokens.color.m3inversePrimary.toString() : M3Tokens.color.m3primary.toString();
+        return clockPreview.digitColor(root.selectedDigit).toString();
     }
 
     Component.onCompleted: root.updateCustomColorDraft()

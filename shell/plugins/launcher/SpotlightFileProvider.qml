@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import qs.commons
 import qs.services
 import "../../commons/FileUtils.js" as FileUtils
@@ -40,7 +41,15 @@ Item {
     }
     function execute(index, reveal) {
         const result = results[index];
-        return !!result && FileSearchService.execute(result.file.path, reveal);
+        return active && !!result && FileSearchService.execute(result.file.path, reveal);
+    }
+    function copyPath(index) {
+        const result = results[index];
+        if (!active || !result || !result.file.path)
+            return false;
+        Quickshell.clipboardText = result.file.path;
+        root.activated();
+        return true;
     }
     onActiveChanged: FileSearchService.active = active
     onQueryChanged: FileSearchService.query = query

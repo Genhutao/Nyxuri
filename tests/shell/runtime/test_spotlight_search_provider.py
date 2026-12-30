@@ -41,15 +41,19 @@ class TestSpotlightSearchProvider(unittest.TestCase):
         target = re.search(r"target:\s*([^\n]+)", wallpaper_connection).group(1)
         # Execute the real local-search algorithms; only unrelated domain data
         # and the Qt binding/signal scheduler are test doubles.
-        local_search = (ROOT / "plugins/launcher/SpotlightLocalSearch.js").read_text()
-        local_search = re.sub(r"^\.(?:pragma|import).*\n", "", local_search, flags=re.M)
         script = """
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
-const LocalSearch = {AppRanking: {appResults: () => []}};
-vm.createContext(LocalSearch);
 """
-        script += "vm.runInContext(" + json.dumps(local_search) + ", LocalSearch);\n"
+        for name, path, dependencies in (
+                ("AppOrder", "commons/SpotlightAppOrder.js", ""),
+                ("SearchText", "plugins/launcher/SearchText.js", ""),
+                ("AppRanking", "plugins/launcher/SpotlightAppRanking.js", "AppOrder, SearchText"),
+                ("LocalSearch", "plugins/launcher/SpotlightLocalSearch.js", "AppRanking, SearchText"),
+                ("Highlight", "plugins/launcher/views/SearchHighlight.js", "SearchText")):
+            js = re.sub(r"^\.(?:pragma|import).*\n", "", (ROOT / path).read_text(encoding="utf-8"), flags=re.M)
+            script += f"const {name} = vm.createContext({{{dependencies}}});\n"
+            script += f"vm.runInContext({json.dumps(js)}, {name});\n"
         script += """
 const ActionGateway = {wallpaperHost: null};
 const LauncherState = {externalDragActive: false};
@@ -60,7 +64,7 @@ const UiPreferences = {spotlightAppOrder: 'name'};
 const SpotlightAppUsage = {records: {}};
 const SpotlightCatalog = {settings: [], actions: [], available: () => true};
 const I18n = {tr: text => ({arg: () => text, toString: () => text})};
-const Paths = {fileUrl: path => 'file://' + path};
+const Paths = {previews: 0, fileUrl: path => { Paths.previews++; return 'file://' + path; }};
 let closed = 0, rebuilds = 0;
 const root = {active: true, query: 'forest', filter: '', results: [],
               capacities: {apps: 6, wallpapers: 4}, retainedResultId: '', error: ''};
@@ -162,5 +166,107 @@ current.wallpapers = [];
 assert.equal(activate(id), false); assert.equal(current.calls.length, 0);
 emit(current, onWallpapersChanged); assert.equal(rows().length, 0);
 current.wallpapers = ['/images/forest.png']; enabled = false;
+assert.equal(activate(id), false); assert.equal(current.calls.length, 0);
 emit(current, onWallpapersChanged); assert.equal(rows().length, 0);
+""")
+
+    def test_thumbnail_budget_honors_selection_and_stable_ties(self):
+        self.run_steps("""
+const paths = Array.from({length: 1000}, (_, i) =>
+    '/images/' + i + '/' + (i % 2 ? 'Autumn Forest' : 'Forest') + (i % 7) + '.png');
+const current = host(paths);
+root.capacities.wallpapers = 2;
+setHost(current);
+assert.equal(Paths.previews, 2);
+assert.deepEqual(rows().map(it => it.sourceId).join('|'), [paths[0], paths[14]].join('|'));
+root.retainedResultId = 'wallpapers:' + paths[23];
+root.rebuild();
+assert.equal(Paths.previews, 4);
+assert.equal(rows()[1].sourceId, paths[23]);
+root.query = 'forest0'; root.rebuild();
+assert.equal(rows()[1].sourceId, paths[14]); // old selection no longer matches
+for (const query of ['forest', 'autumn', '7', '']) {
+    let calls = 0;
+    const full = LocalSearch.wallpaperPaths(paths, query, path => {
+        calls++; return current.basename(path);
+    });
+    assert.equal(calls, paths.length);
+    for (const limit of [1, 2, 9, 321, 1200])
+        assert.deepEqual(LocalSearch.wallpaperPaths(paths, query, current.basename, {limit}), full.slice(0, limit));
+}
+""")
+
+    def test_app_words_across_fields_keep_literal_relevance_and_usage_order(self):
+        self.run_steps("""
+const apps = [
+    {id: 'web', name: 'Café', genericName: 'Browser', keywords: ['search', 'tools']},
+    {id: 'literal', name: 'Search Cafe'},
+    {id: 'other', name: 'Cafe', keywords: ['search']},
+    {id: 'miss', name: 'Some Other App'}
+];
+const stats = {};
+const opts = {history: {web: {launchCount: 50}}, order: 'most-used', now: 1, stats};
+const full = LocalSearch.appResults(apps, 'search cafe', opts);
+assert.equal(full.map(it => it.id).join(','), 'literal,web,other');
+assert.equal(stats.fieldCacheMisses, apps.length);
+const subset = LocalSearch.appResults(apps, 'search cafe', {...opts, limit: 2});
+assert.equal(subset.map(it => it.id).join(','), 'literal,web');
+assert.equal(stats.fieldCacheHits, apps.length);
+assert.equal(LocalSearch.appResults(apps, 'cafe   bRoWser')[0].id, 'web');
+assert.equal(LocalSearch.appResults(apps, 'browser nonexistent').length, 0);
+assert.equal(LocalSearch.appResults(apps, 'sear ca')[0].id, 'literal');
+LocalSearch.clearAppSearchCache();
+apps[0].name = 'New Name';
+assert.equal(LocalSearch.appResults(apps, 'new name')[0].id, 'web');
+""")
+
+    def test_catalog_matches_across_localized_title_alias_and_source(self):
+        self.run_steps("""
+const catalog = [{id: 'audio', title: '扬声器', sourceTitle: 'Audio', aliases: ['Haut-parléur']}];
+for (const query of ['扬声器 audio', 'Haut-parleur', 'audio 扬声器'])
+    assert.equal(LocalSearch.matchCatalog(catalog, query)[0].id, 'audio');
+assert.equal(LocalSearch.matchCatalog(catalog, 'missing 扬声器').length, 0);
+SpotlightCatalog.settings = catalog;
+root.filter = 'settings'; root.query = '';
+root.rebuild(); assert.equal(root.results[0].sourceId, 'audio');
+""")
+
+    def test_highlight_escapes_markup_and_preserves_whole_characters(self):
+        self.run_steps("""
+const mark = (s, q) => Highlight.highlightContent(s, q, 'red');
+assert.equal(mark('Foo <bar>', 'baz'), 'Foo &lt;bar&gt;');
+assert.equal(mark('Cafe\\u0301 🎨', 'cafe'), '<font color="red"><b>Cafe\\u0301</b></font> 🎨');
+assert.equal(mark('Cafe\\u0301 🎨', '🎨'), 'Cafe\\u0301 <font color="red"><b>🎨</b></font>');
+assert.equal(mark('Theme picker', 'pick theme'),
+    '<font color="red"><b>Theme</b></font> <font color="red"><b>pick</b></font>er');
+assert.equal(mark('A & B', 'a &'), '<font color="red"><b>A &amp;</b></font> B');
+""")
+
+    def test_browse_past_first_app_page_then_narrow_and_release(self):
+        provider = (ROOT / "plugins/launcher/SpotlightAppProvider.qml").read_text(encoding="utf-8")
+        methods = "\n".join(function(provider, name) for name in ("rebuild", "loadMore", "release"))
+        self.run_steps("""
+function makeAppProvider() {
+    const root = {limit:50, loadedLimit:0, hasMore:false, results:[], order:'name'};
+    let active = true, query = '';
+""" + methods + """
+    return Object.assign(root, {rebuild,loadMore,release,search(text) {query=text; rebuild();}});
+}
+ApplicationService.launcherApplications = Array.from({length:253}, (_, idx) => ({
+    id:'org.app.'+idx, name:'Test '+idx
+}));
+const apps = makeAppProvider();
+apps.rebuild(); assert.equal(apps.results.length,50); assert.equal(apps.hasMore,true);
+const original = apps.results.map(item=>item.id).join();
+LauncherState.externalDragActive = true;
+apps.loadMore(); assert.equal(apps.results.length,50);
+LauncherState.externalDragActive = false;
+apps.loadMore(); assert.equal(apps.results.length,100);
+assert.equal(apps.results.slice(0,50).map(item=>item.id).join(),original);
+apps.loadMore(); apps.loadMore(); assert.equal(apps.results.length,253);
+assert.equal(new Set(apps.results.map(item=>item.id)).size,253);
+assert.equal(apps.hasMore,false);
+apps.search('test'); assert.equal(apps.results.length,50);
+apps.release(); assert.equal(apps.hasMore,false);
+assert.equal(apps.results.length,0); assert.equal(apps.loadedLimit,0);
 """)

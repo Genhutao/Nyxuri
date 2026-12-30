@@ -19,9 +19,9 @@ Item {
     property real detailExpansion: 0
     property color headerInk
 
-    // Fixed design sizes give the full-height sidebar a balanced
-    // hero while preserving forecast density; shorter outputs simply scroll.
-    height: 408 + root.detailExpansion * 4
+    // Keep conditions legible and let the forecast peek into short viewports.
+    height: Math.max(currentConditionsColumn.implicitHeight + M3Tokens.padding.large * 2,
+        Math.min(408, root.viewportHeight * 0.52)) + root.detailExpansion * 4
 
     Column {
         id: currentConditionsColumn
@@ -61,7 +61,7 @@ Item {
                 text: root.temperatureText
                 color: root.headerInk
                 font.family: Fonts.numeric
-                font.pixelSize: Math.min(132, root.width * 0.3)
+                font.pixelSize: Math.min(132, root.width * 0.3, root.width * 1.06 / Math.max(1, text.length))
                 font.bold: true
                 font.letterSpacing: 0
             }

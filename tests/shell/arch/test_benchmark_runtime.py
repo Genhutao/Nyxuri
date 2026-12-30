@@ -6,15 +6,13 @@ import importlib.util
 import io
 import json
 import os
-import signal
 import subprocess
 import sys
 import tempfile
 import time as wallclock
 import unittest
-
-_REAL_SLEEP = wallclock.sleep
-from contextlib import redirect_stderr
+from contextlib import ExitStack, redirect_stderr
+from itertools import count
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -336,76 +334,89 @@ class BenchmarkRuntimeTests(unittest.TestCase):
                 )
 
     def _run_live_marker_script(self, body, *, release_partial=False):
-        """Run the real polling loop against a short, independently scheduled child."""
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+        """Drive the real poller only after the child has published each log fragment."""
+        with TempEnv() as isolated, ExitStack() as cleanup:
+            root = isolated.home
             log_dir = root / "logs"
             log_dir.mkdir()
-            original_popen = runtime.subprocess.Popen
             log_path = log_dir / "baseline-1.log"
-            child_holder = {}
+            original_popen = runtime.subprocess.Popen
+            child = None
+            released = False
+            setup = (
+                "import os, sys\n"
+                "def checkpoint(stage=1):\n"
+                "    open(f'ready-{stage}', 'wb').close()\n"
+                "    sys.stdin.buffer.read(1)\n"
+            )
 
-            class PartialGate:
-                def __init__(self, process):
-                    self.process = process
-                    self.released = False
+            def wait_ready(stage):
+                # This watchdog bounds broken fixtures. The runner's simulated
+                # clock stays frozen while the OS schedules the child.
+                ready = root / f"ready-{stage}"
+                deadline = wallclock.monotonic() + 30
+                while not ready.exists():
+                    if child.poll() is not None or wallclock.monotonic() >= deadline:
+                        self.fail(f"child missed checkpoint {stage}: {log_path.read_text(errors='replace')!r}")
+                    wallclock.sleep(0.005)
 
-                def poll(self):
-                    if release_partial and not self.released and log_path.exists():
-                        if log_path.read_text(encoding="utf-8", errors="replace") == "Configuration Loaded":
-                            assert self.process.stdin is not None
-                            self.process.stdin.write("\\n")
-                            self.process.stdin.flush()
-                            self.released = True
-                    return self.process.poll()
+            def start_process(command, *, stdout, stderr, start_new_session, text, **_kwargs):
+                nonlocal child
+                self.assertEqual(command, ["qs", "-p", str(root), "--no-duplicate", "-v"])
+                self.assertEqual(stderr, subprocess.STDOUT)
+                self.assertTrue(start_new_session and text)
+                child = cleanup.enter_context(original_popen(
+                    [sys.executable, "-u", "-c", setup + body], cwd=root,
+                    stdin=subprocess.PIPE, stdout=stdout, stderr=stderr,
+                    start_new_session=start_new_session, text=text,
+                ))
+                cleanup.callback(child.kill)  # Also reap on failed assertions or timeouts.
+                wait_ready(1)
+                return child
 
-                def __getattr__(self, name):
-                    return getattr(self.process, name)
+            def after_poll(_seconds):
+                nonlocal released
+                if release_partial and not released:
+                    self.assertEqual(log_path.read_text(encoding="utf-8"), "Configuration Loaded")
+                    # Exactly one byte. A second byte would release checkpoint 2
+                    # before the runner can observe the complete line live.
+                    child.stdin.write("x")
+                    child.stdin.flush()
+                    released = True
+                    wait_ready(2)
 
-            def start_process(_command, *, stdout, stderr, start_new_session, text, **_kwargs):
-                process = original_popen(
-                    [sys.executable, "-u", "-c", body],
-                    stdin=subprocess.PIPE,
-                    stdout=stdout,
-                    stderr=stderr,
-                    start_new_session=start_new_session,
-                    text=text,
-                )
-                child_holder["process"] = process
-                return PartialGate(process)
+            if os.name == "nt":
+                # Windows has no process-group SIGTERM. Request shutdown via
+                # EOF and retain a real exit before the runner's final log read.
+                def stop_child(process):
+                    process.stdin.close()
+                    process.wait(timeout=30)
 
-            virtual_time = [0.0]
-            monotonic_ns = [1_000_000_000]
+                cleanup.enter_context(patch.object(runtime, "_terminate", side_effect=stop_child))
+                cleanup.enter_context(patch.object(runtime.os, "sysconf", create=True, return_value=100))
 
-            def monotonic():
-                virtual_time[0] += 0.1
-                return virtual_time[0]
-
-            def monotonic_clock_ns():
-                monotonic_ns[0] += 45_000_000
-                return monotonic_ns[0]
-
+            clock = Mock(
+                monotonic=Mock(side_effect=(n / 10 for n in count(1))),
+                monotonic_ns=Mock(side_effect=count(1_000_000_000, 45_000_000)),
+                sleep=Mock(side_effect=after_poll),
+            )
             with (
                 patch.object(runtime.subprocess, "Popen", side_effect=start_process),
                 patch.object(runtime, "_process_tree", return_value=None),
-                patch.object(runtime.time, "monotonic", side_effect=monotonic),
-                patch.object(runtime.time, "monotonic_ns", side_effect=monotonic_clock_ns),
-                patch.object(runtime.time, "sleep", side_effect=lambda seconds: _REAL_SLEEP(0.001)),
+                patch.object(runtime, "time", clock),
             ):
                 result = runtime._run_process(
                     kind="baseline", run_number=1, environment={},
                     baseline_dir=root, log_dir=log_dir,
                 )
-                child = child_holder.get("process")
-                if child is not None and child.stdin is not None:
-                    child.stdin.close()
+                self.assertEqual(released, release_partial)
                 return result
 
     def test_live_child_marker_is_observed_while_process_is_running(self):
         result = self._run_live_marker_script(
-            "import os, sys\nos.write(1, b'Configuration Loaded\\n')\n"
+            "os.write(1, b'Configuration Loaded\\n')\n"
             "os.write(1, b'[ShellStartup] REAL_FIRST_FRAME source: live\\n')\n"
-            "sys.stdin.buffer.read(1)\n"
+            "checkpoint()\n"
         )
         self.assertIsNotNone(result.real_first_frame_wall_ms)
         self.assertEqual(result.real_first_frame_source, "live")
@@ -413,13 +424,14 @@ class BenchmarkRuntimeTests(unittest.TestCase):
 
     def test_live_child_marker_first_visible_only_after_exit_has_null_wall_time(self):
         result = self._run_live_marker_script(
-            "import os, signal, sys\n"
-            "os.write(1, b'Configuration Loaded\\n')\n"
+            "import signal\n"
             "def done(_signum, _frame):\n"
             "    os.write(1, b'[ShellStartup] REAL_FIRST_FRAME source: exit\\n')\n"
             "    os._exit(0)\n"
             "signal.signal(signal.SIGTERM, done)\n"
-            "sys.stdin.buffer.read(1)\n"
+            "os.write(1, b'Configuration Loaded\\n')\n"
+            "checkpoint()\n"
+            "if os.name == 'nt': done(None, None)\n"
         )
         self.assertIsNone(result.real_first_frame_wall_ms)
         self.assertEqual(result.real_first_frame_source, "exit")
@@ -427,15 +439,15 @@ class BenchmarkRuntimeTests(unittest.TestCase):
 
     def test_live_child_incomplete_line_is_recognized_after_newline(self):
         result = self._run_live_marker_script(
-            "import os, sys\n"
             "os.write(1, b'Configuration Loaded')\n"
-            "sys.stdin.buffer.read(1)\n"
+            "checkpoint()\n"
             "os.write(1, b'\\n')\n"
             "os.write(1, b'[ShellStartup] REAL_FIRST_FRAME source: completed\\n')\n"
-            "sys.stdin.buffer.read(1)\n",
+            "checkpoint(2)\n",
             release_partial=True,
         )
         self.assertTrue(result.marker)
+        self.assertIsNotNone(result.real_first_frame_wall_ms)
         self.assertEqual(result.real_first_frame_source, "completed")
         self.assertEqual(result.real_first_frame_status, "available")
 
@@ -443,9 +455,8 @@ class BenchmarkRuntimeTests(unittest.TestCase):
         for marker in (b"", b"[ShellStartup] Stage transition -> FIRST_FRAME (elapsed: 1ms)\n"):
             with self.subTest(marker=marker):
                 result = self._run_live_marker_script(
-                    "import os, sys\n"
                     f"os.write(1, {marker!r})\n"
-                    "sys.stdin.buffer.read(1)\n"
+                    "checkpoint()\n"
                 )
                 self.assertIsNone(result.real_first_frame_wall_ms)
                 self.assertIsNone(result.real_first_frame_source)

@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import qs.commons
 import qs.ui
 import qs.ui.m3 as M3
@@ -13,40 +14,69 @@ import qs.commons.i18n
 Item {
     id: root
 
-    property int monthShift: 0
     property bool compact: false
-    readonly property date viewingDate: CalendarLayout.getDateInXMonthsTime(monthShift)
-    readonly property var calendarLayout: CalendarLayout.getCalendarLayout(viewingDate, monthShift === 0)
+    property bool wheelEnabled: true
+    property var selectedDate: null
+    readonly property string todayKey: Qt.formatDate(new Date(TimeService.now), "yyyy-MM-dd")
+    readonly property date today: new Date(todayKey + "T12:00:00")
+    readonly property date viewingDate: selectedDate || today
+    readonly property string dateKey: Qt.formatDate(root.viewingDate, "yyyy-MM-dd")
+    readonly property var calendarLayout: CalendarLayout.getCalendarLayout(viewingDate, true, root.today)
     readonly property var weekDays: DateFormat.calendarWeekdays(I18nService.language)
     readonly property int rowHeight: root.compact ? M3Tokens.dp(32) : M3Tokens.dp(38)
     readonly property int daySize: root.compact ? M3Tokens.dp(30) : M3Tokens.dp(38)
 
     function monthTitle(date) {
-        return DateFormat.monthTitle(date, I18nService.language, Qt.locale());
+        return DateFormat.monthTitle(date, I18nService.language, Qt.locale(I18nService.language));
     }
 
     implicitHeight: calendarColumn.implicitHeight + (root.compact ? M3Tokens.padding.extraSmall * 2 : M3Tokens.padding.small * 2)
-    focus: true
+    activeFocusOnTab: true
+    Accessible.role: Accessible.Table
+    Accessible.name: root.dateKey
+    Accessible.description: I18n.tr("Use arrow keys to select a date and Ctrl+C to copy")
+    Accessible.focusable: true
+
+    function changeMonth(delta) {
+        root.selectedDate = CalendarLayout.shiftMonth(root.viewingDate, delta);
+    }
+
+    function copyDate() {
+        Quickshell.clipboardText = root.dateKey;
+        copiedTimer.restart();
+    }
+
+    Timer {
+        id: copiedTimer
+        interval: 1500
+    }
+
+    onDateKeyChanged: copiedTimer.stop()
 
     Keys.onPressed: event => {
-        if (event.modifiers !== Qt.NoModifier)
+        if (event.matches(StandardKey.Copy)) {
+            root.copyDate();
+        } else if (event.modifiers !== Qt.NoModifier) {
             return;
-        if (event.key === Qt.Key_PageDown) {
-            root.monthShift += 1;
-            event.accepted = true;
-        } else if (event.key === Qt.Key_PageUp) {
-            root.monthShift -= 1;
-            event.accepted = true;
+        } else if (event.key === Qt.Key_PageDown || event.key === Qt.Key_PageUp) {
+            root.changeMonth(event.key === Qt.Key_PageDown ? 1 : -1);
+        } else if (event.key === Qt.Key_Home) {
+            root.selectedDate = null;
+        } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right || event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
+            const step = event.key === Qt.Key_Left ? -1 : event.key === Qt.Key_Right ? 1 : event.key === Qt.Key_Up ? -7 : 7;
+            root.selectedDate = CalendarLayout.shiftDay(root.viewingDate, step);
+        } else {
+            return;
         }
+        event.accepted = true;
     }
 
     WheelHandler {
+        enabled: root.wheelEnabled
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
         onWheel: event => {
-            if (event.angleDelta.y > 0)
-                root.monthShift -= 1;
-            else if (event.angleDelta.y < 0)
-                root.monthShift += 1;
+            if (event.angleDelta.y)
+                root.changeMonth(event.angleDelta.y > 0 ? -1 : 1);
         }
     }
 
@@ -67,12 +97,14 @@ Item {
             M3.Button {
                 size: "xs"
                 variant: "text"
-                text: `${root.monthShift !== 0 ? "• " : ""}${root.monthTitle(root.viewingDate)}`
-                onClicked: root.monthShift = 0
+                Layout.maximumWidth: Math.max(0, parent.width - M3Tokens.dp(126))
+                text: root.monthTitle(root.viewingDate)
+                accessibleName: I18n.tr("Jump to current month")
+                onClicked: root.selectedDate = null
 
                 PopupToolTip {
                     text: I18n.tr("Jump to current month")
-                    extraVisibleCondition: root.monthShift !== 0 && parent.hovered
+                    extraVisibleCondition: root.dateKey !== root.todayKey && parent.hovered
                 }
             }
 
@@ -83,9 +115,22 @@ Item {
             M3.IconButton {
                 size: "xs"
                 variant: "standard"
+                icon: copiedTimer.running ? "check" : "content_copy"
+                accessibleName: I18n.tr("Copy date") + " · " + root.dateKey
+                onClicked: root.copyDate()
+
+                PopupToolTip {
+                    text: copiedTimer.running ? I18n.tr("Copied") : parent.accessibleName
+                    extraVisibleCondition: parent.hovered
+                }
+            }
+
+            M3.IconButton {
+                size: "xs"
+                variant: "standard"
                 icon: "chevron_left"
                 accessibleName: I18n.tr("Previous month")
-                onClicked: root.monthShift -= 1
+                onClicked: root.changeMonth(-1)
             }
 
             M3.IconButton {
@@ -93,7 +138,7 @@ Item {
                 variant: "standard"
                 icon: "chevron_right"
                 accessibleName: I18n.tr("Next month")
-                onClicked: root.monthShift += 1
+                onClicked: root.changeMonth(1)
             }
         }
 
@@ -141,6 +186,7 @@ Item {
 
                         DayButton {
                             anchors.centerIn: parent
+                            date: parent.cell.date
                             day: String(parent.cell.day)
                             todayState: parent.cell.today
                         }
@@ -152,22 +198,31 @@ Item {
 
     component DayButton: M3.Surface {
         id: dayButton
+        required property date date
+        readonly property bool selected: dayButton.date.getTime() === root.viewingDate.getTime()
         property string day: ""
         property int todayState: 0
 
-        implicitWidth: root.daySize
-        implicitHeight: root.daySize
+        implicitWidth: Math.min(root.daySize, parent?.width ?? 0)
+        implicitHeight: implicitWidth
+        Accessible.role: Accessible.Cell
+        Accessible.name: Qt.formatDate(dayButton.date, "yyyy-MM-dd")
+        Accessible.selected: dayButton.selected
+        Accessible.onPressAction: root.selectedDate = dayButton.date
         radius: M3Tokens.resolvedRadius(dayButton.todayState === 1 ? M3Tokens.shape.full : M3Tokens.shape.small, width, height)
         animateRadius: false
-        surfaceColor: dayButton.todayState === 1 ? M3Tokens.color.m3primary : "transparent"
+        surfaceColor: dayButton.todayState === 1 ? M3Tokens.color.m3primary
+            : dayButton.selected ? M3Tokens.color.m3secondaryContainer
+            : pointer.containsMouse ? Qt.alpha(M3Tokens.color.m3onSurface, M3Tokens.stateOpacity.hover) : "transparent"
 
-        M3.StateLayer {
-            id: stateLayer
+        // One keyboard stop and one focus ring for the full date grid.
+        Loader {
             anchors.fill: parent
-            radius: dayButton.radius
-            hovered: pointer.containsMouse
-            pressed: pointer.pressed
-            color: dayButton.todayState === 1 ? M3Tokens.color.m3onPrimary : M3Tokens.color.m3onSurface
+            active: root.activeFocus && dayButton.selected
+            sourceComponent: M3.FocusIndicator {
+                active: true
+                radius: dayButton.radius
+            }
         }
 
         M3.Label {
@@ -178,7 +233,8 @@ Item {
             text: dayButton.day
             color: dayButton.todayState === 1
                 ? M3Tokens.color.m3onPrimary
-                : (dayButton.todayState === 0 ? M3Tokens.color.m3onSurface : M3Tokens.color.m3outlineVariant)
+                : dayButton.selected ? M3Tokens.color.m3onSecondaryContainer
+                : dayButton.todayState === 0 ? M3Tokens.color.m3onSurface : Qt.alpha(M3Tokens.color.m3onSurfaceVariant, 0.72)
         }
 
         MouseArea {
@@ -186,9 +242,10 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onPressed: mouse => stateLayer.startRipple(mouse.x, mouse.y)
-            onReleased: stateLayer.finishRipple()
-            onCanceled: stateLayer.clearRipple()
+            onClicked: {
+                root.selectedDate = dayButton.date;
+                root.forceActiveFocus(Qt.MouseFocusReason);
+            }
         }
     }
 }

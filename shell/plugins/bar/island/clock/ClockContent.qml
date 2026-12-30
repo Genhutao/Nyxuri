@@ -1,41 +1,68 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import qs.commons
 import qs.services
 import "../../../../commons/DateFormat.js" as DateFormat
-import qs.ui
 import qs.ui.m3 as M3
 
 Item {
     id: root
 
-    property var player
     property string edge: "top"
+    property real crossSize: 42
+    property real widthLimit: 0
+    property color surfaceColor: Appearance.colors.colLayer0
     readonly property bool vertical: edge === "left" || edge === "right"
     readonly property bool hideDate: PersonalizationConfig.islandHideDate
+    readonly property string clockFamily: Fonts.systemClock || Fonts.numeric || "sans-serif"
+    readonly property bool variableClock: Fonts.bundledFamilyAvailable && root.clockFamily === Fonts.bundledFamilyName
+    readonly property var horizontalClockAxes: variableClock ? safeHorizontalClockAxes(PersonalizationConfig.horizontalClockAxes) : ({})
+    readonly property var verticalClockAxes: variableClock ? ({
+        "wght": 900, "wdth": 85, "opsz": 24, "GRAD": 75, "ROND": 25, "slnt": 0
+    }) : ({})
+    readonly property real horizontalFontSize: root.boundedNumber(PersonalizationConfig.horizontalClockFontSize, 22, 16, 28)
+
+    // Inverse primary is intended for an inverse background. Keep its hue
+    // here, lifting only theme-provided ink that would disappear on the pill.
+    readonly property color primaryInk: ColorUtils.ensureReadable(M3Tokens.color.m3primary, root.surfaceColor)
+    readonly property color secondaryInk: ColorUtils.readableAccentInk(M3Tokens.color.m3inversePrimary, root.surfaceColor, 4.75, M3Tokens.color.m3onSurface)
+
+    // Use the shell's minute clock. A locale or 12-hour preference change
+    // must also update the live preview without waiting for the next tick.
+    readonly property date now: DateTime.currentDate
+    readonly property string language: I18nService.language
+    readonly property bool twelveHour: UiPreferences.useTwelveHourClock
+    readonly property int hour24: root.now.getHours()
+    readonly property int displayHour: root.twelveHour ? ((root.hour24 + 11) % 12) + 1 : root.hour24
+    readonly property int h0: Math.floor(root.displayHour / 10)
+    readonly property int h1: root.displayHour % 10
+    readonly property int m0: Math.floor(root.now.getMinutes() / 10)
+    readonly property int m1: root.now.getMinutes() % 10
+    readonly property string periodLead: root.hour24 >= 12 ? "P" : "A"
     property string dateStr: ""
     property var verticalDateParts: []
     property string _dateKey: ""
-    // The idle island sizes itself from this item (it used to be preview-only,
-    // where the parent supplied a fixed 220x42 box).
-    implicitWidth: root.vertical ? verticalClockLayout.implicitWidth : horizontalClockLayout.implicitWidth
-    implicitHeight: root.vertical ? verticalClockLayout.implicitHeight : horizontalClockLayout.implicitHeight
-    readonly property string clockFamily: Fonts.systemClock
-    readonly property var horizontalClockAxes: root.safeHorizontalClockAxes(PersonalizationConfig.horizontalClockAxes)
-    readonly property var verticalClockAxes: Fonts.bundledFamilyAvailable ? ({
-            "wght": 900,
-            "wdth": 85,
-            "opsz": 24,
-            "GRAD": 75,
-            "ROND": 25,
-            "slnt": 0
-        }) : ({})
-    readonly property real horizontalFontSize: root.boundedNumber(PersonalizationConfig.horizontalClockFontSize, 22, 16, 28)
-    // 【核心变化1】把时间拆分成 4 个独立的整数型变量，绑定动画目标值
-    property int h0: 0
-    property int h1: 0
-    property int m0: 0
-    property int m1: 0
-    property string periodLead: "A"
+
+    function refreshDate() {
+        const d = root.now;
+        if (!isFinite(d.getTime()))
+            return;
+        const dateKey = d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate() + "|" + I18nService.language;
+        if (dateKey !== root._dateKey) {
+            root._dateKey = dateKey;
+            root.dateStr = root.formatDate(d);
+            root.verticalDateParts = root.sideDateParts(d);
+        }
+    }
+
+    Component.onCompleted: root.refreshDate()
+    onNowChanged: root.refreshDate()
+    onLanguageChanged: root.refreshDate()
+
+    Accessible.role: Accessible.StaticText
+    Accessible.name: Qt.formatDateTime(root.now, root.twelveHour ? "hh:mm AP" : "HH:mm")
+                     + (root.hideDate ? "" : " " + root.dateStr)
 
     function boundedNumber(value, fallback, minimum, maximum) {
         const numberValue = Number(value);
@@ -76,7 +103,8 @@ Item {
         if (candidate.colorRole === "custom" && /^#([0-9a-f]{6}|[0-9a-f]{8})$/i.test(String(candidate.customColor || "")))
             return candidate.customColor;
 
-        return candidate.colorRole === "inversePrimary" ? Appearance.colors.colInversePrimary : Appearance.colors.colPrimary;
+        const role = candidate.colorRole || fallback.colorRole;
+        return role === "inversePrimary" ? root.secondaryInk : root.primaryInk;
     }
 
     function formatDate(date) {
@@ -98,347 +126,285 @@ Item {
         return [date.toLocaleDateString(locale, "ddd").slice(0, 3), String(date.getDate()).padStart(2, "0"), date.toLocaleDateString(locale, "MMM").slice(0, 3)];
     }
 
-    Timer {
-        id: clockTimer
-        interval: 1000
-        running: root.visible
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: {
-            let d = new Date();
-            const dateKey = d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate() + "|" + I18nService.language;
-            if (dateKey !== root._dateKey) {
-                root._dateKey = dateKey;
-                root.dateStr = root.formatDate(d);
-                root.verticalDateParts = root.sideDateParts(d);
-            }
-            const hour24 = d.getHours();
-            const displayHour = UiPreferences.useTwelveHourClock ? ((hour24 + 11) % 12) + 1 : hour24;
-            let hStr = displayHour.toString().padStart(2, '0');
-            let mStr = d.getMinutes().toString().padStart(2, '0');
-            root.periodLead = hour24 >= 12 ? "P" : "A";
-            // 转换为整数，驱动数字翻页动画
-            root.h0 = parseInt(hStr[0]);
-            root.h1 = parseInt(hStr[1]);
-            root.m0 = parseInt(mStr[0]);
-            root.m1 = parseInt(mStr[1]);
-        }
+    // Only the active orientation allocates delegates. Fit the measured
+    // face inside the cross axis without feeding animated parent sizes back
+    // into the island's intrinsic width/height.
+    readonly property real fitScale: {
+        const cross = root.vertical ? face.implicitWidth : face.implicitHeight;
+        const scale = Math.min(1, Math.max(1, root.crossSize - 4) / Math.max(1, cross));
+        return root.widthLimit > 0 ? Math.min(scale, root.widthLimit / Math.max(1, face.implicitWidth)) : scale;
+    }
+    implicitWidth: Math.ceil(face.implicitWidth * root.fitScale)
+    implicitHeight: Math.ceil(face.implicitHeight * root.fitScale)
+
+    Loader {
+        id: face
+        anchors.centerIn: parent
+        sourceComponent: root.vertical ? verticalFace : horizontalFace
+        scale: root.fitScale
     }
 
-    Row {
-        id: horizontalClockLayout
+    FontMetrics {
+        id: clockMetrics
 
-        anchors.centerIn: parent
-        spacing: root.hideDate ? 0 : 10
-        visible: !root.vertical
+        font.family: root.clockFamily
+        font.weight: Font.Black
+        font.variableAxes: root.horizontalClockAxes
+        font.pixelSize: root.horizontalFontSize
+        font.features: ({ "tnum": 1 })
+    }
 
-        // --- 左侧日期部分 ---
-        StyledText {
-            text: root.dateStr
-            visible: !root.hideDate
-            color: Appearance.colors.colPrimary
-            font.family: Fonts.ui
-            font.pixelSize: NexusStyle.font.bodySmall
-            font.bold: true
-            anchors.verticalCenter: parent.verticalCenter
-        }
+    // Glyph ink, not the font's nominal point size, determines the baseline.
+    // Some fallback families have tall ascenders or non-tabular numerals.
+    readonly property rect ink: clockMetrics.tightBoundingRect("0123456789:APM")
+    readonly property real glyphHeight: Math.max(1, Math.ceil(root.ink.height)) + 4
+    readonly property real glyphBaseline: Math.round((root.glyphHeight - root.ink.height) / 2 - root.ink.y)
+    readonly property real digitWidth: {
+        let widest = 0;
+        for (let i = 0; i < 10; ++i)
+            widest = Math.max(widest, clockMetrics.advanceWidth(String(i)));
+        return Math.ceil(widest);
+    }
 
-        Item {
-            visible: !root.hideDate
-            width: root.hideDate ? 0 : 8
-            height: root.horizontalFontSize + 2
-            anchors.verticalCenter: parent.verticalCenter
+    Component {
+        id: horizontalFace
 
-            Rectangle {
-                anchors.centerIn: parent
-                width: 2
-                height: 14
-                radius: width / 2
-                color: Appearance.colors.colOutlineVariant
-            }
-        }
-
-        // --- 右侧 Standby 滚动时钟 ---
         Row {
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 5
+            spacing: M3Tokens.spacing.small
+            leftPadding: M3Tokens.spacing.extraSmall
+            rightPadding: leftPadding
 
-            // 小时部分
-            Row {
-                spacing: -1
-
-                RollingDigit {
-                    digitId: "h0"
-                    targetDigit: root.h0
-                    digitColor: root.horizontalDigitColor("h0")
-                }
-
-                RollingDigit {
-                    digitId: "h1"
-                    targetDigit: root.h1
-                    digitColor: root.horizontalDigitColor("h1")
-                }
-            }
-
-            ClockLetter {
-                letterId: "separator"
-                value: ":"
-            }
-
-            // 分钟部分
-            Row {
-                spacing: 1
-
-                RollingDigit {
-                    digitId: "m0"
-                    targetDigit: root.m0
-                    digitColor: root.horizontalDigitColor("m0")
-                }
-
-                RollingDigit {
-                    digitId: "m1"
-                    targetDigit: root.m1
-                    digitColor: root.horizontalDigitColor("m1")
-                }
-            }
-
-            Row {
-                visible: UiPreferences.useTwelveHourClock
+            M3.Label {
+                visible: !root.hideDate
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 0
-
-                ClockLetter {
-                    letterId: "ap"
-                    value: root.periodLead
-                }
-
-                ClockLetter {
-                    letterId: "periodM"
-                    value: "M"
-                }
+                role: "bodySmall"
+                emphasized: true
+                text: root.dateStr
+                color: root.primaryInk
             }
-        }
-    }
-
-    Column {
-        id: verticalClockLayout
-
-        anchors.centerIn: parent
-        spacing: 4
-        visible: root.vertical
-
-        Column {
-            anchors.horizontalCenter: parent.horizontalCenter
-            spacing: 0
-            visible: !root.hideDate
-
-            Repeater {
-                model: root.verticalDateParts
-
-                StyledText {
-                    required property string modelData
-
-                    width: 28
-                    height: 15
-                    text: modelData
-                    color: Appearance.colors.colPrimary
-                    font.family: Fonts.ui
-                    font.pixelSize: NexusStyle.font.bodySmall
-                    font.bold: true
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
-            }
-        }
-
-        Item {
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: 28
-            height: 10
-            visible: !root.hideDate
 
             Rectangle {
-                anchors.centerIn: parent
-                width: 12
-                height: 2
-                radius: height / 2
-                color: Appearance.colors.colOutlineVariant
-            }
-        }
-
-        Column {
-            anchors.horizontalCenter: parent.horizontalCenter
-            spacing: -1
-
-            Text {
-                width: 28
-                height: 20
-                text: String(root.h0) + String(root.h1)
-                renderType: Fonts.renderType
-                font.hintingPreference: Fonts.hintingPreference
-                color: Appearance.colors.colPrimary
-                font.family: root.clockFamily
-                font.pixelSize: NexusStyle.font.titleLarge
-                font.weight: Font.Black
-                font.letterSpacing: -1.5
-                font.variableAxes: root.verticalClockAxes
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
+                visible: !root.hideDate
+                anchors.verticalCenter: parent.verticalCenter
+                width: M3Tokens.size.divider
+                height: Math.min(root.glyphHeight, M3Tokens.dp(14))
+                color: M3Tokens.color.m3outline
             }
 
-            Item {
-                width: 28
-                height: 10
+            Row {
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: M3Tokens.spacing.extraSmall
 
                 Row {
-                    anchors.centerIn: parent
-                    spacing: 4
+                    anchors.verticalCenter: parent.verticalCenter
 
-                    Repeater {
-                        model: 2
+                    ClockGlyph {
+                        digitId: "h0"
+                        value: String(root.h0)
+                    }
 
-                        Rectangle {
-                            required property int index
+                    ClockGlyph {
+                        digitId: "h1"
+                        value: String(root.h1)
+                    }
+                }
 
-                            width: 3
-                            height: 3
-                            radius: width / 2
-                            color: Appearance.colors.colOutlineVariant
-                        }
+                ClockGlyph {
+                    digitId: "separator"
+                    value: ":"
+                    rolling: false
+                }
+
+                Row {
+                    anchors.verticalCenter: parent.verticalCenter
+
+                    ClockGlyph {
+                        digitId: "m0"
+                        value: String(root.m0)
+                    }
+
+                    ClockGlyph {
+                        digitId: "m1"
+                        value: String(root.m1)
+                    }
+                }
+
+                Row {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: root.twelveHour
+
+                    ClockGlyph {
+                        digitId: "ap"
+                        value: root.periodLead
+                        rolling: false
+                    }
+
+                    ClockGlyph {
+                        digitId: "periodM"
+                        value: "M"
+                        rolling: false
+                    }
+                }
+            }
+        }
+    }
+
+    component ClockGlyph: Item {
+        id: glyph
+
+        required property string digitId
+        required property string value
+        property bool rolling: true
+        readonly property color inkColor: root.horizontalDigitColor(glyph.digitId)
+        readonly property real shiftX: root.horizontalDigitValue(glyph.digitId, "x")
+        readonly property real shiftY: root.horizontalDigitValue(glyph.digitId, "y")
+        readonly property real tilt: root.horizontalDigitValue(glyph.digitId, "rotation")
+        readonly property real tiltInset: Math.abs(Math.sin(glyph.tilt * Math.PI / 180)) * width / 2
+        property string previousValue: ""
+        property string lastValue: ""
+        property real progress: 1
+
+        width: glyph.rolling ? root.digitWidth : Math.ceil(clockMetrics.advanceWidth(glyph.value))
+        height: root.glyphHeight + 2 * Math.ceil(Math.abs(glyph.shiftY) + glyph.tiltInset)
+        anchors.verticalCenter: parent.verticalCenter
+
+        function settle() {
+            slide.stop();
+            glyph.progress = 1;
+        }
+
+        onValueChanged: {
+            glyph.settle();
+            glyph.previousValue = glyph.lastValue;
+            glyph.lastValue = glyph.value;
+            if (glyph.rolling && glyph.previousValue && M3Motion.activeFor(glyph) && !M3Motion.reducedMotion)
+                slide.start();
+        }
+        onVisibleChanged: {
+            if (!visible)
+                glyph.settle();
+        }
+
+        M3.SpatialAnim {
+            id: slide
+            target: glyph
+            property: "progress"
+            from: 0
+            to: 1
+            speed: M3Motion.fast
+            schemeOverride: "standard"
+        }
+
+        // A single transition between adjacent samples, including 9 -> 0.
+        // A resting digit has neither a clip nor a strip of nine neighbours.
+        Item {
+            id: viewport
+
+            width: glyph.width + M3Tokens.spacing.extraSmall
+            height: root.glyphHeight
+            anchors.centerIn: parent
+            anchors.horizontalCenterOffset: glyph.shiftX
+            anchors.verticalCenterOffset: glyph.shiftY
+            rotation: glyph.tilt
+            clip: slide.running
+
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: root.glyphBaseline - baselineOffset + (1 - glyph.progress) * viewport.height
+                text: glyph.value
+                font: clockMetrics.font
+                renderType: Fonts.renderType === Text.CurveRendering ? Text.CurveRendering : Text.QtRendering
+                color: glyph.inkColor
+                Accessible.ignored: true
+            }
+
+            Loader {
+                active: slide.running
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: -glyph.progress * viewport.height
+                sourceComponent: Text {
+                    y: root.glyphBaseline - baselineOffset
+                    text: glyph.previousValue
+                    font: clockMetrics.font
+                    renderType: Fonts.renderType === Text.CurveRendering ? Text.CurveRendering : Text.QtRendering
+                    color: glyph.inkColor
+                    Accessible.ignored: true
+                }
+            }
+        }
+    }
+
+    Component {
+        id: verticalFace
+
+        Column {
+            spacing: M3Tokens.spacing.extraSmall
+
+            Column {
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: !root.hideDate
+
+                Repeater {
+                    model: root.hideDate ? [] : root.verticalDateParts
+
+                    M3.Label {
+                        required property string modelData
+                        anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
+                        role: "bodySmall"
+                        emphasized: true
+                        text: modelData
+                        color: root.primaryInk
                     }
                 }
             }
 
-            Text {
-                width: 28
-                height: 20
-                text: String(root.m0) + String(root.m1)
-                renderType: Fonts.renderType
-                font.hintingPreference: Fonts.hintingPreference
-                color: Appearance.colors.colPrimary
-                font.family: root.clockFamily
-                font.pixelSize: NexusStyle.font.titleLarge
-                font.weight: Font.Black
-                font.letterSpacing: -1.5
-                font.variableAxes: root.verticalClockAxes
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: !root.hideDate
+                width: M3Tokens.dp(12)
+                height: M3Tokens.size.divider
+                color: M3Tokens.color.m3outline
             }
 
-            Text {
-                visible: UiPreferences.useTwelveHourClock
-                width: 28
-                height: 15
-                text: root.periodLead + "M"
-                renderType: Fonts.renderType
-                font.hintingPreference: Fonts.hintingPreference
-                color: Appearance.colors.colPrimary
-                font.family: root.clockFamily
-                font.pixelSize: NexusStyle.font.bodyMedium
-                font.weight: Font.Black
-                font.letterSpacing: -2
-                font.variableAxes: root.verticalClockAxes
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
+            RailLabel {
+                text: String(root.h0) + String(root.h1)
             }
-        }
-    }
 
-    // ============================================================
-    // 【核心变化2】定义可复用的滚动数字组件 (Qt 6 内联组件)
-    // ============================================================
-    component RollingDigit: Item {
-        id: digitContainer
+            Row {
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: M3Tokens.spacing.extraSmall
 
-        property string digitId: "h0"
-        property int targetDigit: 0
-        property color digitColor: "white"
-        readonly property real digitXOffset: root.horizontalDigitValue(digitId, "x")
-        readonly property real digitYOffset: root.horizontalDigitValue(digitId, "y")
-        readonly property real digitRotation: root.horizontalDigitValue(digitId, "rotation")
-        readonly property real lineHeight: Math.max(18, root.horizontalFontSize + 2)
+                Repeater {
+                    model: 2
 
-        width: digitText.implicitWidth
-        height: lineHeight
-        clip: true
-        anchors.verticalCenter: parent.verticalCenter
-        transform: [
-            Translate {
-                x: digitContainer.digitXOffset
-                y: digitContainer.digitYOffset
-            },
-            Rotation {
-                angle: digitContainer.digitRotation
-                origin.x: digitContainer.width / 2
-                origin.y: digitContainer.height / 2
-            }
-        ]
-
-        Text {
-            id: digitText
-
-            // 一次性渲染 0-9，通过改变 y 坐标来实现滚动
-            renderType: Fonts.renderType === Text.CurveRendering ? Text.CurveRendering : Text.QtRendering
-            text: "0\n1\n2\n3\n4\n5\n6\n7\n8\n9"
-            color: digitContainer.digitColor
-            font.family: root.clockFamily
-            font.weight: Font.Black
-            font.variableAxes: root.horizontalClockAxes
-            font.pixelSize: root.horizontalFontSize
-            lineHeight: digitContainer.lineHeight
-            lineHeightMode: Text.FixedHeight
-            // 计算 y 轴偏移量
-            y: -digitContainer.targetDigit * digitContainer.lineHeight
-
-            Behavior on y {
-                M3.SpatialAnim {
-                    speed: M3Motion.fast
+                    Rectangle {
+                        width: M3Tokens.dp(3)
+                        height: width
+                        radius: width / 2
+                        color: root.secondaryInk
+                    }
                 }
             }
-        }
-    }
 
-    component ClockLetter: Item {
-        id: letterContainer
-
-        required property string letterId
-        required property string value
-        readonly property real letterXOffset: root.horizontalDigitValue(letterId, "x")
-        readonly property real letterYOffset: root.horizontalDigitValue(letterId, "y")
-        readonly property real letterRotation: root.horizontalDigitValue(letterId, "rotation")
-        readonly property real lineHeight: Math.max(18, root.horizontalFontSize + 2)
-
-        width: letterText.implicitWidth
-        height: lineHeight
-        anchors.verticalCenter: parent.verticalCenter
-        transform: [
-            Translate {
-                x: letterContainer.letterXOffset
-                y: letterContainer.letterYOffset
-            },
-            Rotation {
-                angle: letterContainer.letterRotation
-                origin.x: letterContainer.width / 2
-                origin.y: letterContainer.height / 2
+            RailLabel {
+                text: String(root.m0) + String(root.m1)
             }
-        ]
 
-        Text {
-            id: letterText
-
-            text: letterContainer.value
-            renderType: Fonts.renderType === Text.CurveRendering ? Text.CurveRendering : Text.QtRendering
-            color: root.horizontalDigitColor(letterContainer.letterId)
-            font.family: root.clockFamily
-            font.weight: Font.Black
-            font.variableAxes: root.horizontalClockAxes
-            font.pixelSize: root.horizontalFontSize
-            lineHeight: letterContainer.lineHeight
-            lineHeightMode: Text.FixedHeight
+            RailLabel {
+                visible: root.twelveHour
+                role: "bodyMedium"
+                text: root.periodLead + "M"
+            }
         }
     }
 
-    Component.onDestruction: {
-        clockTimer.stop();
+    component RailLabel: M3.Label {
+        anchors.horizontalCenter: parent.horizontalCenter
+        role: "titleLarge"
+        color: root.primaryInk
+        font.family: root.clockFamily
+        font.weight: Font.Black
+        font.variableAxes: root.verticalClockAxes
+        font.features: ({ "tnum": 1 })
     }
 }

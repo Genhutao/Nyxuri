@@ -1,21 +1,6 @@
 .pragma library
 .import "SpotlightAppRanking.js" as AppRanking
-
-function normalized(value) {
-    return String(value || "").trim().toLocaleLowerCase();
-}
-
-function isWordStart(text, query) {
-    if (text.startsWith(query))
-        return true;
-    for (let index = 1; index < text.length; index += 1) {
-        const previous = text.charAt(index - 1);
-        if ((previous === " " || previous === "-" || previous === "_" || previous === "." || previous
-             === "/") && text.indexOf(query, index) === index)
-            return true;
-    }
-    return false;
-}
+.import "SearchText.js" as SearchText
 
 function appResults(source, query, options) {
     return AppRanking.appResults(source, query, options);
@@ -25,53 +10,86 @@ function clearAppSearchCache() {
     AppRanking.clearAppSearchCache();
 }
 
-function wallpaperPaths(source, query, basename) {
-    const needle = normalized(query);
-    // filter() already returns a fresh array; the extra slice() used to
-    // duplicate the entire candidate list on every wallpaper query.
-    return source.filter(path => path && normalized(basename(path)).indexOf(needle) >= 0).sort((a,b) => {
-        const left = basename(a), right = basename(b);
-        if (needle) {
-            const difference = Number(normalized(right).startsWith(needle)) - Number(normalized(left).startsWith(needle));
-            if (difference) return difference;
-        }
-        return left.localeCompare(right);
-    });
+function compareWallpapers(a, b) {
+    return b.prefix - a.prefix || a.title.localeCompare(b.title) || a.index - b.index;
 }
 
-function catalogScore(entry, needle) {
-    const title = normalized(entry.title);
-    const sourceTitle = normalized(entry.sourceTitle);
+function wallpaperPaths(source, query, basename, options) {
+    const needle = SearchText.normalized(query);
+    const limit = Math.max(0, Math.floor(Number(options && options.limit) || 0));
+    const retained = options && options.retainedId;
+    const matches = [];
+    let keep = false;
+    for (let i = 0; i < source.length; ++i) {
+        const path = source[i];
+        if (!path) continue;
+        const title = basename(path);
+        const offset = needle ? SearchText.normalized(title).indexOf(needle) : 0;
+        if (offset < 0) continue;
+        const item = {path: path, title: title, prefix: Number(offset === 0), index: i};
+        if (!limit) {
+            matches.push(item);
+            continue;
+        }
+        // The unified list only shows a few previews. Keep a small sorted
+        // prefix instead of constructing thumbnail URLs for the entire folder.
+        if (path === retained) keep = true;
+        let pos = matches.length;
+        while (pos > 0 && compareWallpapers(item, matches[pos - 1]) < 0)
+            --pos;
+        if (pos < limit) {
+            matches.splice(pos, 0, item);
+            if (matches.length > limit) matches.pop();
+        }
+    }
+    if (!limit) matches.sort(compareWallpapers);
+    const paths = matches.map(item => item.path);
+    if (keep && !paths.includes(retained)) paths[limit - 1] = retained;
+    return paths;
+}
+
+function catalogScore(entry, needle, terms) {
+    const title = SearchText.normalized(entry.title);
+    const sourceTitle = SearchText.normalized(entry.sourceTitle);
     if (title === needle || sourceTitle === needle) return 4;
     if (title.startsWith(needle) || sourceTitle.startsWith(needle)) return 3;
 
     const aliases = entry.aliases || [];
-    if (isWordStart(title, needle) || isWordStart(sourceTitle, needle))
+    const titleIndex = title.indexOf(needle);
+    const sourceIndex = sourceTitle.indexOf(needle);
+    if (SearchText.isWordStart(title, needle, titleIndex) || SearchText.isWordStart(sourceTitle, needle, sourceIndex))
         return 2;
+    let found = titleIndex >= 0 || sourceIndex >= 0;
+    const fields = terms ? [title, sourceTitle] : null;
     for (let index = 0; index < aliases.length; ++index) {
-        if (isWordStart(normalized(aliases[index]), needle))
-            return 2;
+        const alias = SearchText.normalized(aliases[index]);
+        const offset = alias.indexOf(needle);
+        if (SearchText.isWordStart(alias, needle, offset)) return 2;
+        if (offset >= 0) found = true;
+        if (terms) fields.push(alias);
     }
-    if (title.indexOf(needle) >= 0 || sourceTitle.indexOf(needle) >= 0)
-        return 1;
-    for (let index = 0; index < aliases.length; ++index) {
-        if (normalized(aliases[index]).indexOf(needle) >= 0)
-            return 1;
-    }
+    if (found) return 1;
+    if (terms && terms.every(word => fields.some(field => field.includes(word)))) return 0;
     return -1;
 }
-function matchCatalog(entries, query) {
-    const needle = normalized(query);
+function matchCatalog(entries, query, options) {
+    const needle = SearchText.normalized(query);
     if (!needle) return [];
+    const terms = SearchText.words(needle);
     const matches = [];
     for (let index = 0; index < entries.length; ++index) {
         const entry = entries[index];
-        const score = catalogScore(entry, needle);
+        const score = catalogScore(entry, needle, terms);
         if (score >= 0)
             matches.push({entry: entry, score: score});
     }
     matches.sort((a,b) => b.score - a.score || a.entry.title.localeCompare(b.entry.title)
                        || a.entry.id.localeCompare(b.entry.id));
+    if (options && options.limit > 0 && matches.length > options.limit) {
+        const retained = matches.find(item => item.entry.id === options.retainedId);
+        matches.length = options.limit;
+        if (retained && !matches.includes(retained)) matches[options.limit - 1] = retained;
+    }
     return matches.map(item => item.entry);
 }
 
@@ -85,7 +103,7 @@ function groupCapacity(group, capacities) {
                                   : budgets[group];
 }
 function groupedResults(matches, query, labels, capacities, retainedId) {
-    if (!normalized(query)) return [];
+    if (!SearchText.normalized(query)) return [];
     const results = [];
     groups.forEach(group => {
         const entries = matches[group] || [];

@@ -4,6 +4,7 @@ import qs.commons
 import qs.services
 import qs.ui
 import "../../../commons/SidebarPolicy.js" as SidebarPolicy
+import "QuickSettingsLayout.js" as LayoutMath
 import "../common"
 import qs.ui.m3 as M3
 
@@ -22,27 +23,21 @@ Item {
     readonly property real railInset: ScreenBarLayout.reservation(panelScreen, root.onLeft ? "left" : "right")
     readonly property real topInset: ScreenBarLayout.reservation(panelScreen, "top")
     readonly property real bottomInset: ScreenBarLayout.reservation(panelScreen, "bottom")
-    readonly property real outerMargin: Metrics.popupMargin
+    readonly property real outerMargin: M3Tokens.spacing.large
     readonly property real topClearance: outerMargin + topInset
     readonly property real bottomClearance: outerMargin + bottomInset
     readonly property real leftClearance: outerMargin + (root.onLeft ? railInset : 0)
     readonly property real rightClearance: outerMargin + (root.onLeft ? 0 : railInset)
 
-    readonly property real uiScale: height > 0 ? Math.max(0.75, Math.min(1.0, height / 1300)) : 1.0
-    readonly property real configuredBaseWidth: PersonalizationConfig.sidebarWidth === 420 ? Metrics.sidebarWidthComfortable : PersonalizationConfig.sidebarWidth
+    // Keep type and pointer targets at their configured density. Scale as a
+    // last resort only when the actual output is narrower than the controls.
+    readonly property real uiScale: Math.max(0.5, Math.min(1, sidebarWidth / M3Tokens.dp(272)))
+    readonly property real configuredBaseWidth: PersonalizationConfig.sidebarWidth
     readonly property real sidebarWidth: Math.round(Math.min(configuredBaseWidth, Math.max(0, width - leftClearance - rightClearance)))
-    readonly property real cardGap: Math.round(NexusStyle.spacing.medium * uiScale)
-    property real _availableHeightValue: 0
-    readonly property real availableTotalHeight: _availableHeightValue
-    function refreshAvailableHeight() {
-        root._availableHeightValue = Math.max(0, height - topClearance - bottomClearance);
-    }
-    function scheduleAvailableHeightRefresh() {
-        Qt.callLater(root.refreshAvailableHeight);
-    }
-    onHeightChanged: root.scheduleAvailableHeightRefresh()
-    onTopClearanceChanged: root.scheduleAvailableHeightRefresh()
-    onBottomClearanceChanged: root.scheduleAvailableHeightRefresh()
+    readonly property real cardGap: Math.round(M3Tokens.spacing.medium * uiScale)
+    readonly property real availableTotalHeight: Math.max(0, Math.floor(height - topClearance - bottomClearance))
+    readonly property color panelColor: Qt.alpha(Appearance.m3colors.darkmode ? M3Tokens.color.m3surfaceContainerLowest : M3Tokens.color.m3surfaceContainerLow,
+                                               PersonalizationConfig.sidebarOpacity >= 0 ? PersonalizationConfig.sidebarOpacity : PersonalizationConfig.shellBackgroundOpacity)
 
     readonly property string activeView: WidgetState.sidebarView(root.roleId) || SidebarPolicy.defaultView(root.roleId)
     readonly property string activeSubView: SidebarPolicy.subviewIds(root.roleId).indexOf(root.activeView) >= 0 ? root.activeView : ""
@@ -56,43 +51,38 @@ Item {
             "night": subNightComponent
         })
 
-    // Independent floating card geometry: primarySurface -> secondarySurface -> mediaSurface (bottom)
+    // Reserve useful space for the selected view before sizing the scrollable
+    // grid. On a very short output the detail temporarily replaces the grid.
+    readonly property real minPrimaryHeight: Math.ceil(((quickSettingsLoader.item ? quickSettingsLoader.item.chromeHeight : M3Tokens.dp(88)) + M3Tokens.size.controlM) * uiScale)
+    readonly property real minDetailHeight: Math.ceil(M3Tokens.dp(240) * uiScale)
+    readonly property real mediaBudget: availableTotalHeight - (hasSubView ? minDetailHeight : minPrimaryHeight) - cardGap
+    readonly property real mediaRoom: availableTotalHeight - primaryNaturalHeight - cardGap - (hasSubView ? minDetailHeight + cardGap : 0)
+    readonly property bool showMedia: panelPresented && mediaBudget >= Math.ceil(M3Tokens.dp(124) * uiScale) && !!MediaService.active
     readonly property real mediaHeight: Math.ceil((mediaCard ? mediaCard.implicitHeight : 0) * uiScale)
-    readonly property real primaryNaturalHeight: Math.ceil((quickSettingsLoader.item ? quickSettingsLoader.item.desiredHeight : 430) * uiScale)
-    readonly property real minPrimaryHeight: Math.min(primaryNaturalHeight, Math.max(0, availableTotalHeight - mediaHeight - cardGap))
-    readonly property real secondaryReserve: hasSubView ? Math.min(Math.max(120, secondaryNaturalHeight), Math.max(0, availableTotalHeight - mediaHeight - cardGap * 2 - minPrimaryHeight)) : 0
-    readonly property real targetPrimaryHeight: Math.round(Math.min(primaryNaturalHeight, Math.max(minPrimaryHeight, availableTotalHeight - mediaHeight - cardGap - (hasSubView ? secondaryReserve + cardGap : 0))))
+    readonly property real primaryNaturalHeight: Math.ceil((quickSettingsLoader.item ? quickSettingsLoader.item.desiredHeight : 0) * uiScale)
+    readonly property real secondaryNaturalHeight: Math.ceil((subViewLoader.item && subViewLoader.item.desiredContentHeight > 0 ? subViewLoader.item.desiredContentHeight : M3Tokens.dp(320)) * uiScale)
+    readonly property real columnHeight: Math.max(0, availableTotalHeight - (mediaHeight > 0 ? mediaHeight + cardGap : 0))
+    readonly property var stack: LayoutMath.stack(columnHeight, primaryNaturalHeight, hasSubView ? Math.max(minDetailHeight, secondaryNaturalHeight) : 0, cardGap, minPrimaryHeight, minDetailHeight)
     readonly property real primaryTopY: Math.round(root.topClearance)
-    readonly property real secondaryTopY: Math.round(primaryTopY + root.primaryHeight + cardGap)
-    readonly property real maxSecondaryHeight: Math.max(0, availableTotalHeight - targetPrimaryHeight - mediaHeight - cardGap * 2)
-    readonly property real mediaTopY: Math.round(root.secondaryHeight > 0 ? (secondaryTopY + root.secondaryHeight + cardGap) : (primaryTopY + root.primaryHeight + cardGap))
-    readonly property real secondaryNaturalHeight: Math.ceil((subViewLoader.item && subViewLoader.item.desiredContentHeight > 0 ? subViewLoader.item.desiredContentHeight : 320) * uiScale)
-    property real _targetSecondaryHeightValue: 0
-    readonly property real targetSecondaryHeight: _targetSecondaryHeightValue
-    function refreshTargetSecondaryHeight() {
-        root._targetSecondaryHeightValue = Math.round(hasSubView ? Math.min(maxSecondaryHeight, Math.max(Math.min(120, maxSecondaryHeight), secondaryNaturalHeight)) : 0);
-    }
-    function scheduleTargetSecondaryHeightRefresh() {
-        Qt.callLater(root.refreshTargetSecondaryHeight);
-    }
-    onHasSubViewChanged: root.scheduleTargetSecondaryHeightRefresh()
-    onMaxSecondaryHeightChanged: root.scheduleTargetSecondaryHeightRefresh()
-    onSecondaryNaturalHeightChanged: root.scheduleTargetSecondaryHeightRefresh()
-    onAvailableTotalHeightChanged: root.scheduleTargetSecondaryHeightRefresh()
+    readonly property real secondaryTopY: primaryTopY + (primaryHeight > 0 ? primaryHeight + cardGap : 0)
+    readonly property real maxSecondaryHeight: primaryHeight <= 0 ? columnHeight
+        : Math.max(0, (mediaHeight > 0 ? availableTotalHeight - mediaHeight - cardGap * 2 : columnHeight - cardGap) - primaryHeight)
+    readonly property real mediaTopY: Math.round(secondaryHeight > 0 ? secondaryTopY + secondaryHeight + cardGap : primaryTopY + primaryHeight + cardGap)
+    readonly property real primaryHeight: Math.max(0, Math.min(columnHeight, Math.round(animatedPrimary)))
+    readonly property real secondaryHeight: Math.max(0, Math.min(maxSecondaryHeight, Math.round(animatedSecondary)))
+    property real animatedPrimary: stack.primary
+    property real animatedSecondary: stack.secondary
 
-    property real primaryHeight: targetPrimaryHeight
-    property real secondaryHeight: targetSecondaryHeight
-
-    Behavior on primaryHeight {
-        enabled: root.panelPresented && root.revealProgress >= 0.99
+    Behavior on animatedPrimary {
+        enabled: root.contentOperational && root.revealProgress >= 0.99 && M3Motion.activeFor(root)
         M3.SpatialAnim {
             speed: M3Motion.fast
             schemeOverride: "standard"
         }
     }
 
-    Behavior on secondaryHeight {
-        enabled: root.panelPresented && root.revealProgress >= 0.99
+    Behavior on animatedSecondary {
+        enabled: root.contentOperational && root.revealProgress >= 0.99 && M3Motion.activeFor(root)
         M3.SpatialAnim {
             speed: M3Motion.fast
             schemeOverride: "standard"
@@ -108,7 +98,7 @@ Item {
     property bool presentationOpen: false
     readonly property real revealProgress: revealController.spatialProgress
     readonly property bool contentReady: quickSettingsLoader.status === Loader.Ready && quickSettingsLoader.item !== null && quickSettingsLoader.item.readyForPresentation
-    readonly property bool contentOperational: panelPresented
+    readonly property bool contentOperational: panelPresented && presentationOpen && requestedOpen && presentationAllowed
 
     function preparePresentation() {
         contentRetained = true;
@@ -120,6 +110,17 @@ Item {
             return;
         panelPresented = true;
         presentationOpen = true;
+    }
+
+    function focusDetail() {
+        if (!root.contentOperational || !root.hasSubView || !subViewLoader.item || !secondarySurface.visible)
+            return;
+        const first = subViewLoader.item.nextItemInFocusChain(true);
+        let ancestor = first;
+        while (ancestor && ancestor !== subViewLoader.item)
+            ancestor = ancestor.parent;
+        if (ancestor)
+            first.forceActiveFocus(Qt.TabFocusReason);
     }
 
     function beginClosing() {
@@ -154,8 +155,6 @@ Item {
     }
 
     Component.onCompleted: {
-        root.scheduleAvailableHeightRefresh();
-        root.scheduleTargetSecondaryHeightRefresh();
         if (requestedOpen)
             preparePresentation();
     }
@@ -164,8 +163,6 @@ Item {
         if (requestedOpen) {
             preparePresentation();
         } else {
-            if (mediaCard)
-                mediaCard.closeOutputs();
             beginClosing();
         }
     }
@@ -175,9 +172,21 @@ Item {
             startPresentation();
     }
 
+    Connections {
+        target: PersonalizationConfig
+        function onKeepSidebarsLoadedChanged() {
+            if (!root.requestedOpen && !root.panelPresented && !PersonalizationConfig.keepSidebarsLoaded)
+                root.contentRetained = false;
+        }
+    }
+
     onContentReadyChanged: {
         if (contentReady)
             startPresentation();
+    }
+    onContentOperationalChanged: {
+        if (root.contentOperational && root.hasSubView)
+            Qt.callLater(root.focusDetail);
     }
 
     M3.RevealContainer {
@@ -200,6 +209,10 @@ Item {
         id: primarySurface
 
         active: root.panelPresented
+        enabled: root.contentOperational
+        cardRadius: M3Tokens.shape.extraLargeIncreased
+        surfaceColor: root.panelColor
+        borderWidth: 0
         onLeft: root.onLeft
         slideFromBelow: root.bottomInset > 0
         revealProgress: root.revealProgress
@@ -226,6 +239,14 @@ Item {
         id: secondarySurface
 
         active: root.panelPresented && root.hasSubView && root.secondaryHeight > 0
+        enabled: root.contentOperational
+        onVisibleChanged: {
+            if (visible)
+                Qt.callLater(root.focusDetail);
+        }
+        cardRadius: M3Tokens.shape.extraLargeIncreased
+        surfaceColor: root.panelColor
+        borderWidth: 0
         onLeft: root.onLeft
         slideFromBelow: root.bottomInset > 0
         revealProgress: root.revealProgress
@@ -241,16 +262,19 @@ Item {
             id: subViewLoader
 
             anchors.fill: parent
-            active: root.contentRetained && root.hasSubView
+            active: root.contentRetained && root.panelPresented && root.hasSubView
+            onLoaded: Qt.callLater(root.focusDetail)
             sourceComponent: root.hasSubView ? (root.subViewComponents[root.activeSubView] || null) : null
         }
     }
 
-    // 3. Detached Media Player card (always at the bottom)
+    // 3. Only create the media player while there is an active source.
     FloatingCardSurface {
         id: mediaSurface
 
-        active: root.panelPresented
+        active: root.panelPresented && !!root.mediaCard
+        enabled: root.contentOperational
+        cardRadius: M3Tokens.shape.extraLarge
         onLeft: root.onLeft
         slideFromBelow: root.bottomInset > 0
         revealProgress: root.revealProgress
@@ -259,7 +283,7 @@ Item {
         uiScale: root.uiScale
         borderWidth: mediaCard && mediaCard.hasReadyArt ? 0 : 1
         blurEnabled: !(mediaCard && mediaCard.hasReadyArt)
-        surfaceColor: mediaCard && mediaCard.hasReadyArt ? "transparent" : Appearance.applyAlpha(Appearance.colors.colLayer0Base, PersonalizationConfig.sidebarOpacity >= 0 ? PersonalizationConfig.sidebarOpacity : PersonalizationConfig.shellBackgroundOpacity)
+        surfaceColor: mediaCard && mediaCard.hasReadyArt ? "transparent" : root.panelColor
         x: root.cardX
         y: root.mediaTopY
         width: root.sidebarWidth
@@ -268,7 +292,7 @@ Item {
         Loader {
             id: mediaLoader
             anchors.fill: parent
-            active: root.contentRetained
+            active: root.contentRetained && root.panelPresented && root.showMedia
             sourceComponent: mediaCardComponent
         }
     }
@@ -289,7 +313,7 @@ Item {
         MediaPlayerCard {
             anchors.fill: parent
             activeTracking: root.contentOperational
-            expanded: !PersonalizationConfig.sidebarMediaCardCompact
+            expanded: !PersonalizationConfig.sidebarMediaCardCompact && root.mediaRoom >= Math.ceil(M3Tokens.dp(172) * root.uiScale)
             cardRadius: mediaSurface.cardRadius / root.uiScale
         }
     }
@@ -298,7 +322,7 @@ Item {
         id: subNetworkComponent
         NetworkContent {
             roleId: root.roleId
-            outerPadding: NexusStyle.padding.large
+            outerPadding: M3Tokens.padding.large
             foreground: root.contentOperational
         }
     }
@@ -307,7 +331,7 @@ Item {
         id: subBluetoothComponent
         BluetoothContent {
             roleId: root.roleId
-            outerPadding: NexusStyle.padding.large
+            outerPadding: M3Tokens.padding.large
             foreground: root.contentOperational
         }
     }
@@ -316,7 +340,7 @@ Item {
         id: subIdleComponent
         IdleContent {
             roleId: root.roleId
-            outerPadding: NexusStyle.padding.large
+            outerPadding: M3Tokens.padding.large
             foreground: root.contentOperational
         }
     }
@@ -325,7 +349,7 @@ Item {
         id: subAudioComponent
         AudioContent {
             roleId: root.roleId
-            outerPadding: NexusStyle.padding.large
+            outerPadding: M3Tokens.padding.large
             foreground: root.contentOperational
         }
     }
@@ -334,7 +358,7 @@ Item {
         id: subMicrophoneComponent
         MicrophoneContent {
             roleId: root.roleId
-            outerPadding: NexusStyle.padding.large
+            outerPadding: M3Tokens.padding.large
             foreground: root.contentOperational
         }
     }
@@ -343,7 +367,8 @@ Item {
         id: subNightComponent
         NightModeContent {
             roleId: root.roleId
-            outerPadding: NexusStyle.padding.large
+            outerPadding: M3Tokens.padding.large
+            displayActive: root.contentOperational
         }
     }
 }

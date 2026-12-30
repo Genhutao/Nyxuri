@@ -110,19 +110,22 @@ Item {
 
         ColumnLayout {
             anchors.centerIn: parent
+            width: parent.width
             spacing: M3Tokens.spacing.extraSmall
 
             MaterialSymbol {
                 Layout.alignment: Qt.AlignHCenter
+                visible: root.height >= M3Tokens.dp(80)
                 text: root.emptyPlaceholderIcon
                 iconSize: M3Tokens.dp(32)
                 color: M3Tokens.color.m3onSurfaceVariant
             }
 
             M3.Label {
-                Layout.alignment: Qt.AlignHCenter
+                Layout.fillWidth: true
                 role: "bodySmall"
                 text: root.emptyPlaceholderText
+                wrapMode: Text.Wrap
                 color: M3Tokens.color.m3onSurfaceVariant
                 horizontalAlignment: Text.AlignHCenter
             }

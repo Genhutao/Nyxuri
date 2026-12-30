@@ -72,14 +72,26 @@ Singleton {
             };
         }
 
-        const routeById = {};
-        nextRoutes.forEach(route => routeById[route.id] = route);
-        const breadcrumb = path => path.map((part, i) => root.title(path.slice(0, i + 1).join("."))).join(" → ");
+        // Resolve against this batch. root.title() still points to the old
+        // catalogue until all routes, anchors and actions are ready to publish.
+        const routeById = Object.create(null);
+        for (const route of nextRoutes) {
+            routeById[route.id] = {
+                path: route.path,
+                title: I18n.tr(route.title, route.context)
+            };
+        }
+        const breadcrumb = path => path.map((part, i) => {
+            const route = routeById[path.slice(0, i + 1).join(".")];
+            return route ? route.title : "";
+        }).join(" → ");
         const nextSettings = nextRoutes.map(route => Object.assign({}, route, {
                 route: route.id,
                 anchor: false,
-                title: root.title(route.id),
+                title: routeById[route.id].title,
                 sourceTitle: route.title,
+                description: route.description ? I18n.tr(route.description, route.context) : "",
+                sourceDescription: route.description || "",
                 breadcrumb: breadcrumb(route.path)
             }));
         for (let a = 0; a < PluginRegistry.settingsAnchors.length; ++a) {
@@ -90,7 +102,7 @@ Singleton {
             nextSettings.push(Object.assign({}, anchor, {
                 anchor: true,
                 path: parent.path,
-                title: root.title(anchor.id),
+                title: I18n.tr(anchor.title, anchor.context),
                 sourceTitle: anchor.title,
                 breadcrumb: breadcrumb(parent.path)
             }));
@@ -179,6 +191,14 @@ Singleton {
             root.rebuild();
         }
     }
-    onLanguageChanged: rebuild()
+    // FileView and plugin translations can arrive after the language switch.
+    // Coalesce a dictionary replay into a single update for both consumers.
+    Connections {
+        target: I18n
+        function onRevisionChanged() {
+            Qt.callLater(root.rebuild);
+        }
+    }
+    onLanguageChanged: Qt.callLater(root.rebuild)
     Component.onCompleted: rebuild()
 }

@@ -1,17 +1,16 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Controls.Material
+import QtQuick.Layouts
 import qs.commons
 import qs.services
 import qs.ui
 import qs.commons.i18n
 import "../views"
+import ".."
 import qs.ui.m3 as M3
 
 // Fork & Trim from references/caelestia/modules/launcher/ContentList.qml
-// Exact Caelestia proportions: itemWidth 600, itemHeight 57, spacing 8.
 Item {
     id: root
 
@@ -22,25 +21,36 @@ Item {
     required property real maxHeight
     required property real maxWidth
     property bool loading: false
+    property bool quickKeys: false
+    property bool appsHaveMore: false
+    signal appsMoreRequested
+    property string error: ""
 
     signal selectionRequested(int index)
     signal activationRequested(int index)
     signal revealRequested(int index)
+    signal copyRequested(int index)
+    signal menuClosed
+
+    SpotlightStyle {
+        id: listStyle
+    }
 
     readonly property bool showWallpapers: mode === "wallpapers"
     readonly property int itemWidth: 600
-    readonly property int itemHeight: 57
-    readonly property int itemSpacing: NexusStyle.spacing.small
+    readonly property int itemHeight: listStyle.resultRowHeight
+    readonly property int itemSpacing: listStyle.resultRowSpacing
+    readonly property int pageSize: showWallpapers ? wallpaperList.numItems : Math.max(1, Math.floor((height + itemSpacing) / (itemHeight + itemSpacing)))
     readonly property int maxShown: 8
     readonly property int visibleCount: Math.min(maxShown, results.length)
-    readonly property int listHeight: visibleCount > 0 ? (itemHeight + itemSpacing) * visibleCount - itemSpacing : 0
+    readonly property int listHeight: visibleCount > 0 ? (itemHeight + itemSpacing) * visibleCount - itemSpacing + resultList.bottomSpacer : 0
     readonly property int desiredWidth: showWallpapers ? Math.min(maxWidth, Math.max(itemWidth * 1.2, wallpaperList.implicitWidth)) : Math.min(maxWidth, itemWidth)
     readonly property int desiredHeight: {
         if (showWallpapers)
-            return Math.min(maxHeight, results.length > 0 ? wallpaperList.implicitHeight : emptyState.implicitHeight);
+            return Math.min(maxHeight, results.length > 0 ? wallpaperList.implicitHeight : emptyState.implicitHeight + M3Tokens.padding.large * 2);
         if (results.length === 0)
-            return Math.min(maxHeight, emptyState.implicitHeight);
-        return Math.min(maxHeight, listHeight);
+            return Math.min(maxHeight, emptyState.implicitHeight + M3Tokens.padding.large * 2);
+        return Math.min(maxHeight, listHeight + feedback.height);
     }
 
     implicitWidth: desiredWidth
@@ -59,18 +69,40 @@ Item {
         }
     }
 
+    M3.Label {
+        id: feedback
+        width: parent.width
+        height: visible ? implicitHeight + M3Tokens.padding.small : 0
+        visible: root.error !== "" && root.results.length > 0
+        text: root.error
+        textFormat: Text.PlainText
+        color: M3Tokens.color.m3error
+        role: "bodySmall"
+        elide: Text.ElideRight
+        Accessible.role: Accessible.AlertMessage
+    }
+
     CaelestiaResultList {
         id: resultList
         anchors.fill: parent
+        anchors.topMargin: feedback.height
         visible: !root.showWallpapers && root.results.length > 0
         results: visible ? root.results : []
         selectedIndex: root.selectedIndex
         query: root.query
         fileMode: root.mode === "files"
-        commandList: root.mode === "commands"
+        commandList: ["commands", "actions", "settings", "web", "calculator"].includes(root.mode)
+        quickKeys: root.quickKeys
+        hasMore: root.mode === "apps" && root.appsHaveMore
+        onMoreRequested: root.appsMoreRequested()
+        style: listStyle
+        viewportMaskRadius: M3Tokens.innerRadius(M3Tokens.shape.extraLarge, M3Tokens.padding.large)
+        bottomSpacer: viewportMaskRadius
         onSelectionRequested: idx => root.selectionRequested(idx)
         onActivationRequested: idx => root.activationRequested(idx)
         onRevealRequested: idx => root.revealRequested(idx)
+        onCopyRequested: idx => root.copyRequested(idx)
+        onMenuClosed: root.menuClosed()
     }
 
     EdgeWallpaperList {
@@ -81,48 +113,58 @@ Item {
         results: visible ? root.results : []
         selectedIndex: root.selectedIndex
         maxAvailableWidth: root.maxWidth
+        maxAvailableHeight: root.maxHeight
+        quickKeys: root.quickKeys
         onSelectionRequested: idx => root.selectionRequested(idx)
         onActivationRequested: idx => root.activationRequested(idx)
     }
 
-    Row {
+    RowLayout {
         id: emptyState
         anchors.centerIn: parent
-        spacing: NexusStyle.spacing.medium
-        padding: NexusStyle.padding.large
+        width: Math.max(1, Math.min(root.width - M3Tokens.padding.large * 2, implicitWidth))
+        spacing: M3Tokens.spacing.medium
         visible: root.results.length === 0
 
-        BusyIndicator {
-            anchors.verticalCenter: parent.verticalCenter
+        M3.LoadingIndicator {
             visible: root.loading
             running: visible
-            Material.accent: Appearance.colors.colPrimary
+            size: M3Tokens.size.iconL
+            accessibleName: I18n.tr("Searching…")
         }
 
         MaterialSymbol {
-            anchors.verticalCenter: parent.verticalCenter
             visible: !root.loading
-            text: root.mode === "wallpapers" ? "image" : root.mode === "files" ? "folder_search" : "manage_search"
-            iconSize: NexusStyle.icon.large
-            color: Appearance.m3colors.m3outline
+            text: root.error ? "error" : root.mode === "wallpapers" ? "image" : root.mode === "files" ? "folder_search" : root.mode === "calculator" ? "calculate" : root.mode === "web" ? "travel_explore" : "manage_search"
+            iconSize: M3Tokens.size.iconL
+            color: root.error ? M3Tokens.color.m3error : M3Tokens.color.m3primary
         }
 
-        Column {
-            anchors.verticalCenter: parent.verticalCenter
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            spacing: M3Tokens.spacing.extraSmall
 
-            StyledText {
-                text: root.loading ? I18n.tr("Searching…") : I18n.tr("No results")
-                font.family: Fonts.ui
-                font.pixelSize: NexusStyle.font.titleMedium
-                font.weight: NexusStyle.font.titleWeight
-                color: Appearance.colors.colOnSurface
+            M3.Label {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: root.loading ? I18n.tr("Searching…") : root.mode === "calculator" ? I18n.tr("Calculator") : root.mode === "web" ? I18n.tr("Web search") : root.mode === "files" && !root.query.trim() ? I18n.tr("Search files and folders") : I18n.tr("No results")
+                elide: Text.ElideRight
+                role: "titleMedium"
+                color: M3Tokens.color.m3onSurface
             }
 
-            StyledText {
-                text: root.mode === "wallpapers" ? I18n.tr("No wallpapers match your query") : I18n.tr("Try typing something else, or press Tab to switch mode")
-                font.family: Fonts.ui
-                font.pixelSize: NexusStyle.font.bodySmall
-                color: Appearance.m3colors.m3outline
+            M3.Label {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                visible: !root.loading
+                text: root.error || (root.mode === "calculator" ? I18n.tr("Enter a supported expression") : root.mode === "web" ? I18n.tr("Search the web") : root.mode === "wallpapers" ? I18n.tr("No wallpapers match your query") : I18n.tr("Try typing something else, or press Tab to switch mode"))
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                maximumLineCount: 3
+                elide: Text.ElideRight
+                role: "bodySmall"
+                color: M3Tokens.color.m3onSurfaceVariant
             }
         }
     }

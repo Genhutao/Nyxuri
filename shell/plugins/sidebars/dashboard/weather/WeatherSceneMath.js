@@ -215,6 +215,8 @@ function scenePalette(weatherType, windy, night) {
             particle: "#d3dfff"
         };
     default:
+        if (night)
+            return scenePalette("overcast", false, true);
         return {
             top: "#86a0b5",
             mid: "#bccad5",

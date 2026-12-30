@@ -6,10 +6,12 @@ import QtQuick.Controls.Material
 import Quickshell
 import Quickshell.Wayland
 import qs.commons
+import qs.commons.i18n
 import qs.services
 import qs.ui
 import ".."
 import "../../../commons/SpotlightCommands.js" as Commands
+import "./EdgeRoute.js" as EdgeRoute
 import qs.ui.m3 as M3
 
 // Fork & Trim from references/caelestia/modules/launcher/Wrapper.qml
@@ -33,7 +35,7 @@ PanelWindow {
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
 
     Material.theme: Appearance.m3colors.darkmode ? Material.Dark : Material.Light
-    Material.accent: Appearance.colors.colPrimary
+    Material.accent: M3Tokens.color.m3primary
 
     property string windowPhase: "hidden"
     property real offsetScale: 1 - drawerReveal.spatialProgress
@@ -41,43 +43,49 @@ PanelWindow {
     property string query: ""
     property int selectedResultIndex: 0
     property bool resultsRetained: false
+    onResultsRetainedChanged: {
+        if (!resultsRetained) {
+            appProvider.release();
+            wallpaperProvider.release();
+            searchProvider.release();
+        }
+    }
+    property var pendingActivation: null
+    property string commandError: ""
+    onQueryChanged: commandError = ""
 
     readonly property bool resultsLoaded: contentLoader.item !== null
     readonly property string appsLayout: "list"
     readonly property var resultsPanel: null
     readonly property bool showing: root.windowPhase !== "hidden" && root.visible
-    readonly property int skirtRadius: NexusStyle.rounding.extraLarge
+    readonly property int skirtRadius: M3Tokens.shape.extraLarge
     readonly property real effectiveOpacity: PersonalizationConfig.spotlightOpacity >= 0 ? PersonalizationConfig.spotlightOpacity : PersonalizationConfig.shellBackgroundOpacity
-    readonly property color drawerFillColor: Appearance.applyAlpha(Appearance.m3colors.m3surface, effectiveOpacity)
+    readonly property color drawerFillColor: Appearance.applyAlpha(M3Tokens.color.m3surface, effectiveOpacity)
 
-    readonly property string effectiveMode: {
-        if (root.query.startsWith(">"))
-            return "commands";
-        if (root.query.startsWith("/")) {
-            const m = /^\/([^\s]*)/.exec(root.query);
-            const cmd = m ? m[1].toLowerCase() : "";
-            if (cmd === "wallpaper" || cmd === "wallpapers")
-                return "wallpapers";
-            if (cmd === "files")
-                return "files";
-            if (cmd === "apps")
-                return "apps";
-            return "commands";
-        }
-        return root.mode === "search" ? "apps" : root.mode;
-    }
-    readonly property string providerQuery: {
-        if (root.query.startsWith(">"))
-            return root.query.slice(1);
-        if (root.query.startsWith("/")) {
-            const spaceIdx = root.query.indexOf(" ");
-            return spaceIdx >= 0 ? root.query.slice(spaceIdx + 1) : (effectiveMode === "commands" ? root.query.slice(1) : "");
-        }
-        return root.query;
+    readonly property var route: EdgeRoute.route(mode, query)
+    readonly property string effectiveMode: route.mode
+    readonly property string providerQuery: route.query
+    readonly property bool accepting: showing && windowPhase !== "closing"
+    readonly property string feedback: {
+        if (commandError) return commandError;
+        if (effectiveMode === "files") return fileProvider.error?.message || "";
+        if (effectiveMode === "calculator") return calculator.error;
+        if (["settings", "actions"].includes(effectiveMode)) return searchProvider.error;
+        return "";
     }
 
     readonly property var activeResults: {
         switch (effectiveMode) {
+        case "calculator":
+            return calculator.results;
+        case "settings":
+        case "actions":
+            return searchProvider.results;
+        case "web":
+            return providerQuery.trim() ? [{
+                    id: "web", provider: "web", title: I18n.tr("Search the web for “%1”").arg(providerQuery),
+                    subtitle: SpotlightSearchService.searchEngineName, symbol: "travel_explore"
+                }] : [];
         case "wallpapers":
             return wallpaperProvider.results;
         case "files":
@@ -87,6 +95,21 @@ PanelWindow {
         default:
             return appProvider.results;
         }
+    }
+
+    CalculatorBackend {
+        id: calculator
+        requested: root.accepting && root.effectiveMode === "calculator"
+        query: root.providerQuery
+    }
+
+    SpotlightSearchProvider {
+        id: searchProvider
+        active: root.accepting && ["settings", "actions"].includes(root.effectiveMode)
+        filter: root.effectiveMode === "settings" ? "settings" : "actions"
+        query: active ? root.providerQuery : ""
+        onModeRequested: (mode, query) => root.chooseMode(mode, query)
+        onDeferredRequested: (provider, sourceId, query) => root.defer({provider: provider, sourceId: sourceId})
     }
 
     SpotlightAppProvider {
@@ -131,27 +154,36 @@ PanelWindow {
         const requested = String(value || "").toLowerCase();
         if (requested === "search" || requested === "apps")
             return "apps";
-        if (requested === "wallpapers" || requested === "files" || requested === "commands")
+        if (["wallpapers", "files", "commands", "settings", "actions", "web", "calculator"].includes(requested))
             return requested;
         return "";
     }
 
+    function chooseMode(mode, text) {
+        root.mode = root.normalizedMode(mode) || "apps";
+        root.query = text || "";
+        root.selectedResultIndex = root.activeResults.length ? 0 : -1;
+        if (root.mode === "wallpapers")
+            wallpaperProvider.refresh();
+        if (contentLoader.item)
+            contentLoader.item.focusInput();
+    }
+
     function openSpotlight(requestedMode) {
+        root.pendingActivation = null;
         root.resultsRetained = true;
+        SpotlightSearchService.cancelActivation();
         const target = normalizedMode(requestedMode || "apps") || "apps";
-        if (root.windowPhase === "hidden" || root.windowPhase === "closing")
-            root.query = "";
-        root.mode = target;
-        root.selectedResultIndex = 0;
+        const preserve = root.accepting && ["apps", "wallpapers", "files"].includes(root.effectiveMode) && ["apps", "wallpapers", "files"].includes(target);
+        root.chooseMode(target, preserve ? root.providerQuery : "");
 
         if (root.windowPhase === "open" || root.windowPhase === "opening") {
-            if (contentLoader.item)
-                contentLoader.item.focusInput();
             return true;
         }
 
         root.visible = true;
         root.windowPhase = "opening";
+        drawerReveal.open = true;
         if (target === "wallpapers")
             wallpaperProvider.refresh();
         Qt.callLater(() => {
@@ -162,13 +194,14 @@ PanelWindow {
     }
 
     function openWebMode() {
-        return openSpotlight("apps");
+        return openSpotlight("web");
     }
 
     function requestClose() {
         if (root.windowPhase === "hidden" || root.windowPhase === "closing")
             return false;
         root.windowPhase = "closing";
+        drawerReveal.open = false;
         return true;
     }
 
@@ -178,77 +211,100 @@ PanelWindow {
         return requestClose();
     }
 
-    function runCommand(name) {
-        const entry = Commands.exact(name);
-        if (!entry)
-            return "INVALID_COMMAND";
-        if (entry.kind === "mode") {
-            openSpotlight(entry.value);
-            return "OK";
-        }
-        if (entry.id === "clipboard.open") {
+    function defer(action) {
+        root.pendingActivation = action;
+        root.requestClose();
+    }
+
+    function execute(action) {
+        if (!action)
+            return;
+        if (action.provider === "settings")
+            ActionGateway.requestSettingsSearch(action.sourceId);
+        else if (action.provider === "actions")
+            SpotlightCatalog.execute(action.sourceId);
+        else if (action.provider === "web")
+            SpotlightSearchService.openUrl(SpotlightSearchService.searchUrl(action.query, true));
+        else if (action.provider === "clipboard.open") {
             if (ActionGateway.clipboardHost)
                 ActionGateway.clipboardHost.open();
-            return "OK";
-        }
-        if (entry.id === "theme.light" || entry.id === "theme.dark") {
-            ThemeService.setThemeMode(entry.id === "theme.dark" ? "dark" : "light");
-            return "OK";
-        }
-        if (entry.id === "settings.open") {
+        } else if (action.provider === "settings.open")
             ActionGateway.requestSettingsOpen();
-            return "OK";
-        }
-        return "INVALID_COMMAND";
+        else if (action.provider === "location.open")
+            ActionGateway.requestSettingsOpen("language-region.section.region-weather-location");
+        else if (action.provider === "theme.light" || action.provider === "theme.dark")
+            ThemeService.setThemeMode(action.provider === "theme.dark" ? "dark" : "light");
+    }
+
+    function runCommand(name) {
+        const entry = Commands.exact(name);
+        if (!entry || entry.kind === "override")
+            return "INVALID_COMMAND";
+        if (entry.kind === "mode" || entry.kind === "tool")
+            root.openSpotlight(entry.value);
+        else if (entry.id === "clipboard.open" && !ActionGateway.clipboardHost) {
+            root.commandError = I18n.tr("This result is currently unavailable");
+            return "UNAVAILABLE";
+        } else if (root.accepting)
+            root.defer({provider: entry.id});
+        else
+            root.execute({provider: entry.id});
+        return "OK";
     }
 
     function activateAt(index) {
-        if (index < 0 || index >= root.activeResults.length)
+        if (!root.accepting || index < 0 || index >= root.activeResults.length)
             return;
         const item = root.activeResults[index];
         if (!item)
             return;
 
-        if (root.effectiveMode === "apps") {
+        switch (root.effectiveMode) {
+        case "apps":
             if (appProvider.execute(index))
                 root.requestClose();
-        } else if (root.effectiveMode === "wallpapers") {
+            else if (!item.appObject?.dragOnly)
+                root.commandError = I18n.tr("This result is currently unavailable");
+            break;
+        case "wallpapers":
             if (wallpaperProvider.execute(index))
                 root.requestClose();
-        } else if (root.effectiveMode === "files") {
+            else
+                root.commandError = I18n.tr("This result is currently unavailable");
+            break;
+        case "files":
             fileProvider.execute(index, false);
-        } else if (root.effectiveMode === "commands") {
-            const cmdId = String(item.id || "");
-            const entry = Commands.byId(cmdId);
+            break;
+        case "commands": {
+            const entry = Commands.byId(item.id);
             if (!entry)
                 return;
-            if (entry.kind === "mode") {
-                root.query = "";
-                root.mode = normalizedMode(entry.value) || "apps";
-            } else if (entry.id === "clipboard.open") {
+            if (root.route.arguments && entry.kind !== "tool")
+                root.commandError = I18n.tr("This command does not accept arguments");
+            else if (entry.kind === "mode" || entry.kind === "tool")
+                root.chooseMode(entry.value, root.route.arguments || "");
+            else
+                root.runCommand(entry.slashName);
+            break;
+        }
+        case "web":
+            root.defer({provider: "web", query: root.providerQuery});
+            break;
+        case "calculator":
+            if (calculator.copyResult(index))
                 root.requestClose();
-                if (ActionGateway.clipboardHost)
-                    ActionGateway.clipboardHost.open();
-            } else if (entry.id === "theme.light" || entry.id === "theme.dark") {
-                ThemeService.setThemeMode(entry.id === "theme.dark" ? "dark" : "light");
-                root.requestClose();
-            } else if (entry.id === "settings.open") {
-                root.requestClose();
-                ActionGateway.requestSettingsOpen();
-            } else if (entry.id === "location.open") {
-                root.requestClose();
-                ActionGateway.requestSettingsOpen("language-region.section.region-weather-location");
-            } else if (entry.kind === "tool" && entry.value === "web") {
-                SpotlightSearchService.openUrl(SpotlightSearchService.searchUrl(root.providerQuery || "", true));
-                root.requestClose();
-            }
+            break;
+        case "settings":
+        case "actions":
+            searchProvider.activate(item.id);
+            break;
         }
     }
 
     M3.RevealContainer {
         id: drawerReveal
         controllerOnly: true
-        open: root.windowPhase === "opening" || root.windowPhase === "open"
+        // With motion off, opened/closed update windowPhase synchronously.
         originEdge: "bottom"
         revealMode: "slide"
         fadeOnSlide: false
@@ -268,6 +324,9 @@ PanelWindow {
                 root.mode = "apps";
                 root.selectedResultIndex = 0;
                 root.resultsRetained = false;
+                const action = root.pendingActivation;
+                root.pendingActivation = null;
+                root.execute(action);
             }
         }
     }
@@ -348,11 +407,15 @@ PanelWindow {
                 sourceComponent: EdgeContent {
                     mode: root.effectiveMode
                     query: root.query
+                    providerQuery: root.providerQuery
+                    error: root.feedback
+                    appsHaveMore: appProvider.hasMore
+                    onAppsMoreRequested: appProvider.loadMore()
                     results: root.activeResults
                     selectedIndex: root.selectedResultIndex
-                    maxHeight: Math.max(240, root.height - NexusStyle.padding.extraLarge * 2)
-                    maxWidth: Math.max(400, root.width - NexusStyle.padding.extraLarge * 2 - root.skirtRadius * 2)
-                    loading: root.effectiveMode === "files" && fileProvider.searchState === "loading"
+                    maxHeight: Math.max(0, root.height - M3Tokens.padding.large)
+                    maxWidth: Math.max(0, root.width - Math.min(root.skirtRadius, root.width * 0.04) * 2)
+                    loading: root.effectiveMode === "calculator" ? calculator.loading : root.effectiveMode === "files" && fileProvider.searchState === "loading"
                     onQueryEdited: text => {
                         root.query = text;
                         root.selectedResultIndex = 0;
@@ -362,28 +425,27 @@ PanelWindow {
                         if (count === 0)
                             return;
                         const current = root.selectedResultIndex < 0 ? 0 : root.selectedResultIndex;
-                        root.selectedResultIndex = Math.max(0, Math.min(count - 1, current + delta));
+                        if (root.effectiveMode === "apps" && current + delta >= count - 1)
+                            appProvider.loadMore(current + Math.abs(delta) + 2);
+                        if (root.effectiveMode === "wallpapers" && current + delta >= count - 1)
+                            wallpaperProvider.loadMore(current + Math.abs(delta) + 2);
+                        root.selectedResultIndex = Math.max(0, Math.min(root.activeResults.length - 1, current + delta));
                     }
-                    onSelectionRequested: idx => root.selectedResultIndex = idx
+                    onSelectionRequested: idx => {
+                        root.selectedResultIndex = idx;
+                        if (root.effectiveMode === "wallpapers" && idx >= root.activeResults.length - 2)
+                            wallpaperProvider.loadMore(idx + 4);
+                    }
                     onActivationRequested: idx => root.activateAt(idx)
                     onRevealRequested: idx => fileProvider.execute(idx, true)
+                    onCopyRequested: idx => fileProvider.copyPath(idx)
                     onAccepted: root.activateAt(root.selectedResultIndex)
-                    onModeSelected: targetMode => {
-                        root.query = "";
-                        root.mode = targetMode;
-                        root.selectedResultIndex = 0;
-                        if (targetMode === "wallpapers")
-                            wallpaperProvider.refresh();
-                    }
+                    onModeSelected: targetMode => root.chooseMode(targetMode, "")
                     onModeCycleRequested: delta => {
                         const cycle = ["apps", "wallpapers", "files"];
-                        const cur = Math.max(0, cycle.indexOf(root.effectiveMode));
-                        const next = cycle[(cur + delta + cycle.length) % cycle.length];
-                        root.query = "";
-                        root.mode = next;
-                        root.selectedResultIndex = 0;
-                        if (next === "wallpapers")
-                            wallpaperProvider.refresh();
+                        const cur = cycle.indexOf(root.effectiveMode);
+                        const next = cycle[(Math.max(0, cur) + delta + cycle.length) % cycle.length];
+                        root.chooseMode(next, cur < 0 ? "" : root.providerQuery);
                     }
                     onCloseRequested: root.requestClose()
                 }

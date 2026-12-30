@@ -6,6 +6,8 @@ import qs.commons
 import qs.services
 import qs.ui
 import qs.ui.m3 as M3
+import qs.commons.i18n
+import "InboxNavigation.js" as Inbox
 
 MouseArea {
     id: root
@@ -19,6 +21,12 @@ MouseArea {
     property bool multipleNotifications: notificationCount > 1
     property bool expanded: false
     property bool popup: false
+    property bool keyboardCurrent: false
+    property int selectionId: -1
+    property int selectionHint: 0
+    readonly property var visibleMessages: Inbox.visibleMessages(root.notifications, root.expanded)
+    readonly property int selectedIndex: root.expanded ? Inbox.selectedIndex(visibleMessages, selectionId, selectionHint) : 0
+    readonly property var selectedMessage: visibleMessages[selectedIndex] || null
     property real padding: M3Tokens.padding.medium
     property real dragConfirmThreshold: 70
     property real dismissOvershoot: 20
@@ -29,11 +37,64 @@ MouseArea {
     property real xOffset: dragIndexDiff === 0 ? parentDragDistance : Math.abs(parentDragDistance) > dragConfirmThreshold ? 0 : dragIndexDiff === 1 ? parentDragDistance * 0.3 : dragIndexDiff === 2 ? parentDragDistance * 0.1 : 0
     readonly property bool latestNotificationHasImage: notificationCount > 0 && notifications[notificationCount - 1].image !== ""
 
+    Accessible.role: Accessible.ListItem
+    Accessible.name: [notificationGroup?.appName, selectedMessage?.summary, selectedMessage?.body].filter(Boolean).join(" · ")
+    Accessible.description: I18n.tr("%n notification(s)", root.notificationCount)
+    Accessible.focusable: !root.popup
+    Accessible.selected: root.keyboardCurrent
+    Accessible.onPressAction: root.openSelected()
+
+    function focusTarget() {
+        if (!root.expanded || !root.multipleNotifications)
+            return root;
+        return notificationsColumn.itemAtIndex(root.selectedIndex) || root;
+    }
+
+    function selectMessage(index) {
+        const message = root.visibleMessages[index];
+        if (!message)
+            return false;
+        root.selectionHint = index;
+        root.selectionId = message.notificationId;
+        return true;
+    }
+
+    function selectEdge(last) {
+        return root.selectMessage(last && root.expanded ? root.visibleMessages.length - 1 : 0);
+    }
+
+    function selectGroup() {
+        if (!root.popup && root.dragHost && root.delegateIndex >= 0)
+            root.dragHost.currentIndex = root.delegateIndex;
+    }
+
+    function moveMessage(delta) {
+        return root.expanded && root.selectMessage(root.selectedIndex + delta);
+    }
+
+    function openSelected() {
+        if (!root.selectedMessage)
+            return;
+        if ((!root.expanded && root.multipleNotifications) || !NotificationService.defaultAction(root.selectedMessage))
+            root.toggleExpanded();
+        else
+            NotificationService.invokeDefaultAction(root.selectedMessage.notificationId);
+    }
+
+    onHeightChanged: {
+        if (root.keyboardCurrent && root.dragHost)
+            Qt.callLater(root.dragHost.revealCurrent);
+    }
+
     function isCriticalUrgency(urgency) {
         return urgency === NotificationUrgency.Critical || String(urgency).endsWith("Critical");
     }
 
     function destroyWithAnimation(left = false) {
+        if (destroyAnimation.running)
+            return;
+        // Arrivals during a swipe belong to the new stack and must survive.
+        destroyAnimation.ids = root.notifications.map(notif => notif.notificationId);
         if (root.dragHost)
             root.dragHost.resetDrag();
         dragManager.resetDrag();
@@ -43,8 +104,10 @@ MouseArea {
     }
 
     function toggleExpanded() {
+        root.selectGroup();
         implicitHeightAnim.enabled = !root.multipleNotifications || root.expanded;
         root.expanded = !root.expanded;
+        root.selectEdge(false);
     }
 
     implicitHeight: background.implicitHeight
@@ -57,9 +120,11 @@ MouseArea {
     SequentialAnimation {
         id: destroyAnimation
         property bool left: true
+        property var ids: []
         running: false
         onFinished: {
-            NotificationService.discardNotifications(root.notifications.map(notif => notif.notificationId));
+            background.anchors.leftMargin = Qt.binding(() => root.xOffset);
+            NotificationService.discardNotifications(ids);
         }
         M3.SpatialAnim {
             speed: M3Motion.normal
@@ -76,12 +141,15 @@ MouseArea {
         automaticallyReset: false
         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
         onPressed: mouse => {
+            root.selectGroup();
             if (mouse.button === Qt.RightButton)
                 root.toggleExpanded();
         }
         onClicked: mouse => {
             if (mouse.button === Qt.MiddleButton)
                 root.destroyWithAnimation();
+            else if (mouse.button === Qt.LeftButton && !root.popup)
+                root.openSelected();
             else if (mouse.button === Qt.LeftButton && root.notificationCount === 1)
                 NotificationService.invokeDefaultAction(root.notifications[0].notificationId);
         }
@@ -118,6 +186,15 @@ MouseArea {
         radiusAnimSpeed: M3Motion.fast
         clip: true
         implicitHeight: root.expanded ? row.implicitHeight + root.padding * 2 : Math.min(M3Tokens.dp(80), row.implicitHeight + root.padding * 2)
+
+        M3.FocusIndicator {
+            active: root.keyboardCurrent && (!root.expanded || !root.multipleNotifications)
+            inset: true
+            topLeftRadius: background.topLeftRadius
+            topRightRadius: background.topRightRadius
+            bottomLeftRadius: background.bottomLeftRadius
+            bottomRightRadius: background.bottomRightRadius
+        }
 
         RowLayout {
             id: row
@@ -215,7 +292,7 @@ MouseArea {
                     }
 
                     model: ScriptModel {
-                        values: root.expanded ? root.notifications.slice().reverse().slice(0, 20) : root.notifications.slice().reverse().slice(0, 2)
+                        values: root.visibleMessages
                         objectProp: "notificationId"
                     }
 
@@ -228,6 +305,12 @@ MouseArea {
                         height: implicitHeight
                         notificationObject: modelData
                         expanded: root.expanded
+                        keyboardCurrent: root.keyboardCurrent && index === root.selectedIndex
+                        onSelectedByPointer: {
+                            root.selectGroup();
+                            root.selectMessage(index);
+                        }
+                        onFocusGroup: root.forceActiveFocus(Qt.BacktabFocusReason)
                         onlyNotification: root.notificationCount === 1
                         opacity: (!root.expanded && index === 1 && root.notificationCount > 2) ? 0.5 : 1
                         visible: root.expanded || index < 2

@@ -112,6 +112,10 @@ WeatherInsightCard {
 
         Text {
             text: I18n.tr("Relative humidity")
+            width: Math.min(implicitWidth, Math.max(0, root.width - 64))
+            elide: Text.ElideRight
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: M3Tokens.dp(11)
             renderType: Fonts.renderType
             font.hintingPreference: Fonts.hintingPreference
             color: Appearance.colors.colOnWeatherCardSurfaceVariant
@@ -154,15 +158,15 @@ WeatherInsightCard {
 
     Text {
         anchors.left: parent.left
-        anchors.top: parent.top
+        anchors.verticalCenter: parent.verticalCenter
         anchors.leftMargin: 18
         renderType: Fonts.renderType
         font.hintingPreference: Fonts.hintingPreference
-        anchors.topMargin: 72
+        anchors.verticalCenterOffset: -8
         text: root.animatedHumidityText()
         color: Appearance.colors.colOnWeatherCardSurface
         font.family: Fonts.expressive
-        font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.displayLarge.size)
+        font.pixelSize: Math.min(root.height * 0.27, M3Tokens.scaledSize(M3Tokens.type.baseline.displayLarge.size))
         font.bold: true
     }
 
@@ -194,6 +198,10 @@ WeatherInsightCard {
 
         Text {
             text: I18n.tr("Dew point")
+            width: Math.min(implicitWidth, Math.max(0, root.width - 96))
+            elide: Text.ElideRight
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: M3Tokens.dp(11)
             renderType: Fonts.renderType
             font.hintingPreference: Fonts.hintingPreference
             color: Appearance.colors.colOnWeatherCardSurface

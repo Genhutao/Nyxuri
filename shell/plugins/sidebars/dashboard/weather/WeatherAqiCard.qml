@@ -54,11 +54,12 @@ Item {
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top
-            anchors.topMargin: Math.round(parent.width * 0.17)
+            anchors.topMargin: Math.round(parent.width * 0.20)
             spacing: 8
             z: 2
 
             Item {
+                visible: root.cardSize >= M3Tokens.dp(216)
                 width: 28
                 height: 28
 
@@ -80,6 +81,10 @@ Item {
 
             Text {
                 text: I18n.tr("Air quality")
+                width: Math.min(implicitWidth, root.cardSize * 0.5)
+                elide: Text.ElideRight
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: M3Tokens.dp(11)
                 renderType: Fonts.renderType
                 font.hintingPreference: Fonts.hintingPreference
                 color: root.mutedInk
@@ -107,7 +112,9 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.verticalCenter
             anchors.topMargin: 28
-            width: parent.width * 0.42
+            width: parent.width * 0.56
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: M3Tokens.dp(11)
             horizontalAlignment: Text.AlignHCenter
             renderType: Fonts.renderType
             font.hintingPreference: Fonts.hintingPreference

@@ -7,11 +7,9 @@ import select
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import unittest
-from pathlib import Path
-from tests.utils import REPO_ROOT
+from tests.utils import REPO_ROOT, TempEnv
 
 REPO = REPO_ROOT
 WATCHER = REPO / "shell" / "scripts" / "system" / "super-key-watch.py"
@@ -83,8 +81,8 @@ class WatcherDBusTest(unittest.TestCase):
         except Exception as exc:
             self.skipTest(f"python dbus/gi unavailable: {exc}")
 
-        with tempfile.TemporaryDirectory(prefix="nyxuri-superwatch-") as tmp:
-            tmp_path = Path(tmp)
+        with TempEnv() as sandbox:
+            tmp_path = sandbox.home
             bus_sock = tmp_path / "bus"
             address = f"unix:path={bus_sock}"
             env = os.environ.copy()
@@ -184,18 +182,25 @@ loop.run()
                     [sys.executable, str(WATCHER)],
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
-                    text=True,
+                    bufsize=0,
                     env=env,
                 )
+                self.assertEqual(watcher_proc.args, [sys.executable, str(WATCHER)])
                 assert watcher_proc.stdout
                 lines = []
+                pending = b""
                 deadline = time.monotonic() + 10
                 while time.monotonic() < deadline and "UP" not in lines:
                     r, _, _ = select.select([watcher_proc.stdout], [], [], 0.2)
                     if r:
-                        line = watcher_proc.stdout.readline().strip()
-                        if line:
-                            lines.append(line)
+                        # select sees the pipe, not TextIOWrapper's read-ahead
+                        # buffer. A slow host can deliver DOWN and UP together.
+                        chunk = os.read(watcher_proc.stdout.fileno(), 4096)
+                        if not chunk:
+                            break
+                        *complete, pending = (pending + chunk).split(b"\n")
+                        lines.extend(line.decode("ascii").strip() for line in complete if line.strip())
+                self.assertFalse(pending)
                 self.assertEqual(lines, ["READY", "DOWN", "UP"])
             finally:
                 for proc in (watcher_proc, mock_proc, bus_proc):
@@ -205,6 +210,7 @@ loop.run()
                             proc.wait(timeout=3)
                         except subprocess.TimeoutExpired:
                             proc.kill()
+                            proc.wait(timeout=3)
                 for proc in (watcher_proc, mock_proc, bus_proc):
                     if proc is None:
                         continue

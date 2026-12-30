@@ -1,12 +1,12 @@
 import QtQuick
 import QtQuick.Layouts
-import Qt5Compat.GraphicalEffects
 import Quickshell
 import Quickshell.Services.Notifications
 import qs.commons
 import qs.services
 import qs.ui
 import qs.ui.m3 as M3
+import qs.commons.i18n
 
 Item {
     id: root
@@ -14,6 +14,7 @@ Item {
     property int delegateIndex: -1
     property var notificationObject
     property bool expanded: false
+    property bool keyboardCurrent: false
     property bool onlyNotification: false
     property real fontSize: 12
     property real padding: onlyNotification ? 0 : M3Tokens.padding.small
@@ -25,10 +26,12 @@ Item {
     property real parentDragDistance: dragHost ? dragHost.dragDistance : 0
     property int dragIndexDiff: Math.abs(parentDragIndex - delegateIndex)
     property real xOffset: dragIndexDiff === 0 ? parentDragDistance : Math.abs(parentDragDistance) > dragConfirmThreshold ? 0 : dragIndexDiff === 1 ? parentDragDistance * 0.3 : dragIndexDiff === 2 ? parentDragDistance * 0.1 : 0
-    readonly property var notificationActions: NotificationService.normalActions(notificationObject)
+    readonly property var notificationActions: root.expanded ? NotificationService.normalActions(notificationObject) : []
     readonly property var notificationUrgency: notificationObject ? notificationObject.urgency : NotificationUrgency.Normal
 
     signal dismissGroup(bool left)
+    signal selectedByPointer()
+    signal focusGroup()
 
     function isCriticalUrgency(urgency) {
         return urgency === NotificationUrgency.Critical || String(urgency).endsWith("Critical");
@@ -93,6 +96,7 @@ Item {
         interactive: root.expanded
         automaticallyReset: false
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+        onPressed: root.selectedByPointer()
         onClicked: mouse => {
             if (mouse.button === Qt.MiddleButton)
                 root.destroyWithAnimation();
@@ -149,6 +153,12 @@ Item {
             ? (root.isCriticalUrgency(root.notificationUrgency) ? M3Tokens.color.m3secondaryContainer : M3Tokens.color.m3surfaceContainerHighest)
             : "transparent"
         implicitHeight: root.expanded ? contentColumn.implicitHeight + root.padding * 2 : root.onlyNotification ? notificationBodyText.implicitHeight : summaryRow.implicitHeight
+
+        M3.FocusIndicator {
+            active: root.keyboardCurrent && root.expanded && !root.onlyNotification
+            radius: background.radius
+            inset: true
+        }
 
         ColumnLayout {
             id: contentColumn
@@ -207,7 +217,7 @@ Item {
                     id: notificationBodyText
                     Layout.fillWidth: true
                     role: "bodySmall"
-                    text: root.processedBody()
+                    text: root.onlyNotification || root.expanded ? root.processedBody() : ""
                     textFormat: Text.RichText
                     wrapMode: Text.Wrap
                     maximumLineCount: root.onlyNotification && !root.expanded ? 1 : 2147483647
@@ -216,19 +226,17 @@ Item {
                     onLinkActivated: link => ApplicationService.openUrl(link)
                 }
 
-                Item {
+                Loader {
                     Layout.fillWidth: true
-                    implicitWidth: actionsFlickable.implicitWidth
-                    implicitHeight: actionsFlickable.implicitHeight
-                    opacity: root.expanded ? 1 : 0
-                    visible: root.expanded || opacity > 0
-                    layer.enabled: true
+                    Layout.minimumWidth: 0
+                    active: root.expanded
+                    visible: active
 
-                    StyledFlickable {
+                    sourceComponent: StyledFlickable {
                         id: actionsFlickable
-                        anchors.fill: parent
                         implicitHeight: actionRowLayout.implicitHeight
                         contentWidth: actionRowLayout.implicitWidth
+                        clip: true
                         boundsBehavior: Flickable.StopAtBounds
                         flickableDirection: Flickable.HorizontalFlick
                         showVerticalScrollBar: false
@@ -240,7 +248,16 @@ Item {
 
                             NotificationActionButton {
                                 Layout.fillWidth: true
+                                activeFocusOnTab: root.keyboardCurrent || activeFocus
+                                scrollHost: actionsFlickable
                                 iconName: "close"
+                                accessibleName: I18n.tr("Dismiss")
+                                Keys.onPressed: event => {
+                                    if (event.key === Qt.Key_Backtab || (event.key === Qt.Key_Tab && (event.modifiers & Qt.ShiftModifier))) {
+                                        root.focusGroup();
+                                        event.accepted = true;
+                                    }
+                                }
                                 urgency: root.notificationUrgency
                                 onClicked: root.destroyWithAnimation()
                             }
@@ -251,6 +268,8 @@ Item {
                                 NotificationActionButton {
                                     required property var modelData
                                     Layout.fillWidth: true
+                                    activeFocusOnTab: root.keyboardCurrent || activeFocus
+                                    scrollHost: actionsFlickable
                                     buttonText: modelData.text
                                     urgency: root.notificationUrgency
                                     onClicked: NotificationService.invokeAction(modelData)
@@ -260,10 +279,13 @@ Item {
                             NotificationActionButton {
                                 id: copyButton
                                 Layout.fillWidth: true
+                                activeFocusOnTab: root.keyboardCurrent || activeFocus
+                                scrollHost: actionsFlickable
                                 iconName: "content_copy"
+                                accessibleName: copyIconTimer.running ? I18n.tr("Copied") : I18n.tr("Copy")
                                 urgency: root.notificationUrgency
                                 onClicked: {
-                                    Quickshell.clipboardText = root.notificationObject ? root.notificationObject.body : "";
+                                    Quickshell.clipboardText = root.notificationObject?.body || root.notificationObject?.summary || "";
                                     copyButton.iconName = "inventory";
                                     copyIconTimer.restart();
                                 }
@@ -278,20 +300,6 @@ Item {
                         }
                     }
 
-                    Behavior on opacity {
-                        enabled: M3Motion.activeFor(root)
-                        M3.EffectsAnim {
-                            speed: M3Motion.normal
-                        }
-                    }
-
-                    layer.effect: OpacityMask {
-                        maskSource: Rectangle {
-                            width: actionsFlickable.width
-                            height: actionsFlickable.height
-                            radius: M3Tokens.shape.small
-                        }
-                    }
                 }
 
                 Behavior on opacity {

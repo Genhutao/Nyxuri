@@ -2,6 +2,14 @@
 
 .import "WeatherChartMath.js" as WeatherChartMath
 
+// Nine metric cards share the same geometry before and after lazy creation.
+function detailsLayout(width, minimumCard, rowSpacing) {
+    const columns = width >= 2 * minimumCard + 10 ? 2 : 1;
+    const card = Math.max(0, (width - (columns - 1) * 10) / columns);
+    const rows = Math.ceil(9 / columns);
+    return {columns: columns, card: card, height: card * rows + (rows - 1) * rowSpacing};
+}
+
 function fmtSpeed(ms) {
     return WeatherChartMath.finiteNumber(ms) ? ms.toFixed(1) + " m/s" : "--";
 }

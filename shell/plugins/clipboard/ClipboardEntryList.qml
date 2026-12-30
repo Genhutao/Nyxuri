@@ -18,6 +18,13 @@ RowLayout {
     property bool notesMode: false
     property bool detailsMode: false
     property bool available: true
+    property bool selecting: false
+    property var markedIds: []
+    readonly property bool narrowDetails: detailsMode && width < Math.max(M3Tokens.dp(620), M3Tokens.scaledSize(592))
+    readonly property bool showSplit: detailsMode && !narrowDetails && !selecting
+    readonly property int pageStep: Math.max(1, Math.floor(height / Math.max(M3Tokens.dp(72), M3Tokens.scaledSize(52))))
+    signal markRequested(int idx)
+    signal previewRequested
     property string selectedEntryId: ""
     property bool keyboardNavActive: false
     property bool altHeld: false
@@ -29,8 +36,8 @@ RowLayout {
     property string actionError: ""
     property real _lastListPointerX: -1
     property real _lastListPointerY: -1
-    readonly property real viewportMaskRadius: NexusStyle.rounding.large
-    readonly property real bottomSpacer: NexusStyle.rounding.large + NexusStyle.spacing.small
+    readonly property real viewportMaskRadius: M3Tokens.shape.large
+    readonly property real bottomSpacer: M3Tokens.shape.large + M3Tokens.spacing.small
 
     signal selectRequested(int idx)
     signal activateRequested(int idx, bool keepOpen, bool plainText, bool autoPaste)
@@ -44,6 +51,8 @@ RowLayout {
 
     function setCurrentIndex(idx: int): void {
         listView.currentIndex = idx;
+        if (idx >= 0 && root.keyboardNavActive)
+            listView.positionViewAtIndex(idx, ListView.Contain);
     }
 
     function positionViewAtBeginning(): void {
@@ -52,7 +61,13 @@ RowLayout {
 
     anchors.fill: parent
     visible: !root.notesMode && root.available && root.entries.length > 0
-    spacing: NexusStyle.spacing.medium
+    spacing: M3Tokens.spacing.medium
+    function syncSelection(): void {
+        if (root.visible)
+            root.setCurrentIndex(root.currentIndex);
+    }
+
+    onVisibleChanged: if (visible) Qt.callLater(root.syncSelection)
 
     Item {
         Layout.fillWidth: true
@@ -64,7 +79,7 @@ RowLayout {
             anchors.fill: parent
             clip: true
             readonly property real maskRadius: Math.min(root.viewportMaskRadius, width / 2, height / 2)
-            layer.enabled: true
+            layer.enabled: root.visible && GraphicsInfo.api !== GraphicsInfo.Software
             layer.effect: OpacityMask {
                 maskSource: Rectangle {
                     width: listView.width
@@ -77,8 +92,12 @@ RowLayout {
                     bottomRightRadius: listView.maskRadius
                 }
             }
-            spacing: NexusStyle.spacing.extraSmall
-            model: root.entries
+            spacing: M3Tokens.spacing.extraSmall
+            // Index the JS rows directly, avoiding QVariantList conversion for nested files.
+            model: root.visible ? root.entries.length : 0
+            onHeightChanged: if (root.keyboardNavActive) Qt.callLater(root.syncSelection)
+            onWidthChanged: if (root.keyboardNavActive) Qt.callLater(root.syncSelection)
+            reuseItems: true
             boundsBehavior: Flickable.StopAtBounds
             keyNavigationEnabled: false
             highlightFollowsCurrentItem: false
@@ -96,8 +115,8 @@ RowLayout {
             }
 
             highlight: Rectangle {
-                radius: NexusStyle.rounding.large
-                color: Appearance.colors.colSecondaryContainer
+                radius: M3Tokens.shape.large
+                color: M3Tokens.color.m3secondaryContainer
                 y: listView.currentItem ? listView.currentItem.y : 0
                 width: listView.width
                 height: listView.currentItem ? listView.currentItem.height : 0
@@ -117,22 +136,27 @@ RowLayout {
             }
 
             delegate: ClipboardItemCard {
-                required property var modelData
                 width: listView.width
-                entry: modelData
+                entry: root.entries[index] || null
                 selected: ListView.isCurrentItem
+                selecting: root.selecting
+                markOrder: root.markedIds.indexOf(entryId) + 1
                 quickIndex: index + 1
                 altHeld: root.altHeld
                 compactMode: !root.detailsMode
                 hoverEnabled: !root.keyboardNavActive
                 actionRunning: root.actionRunning
-                actionForThis: root.actionEntryId !== "" && root.actionEntryId === String(modelData?.id || "")
+                actionForThis: root.actionEntryId !== "" && root.actionEntryId === entryId
                 actionState: root.actionState
                 canPaste: root.canPaste
                 onHoveredIndex: idx => root.hoverIndexRequested(idx)
                 onClicked: keepOpen => {
                     root.selectRequested(index);
-                    if (!root.detailsMode)
+                    if (root.selecting)
+                        root.markRequested(index);
+                    else if (root.narrowDetails)
+                        root.previewRequested();
+                    else if (!root.detailsMode)
                         root.activateRequested(index, keepOpen, false, !keepOpen);
                 }
                 onDoubleClicked: keepOpen => {
@@ -170,7 +194,7 @@ RowLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.preferredWidth: 1.25
-        visible: root.detailsMode && root.available && root.entries.length > 0
+        visible: root.visible && root.showSplit && root.entries.length > 0
         active: visible
 
         sourceComponent: ClipboardPreviewPane {

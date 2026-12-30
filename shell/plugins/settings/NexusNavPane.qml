@@ -5,7 +5,9 @@ import QtQuick.Layouts
 import qs.commons
 import qs.commons.i18n
 import qs.ui
+import qs.ui.m3 as M3
 import "components"
+import "SettingsSearchIndex.js" as SearchIndex
 
 // Master navigation pane (Caelestia Nexus NavPane on M3Tokens):
 // - Pure borderless pill search bar on top with live SpotlightCatalog filtering
@@ -25,88 +27,78 @@ ColumnLayout {
     property int _keyboardNavIndex: -1
 
     readonly property bool searchActive: searchBar.text.trim().length > 0
-    readonly property string searchQuery: searchBar.text.trim().toLowerCase()
+    readonly property string searchQuery: searchBar.text.trim()
+    readonly property bool searchFocused: searchBar.inputFocused
+    readonly property int selectionIndex: root.searchActive ? root._searchSelectedIndex
+        : root._keyboardNavIndex >= 0 ? root._keyboardNavIndex : root.currentIndex
 
     signal routeActivated(int index)
     signal searchEntryActivated(var entry)
 
+    // Keep the two presentations in one virtual list. The row remembers
+    // which model it came from while ListView recycles delegates.
     readonly property var navModel: {
+        const searching = root.searchActive;
+        const entries = searching ? root.filteredSearchResults : root.routes;
         const rows = [];
-        let previousGroup = null;
-        for (let index = 0; index < root.routes.length; ++index) {
-            const route = root.routes[index];
-            const groupStart = route.group !== previousGroup;
+        for (let i = 0; i < entries.length; ++i) {
+            const entry = entries[i];
+            const groupStart = i === 0 || (!searching && entry.group !== entries[i - 1].group);
             rows.push({
-                route: route,
-                routeIndex: index,
-                groupStart: groupStart
+                entry: entry,
+                search: searching,
+                first: groupStart,
+                last: i === entries.length - 1 || (!searching && entry.group !== entries[i + 1].group)
             });
-            previousGroup = route.group;
-        }
-        for (let position = 0; position < rows.length; ++position) {
-            const next = rows[position + 1];
-            rows[position].first = position === 0 || rows[position].groupStart === true;
-            rows[position].last = position === rows.length - 1 || (next !== undefined && next.groupStart === true);
         }
         return rows;
     }
 
-    readonly property var filteredSearchResults: {
-        const q = root.searchQuery;
-        if (q.length === 0)
-            return [];
-        const source = Array.isArray(root.searchEntries) ? root.searchEntries : [];
-        const scored = [];
-        for (let i = 0; i < source.length; ++i) {
-            const entry = source[i];
-            if (!entry)
-                continue;
-            const title = String(entry.title || "").toLowerCase();
-            const sourceTitle = String(entry.sourceTitle || "").toLowerCase();
-            const desc = String(entry.description || "").toLowerCase();
-            const crumb = String(entry.breadcrumb || "").toLowerCase();
-            const aliases = Array.isArray(entry.aliases) ? entry.aliases.map(a => String(a || "").toLowerCase()) : [];
-
-            let score = 0;
-            if (title === q || sourceTitle === q)
-                score = 100;
-            else if (title.indexOf(q) === 0 || sourceTitle.indexOf(q) === 0)
-                score = 80;
-            else if (title.indexOf(q) >= 0 || sourceTitle.indexOf(q) >= 0)
-                score = 60;
-            else if (aliases.some(a => a === q))
-                score = 55;
-            else if (aliases.some(a => a.indexOf(q) >= 0))
-                score = 40;
-            else if (desc.indexOf(q) >= 0)
-                score = 30;
-            else if (crumb.indexOf(q) >= 0)
-                score = 20;
-
-            if (score > 0) {
-                if (!entry.anchor)
-                    score += 5;
-                scored.push({
-                    entry: entry,
-                    score: score
-                });
-            }
-        }
-        scored.sort((a, b) => {
-            if (b.score !== a.score)
-                return b.score - a.score;
-            return String(a.entry.title || "").localeCompare(String(b.entry.title || ""));
-        });
-        return scored.slice(0, 30).map(item => item.entry);
-    }
+    readonly property var searchIndex: root.searchActive ? SearchIndex.indexSettings(root.searchEntries) : []
+    readonly property var filteredSearchResults: root.searchActive ? SearchIndex.search(root.searchIndex, root.searchQuery) : []
 
     onSearchQueryChanged: {
+        root._keyboardNavIndex = -1;
         root._searchSelectedIndex = 0;
-        navList.contentY = 0;
+    }
+    onRoutesChanged: root._keyboardNavIndex = -1
+    onCurrentIndexChanged: root._keyboardNavIndex = -1
+    onSelectionIndexChanged: Qt.callLater(root.revealSelection)
+    onFilteredSearchResultsChanged: {
+        if (root._searchSelectedIndex >= root.filteredSearchResults.length)
+            root._searchSelectedIndex = 0;
     }
 
     function focusSearch(): void {
-        searchBar.focusInput();
+        searchBar.focusInput(true);
+    }
+
+    function focusSelection(): void {
+        if (root.searchActive || !root.navModel.length) {
+            searchBar.focusInput();
+            return;
+        }
+        root._keyboardNavIndex = -1;
+        root.revealSelection();
+        navList.forceActiveFocus(Qt.BacktabFocusReason);
+    }
+
+    function revealSelection(): void {
+        const index = root.selectionIndex;
+        if (!navList.visible || index < 0 || index >= navList.count)
+            return;
+        navList.cancelFlick();
+        navList.currentIndex = index;
+        // ListView's beginning/end helpers ignore the visual margins. Keep
+        // the focused card and its full focus ring clear of both fades.
+        const item = navList.currentItem;
+        if (!item)
+            return;
+        const edge = Math.min(navList.fadeHeight, Math.max(0, (navList.height - item.height) / 2));
+        if (index === 0 || item.y < navList.contentY + edge)
+            navList.contentY = item.y - edge;
+        else if (item.y + item.height > navList.contentY + navList.height - edge)
+            navList.contentY = item.y + item.height + edge - navList.height;
     }
 
     function clearSearch(): void {
@@ -115,52 +107,33 @@ ColumnLayout {
     }
 
     function handleMoveHighlight(delta): void {
-        if (root.searchActive) {
-            const count = root.filteredSearchResults.length;
-            if (count === 0)
-                return;
-            root._searchSelectedIndex = (root._searchSelectedIndex + delta + count) % count;
-            Qt.callLater(() => root.ensureSearchRowVisible(root._searchSelectedIndex));
+        const count = root.navModel.length;
+        if (!count)
             return;
-        }
-        const count = root.routes.length;
-        if (count === 0)
-            return;
-        const base = root._keyboardNavIndex >= 0 ? root._keyboardNavIndex : root.currentIndex;
-        root._keyboardNavIndex = (base + delta + count) % count;
-        const row = navRepeater.itemAt(root._keyboardNavIndex);
-        if (row)
-            root.ensureRowVisible(row);
+        const next = (root.selectionIndex + delta + count) % count;
+        if (root.searchActive)
+            root._searchSelectedIndex = next;
+        else
+            root._keyboardNavIndex = next;
+        root.revealSelection();
     }
 
-    function handleAcceptResult(): void {
-        if (root.searchActive) {
-            const item = root.filteredSearchResults[root._searchSelectedIndex];
-            if (item)
-                root.searchEntryActivated(item);
-            return;
-        }
-        if (root._keyboardNavIndex >= 0 && root._keyboardNavIndex < root.routes.length) {
-            root.routeActivated(root._keyboardNavIndex);
-            root._keyboardNavIndex = -1;
-        }
+    function moveToEdge(last): void {
+        const edge = last ? root.navModel.length - 1 : 0;
+        root.handleMoveHighlight(edge - root.selectionIndex);
     }
 
-    function ensureRowVisible(row): void {
+    function activateRow(index): void {
+        const row = root.navModel[index];
         if (!row)
             return;
-        const top = row.mapToItem(navList.contentItem, 0, 0).y;
-        const bottom = top + row.height;
-        if (top < navList.contentY)
-            navList.contentY = top;
-        else if (bottom > navList.contentY + navList.height)
-            navList.contentY = bottom - navList.height;
-    }
-
-    function ensureSearchRowVisible(index): void {
-        const row = searchRepeater.itemAt(index);
-        if (row)
-            root.ensureRowVisible(row);
+        if (row.search) {
+            root._searchSelectedIndex = index;
+            root.searchEntryActivated(row.entry);
+        } else {
+            root._keyboardNavIndex = -1;
+            root.routeActivated(index);
+        }
     }
 
     spacing: M3Tokens.spacing.large
@@ -171,7 +144,10 @@ ColumnLayout {
         Layout.fillWidth: true
         placeholderText: I18n.tr("Search settings")
         onMoveHighlight: delta => root.handleMoveHighlight(delta)
-        onAcceptResult: root.handleAcceptResult()
+        onAcceptResult: {
+            if (root.searchActive || root._keyboardNavIndex >= 0)
+                root.activateRow(root.selectionIndex);
+        }
         onEscapePressed: {
             if (root.searchActive)
                 root.clearSearch();
@@ -185,88 +161,73 @@ ColumnLayout {
 
         Layout.fillWidth: true
         Layout.fillHeight: true
+        visible: count > 0
+        activeFocusOnTab: visible
         clip: true
-        contentWidth: width
-        contentHeight: root.searchActive ? searchColumn.implicitHeight : navColumn.implicitHeight
+        reuseItems: true
+        keyNavigationEnabled: false
+        animateAppearance: false
         boundsBehavior: Flickable.StopAtBounds
         topMargin: M3Tokens.padding.large
         bottomMargin: M3Tokens.padding.large
+        spacing: M3Tokens.spacing.extraSmall
+        highlightMoveDuration: 0
+        highlightResizeDuration: 0
+        highlightRangeMode: ListView.ApplyRange
+        preferredHighlightBegin: fadeHeight
+        preferredHighlightEnd: height - fadeHeight
+        model: root.navModel
 
-        ColumnLayout {
-            id: navColumn
-
-            visible: !root.searchActive
-            width: navList.width
-            spacing: M3Tokens.spacing.extraSmall
-
-            Repeater {
-                id: navRepeater
-
-                model: root.navModel
-
-                NexusNavRow {
-                    id: navRow
-
-                    required property int index
-                    required property var modelData
-
-                    Layout.fillWidth: true
-                    Layout.topMargin: navRow.index !== 0 && navRow.modelData.groupStart === true ? M3Tokens.spacing.medium : 0
-                    active: root.showActiveIndicator && root.currentIndex === navRow.modelData.routeIndex
-                    highlighted: root._keyboardNavIndex === navRow.modelData.routeIndex
-                    title: navRow.modelData.route.title
-                    description: navRow.modelData.route.description
-                    icon: navRow.modelData.route.icon
-                    first: navRow.modelData.first
-                    last: navRow.modelData.last
-                    onActivated: {
-                        root._keyboardNavIndex = -1;
-                        root.routeActivated(navRow.modelData.routeIndex);
-                    }
-                    onActiveChanged: {
-                        if (active)
-                            root.ensureRowVisible(navRow);
-                    }
-                }
-            }
+        onModelChanged: Qt.callLater(root.revealSelection)
+        onHeightChanged: Qt.callLater(root.revealSelection)
+        onVisibleChanged: {
+            if (visible)
+                Qt.callLater(root.revealSelection);
         }
 
-        ColumnLayout {
-            id: searchColumn
+        delegate: FocusScope {
+            id: cell
 
-            visible: root.searchActive
+            required property int index
+            required property var modelData
+            readonly property var entry: cell.modelData.entry
+
             width: navList.width
-            spacing: M3Tokens.spacing.extraSmall
+            height: navRow.implicitHeight + (cell.index > 0 && cell.modelData.first ? M3Tokens.spacing.medium : 0)
 
-            Repeater {
-                id: searchRepeater
+            NexusNavRow {
+                id: navRow
 
-                model: root.searchActive ? root.filteredSearchResults : []
-
-                NexusNavRow {
-                    required property int index
-                    required property var modelData
-
-                    Layout.fillWidth: true
-                    active: false
-                    highlighted: root._searchSelectedIndex === index
-                    title: modelData.title || ""
-                    description: modelData.anchor ? (modelData.breadcrumb || "") : (modelData.description || modelData.breadcrumb || "")
-                    icon: modelData.icon || "settings"
-                    first: index === 0
-                    last: index === root.filteredSearchResults.length - 1
-                    onActivated: {
-                        root._searchSelectedIndex = index;
-                        root.searchEntryActivated(modelData);
-                    }
-                }
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                focus: true
+                active: !cell.modelData.search && root.showActiveIndicator && root.currentIndex === cell.index
+                highlighted: cell.modelData.search ? root.selectionIndex === cell.index
+                    : searchBar.inputFocused && root._keyboardNavIndex === cell.index
+                title: cell.entry.title || ""
+                description: cell.entry.anchor ? (cell.entry.breadcrumb || "") : (cell.entry.description || cell.entry.breadcrumb || "")
+                icon: cell.entry.icon || "settings"
+                first: cell.modelData.first
+                last: cell.modelData.last
+                onActivated: root.activateRow(cell.index)
+                onMoveRequested: delta => root.handleMoveHighlight(delta)
+                onEdgeRequested: last => root.moveToEdge(last)
             }
+        }
+    }
 
+    Loader {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        active: root.searchActive && root.filteredSearchResults.length === 0
+        visible: active
+
+        sourceComponent: Item {
             ColumnLayout {
-                Layout.fillWidth: true
-                Layout.topMargin: M3Tokens.spacing.extraLargeIncreased
+                width: parent.width
+                anchors.centerIn: parent
                 spacing: M3Tokens.spacing.small
-                visible: root.searchActive && root.filteredSearchResults.length === 0
 
                 MaterialSymbol {
                     Layout.alignment: Qt.AlignHCenter
@@ -282,6 +243,16 @@ ColumnLayout {
                     color: M3Tokens.color.m3onSurfaceVariant
                     font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyMedium.size)
                     elide: Text.ElideRight
+                }
+
+                M3.Button {
+                    Layout.alignment: Qt.AlignHCenter
+                    variant: "text"
+                    text: I18n.tr("Clear search")
+                    onClicked: {
+                        root.clearSearch();
+                        root.focusSearch();
+                    }
                 }
             }
         }

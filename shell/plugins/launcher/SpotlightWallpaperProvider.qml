@@ -36,15 +36,19 @@ Item {
         };
     }
 
+    function release() {
+        root.filteredPaths = [];
+        root.loadedCount = 0;
+        wallpaperResultModel.clear();
+        root.results = [];
+    }
+
     function rebuild() {
         if (!active)
             return;
         const wp = ActionGateway.wallpaperHost;
         if (!wp || !StateProjection.isEnabled("wallpaper")) {
-            root.filteredPaths = [];
-            root.loadedCount = 0;
-            wallpaperResultModel.clear();
-            root.results = [];
+            root.release();
             return;
         }
         const basenameFn = (wp && wp.basename) ? wp.basename : (p => p.split("/").pop());
@@ -57,7 +61,7 @@ Item {
     }
 
     function loadMore(minimumCount) {
-        if (!root.hasMore)
+        if (!active || !root.hasMore)
             return false;
         const needle = String(root.query || "").trim().toLocaleLowerCase();
         const requested = Math.max(root.loadedCount + root.pageSize, Number(minimumCount) || 0);
@@ -88,7 +92,8 @@ Item {
     function execute(index) {
         const result = root.results[index];
         const wp = ActionGateway.wallpaperHost;
-        if (!result || !wp || wp.busy)
+        if (!active || !result || !wp || wp.busy || !StateProjection.isEnabled("wallpaper")
+            || !(wp.wallpapers || []).includes(result.path))
             return false;
         return wp.setWallpaper(result.path);
     }

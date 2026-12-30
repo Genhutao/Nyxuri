@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import Qt5Compat.GraphicalEffects
 import qs.commons
+import qs.commons.i18n
 import qs.services
 import qs.ui
 import ".."
@@ -16,14 +17,17 @@ Item {
 
     required property var results
     required property int selectedIndex
+    required property SpotlightStyle style
     property string query: ""
     property bool fileMode: false
     property bool commandList: false
     property bool unifiedSearch: false
     property bool controlHeld: false
+    property bool quickKeys: false
+    property bool hasMore: false
     property bool keyboardNavActive: false
     property bool _pointerSelecting: false
-    property real viewportMaskRadius: NexusStyle.rounding.large
+    property real viewportMaskRadius: M3Tokens.shape.large
     property real bottomSpacer: 0
 
     onSelectedIndexChanged: {
@@ -34,17 +38,52 @@ Item {
     signal selectionRequested(int index)
     signal activationRequested(int index)
     signal revealRequested(int index)
+    signal copyRequested(int index)
+    signal moreRequested
     signal menuOpened
     signal menuClosed
 
     readonly property int count: listView.count
+
+    // The menu is shared and created on demand. Bind actions to the original
+    // path so an asynchronous result refresh cannot open a different file.
+    Loader {
+        id: contextMenu
+        active: false
+        property string path: ""
+        readonly property int row: active ? root.results.findIndex(item => item.id === path) : -1
+        onLoaded: item.popup()
+        sourceComponent: Menu {
+            parent: listView
+            onOpened: root.menuOpened()
+            onClosed: {
+                root.menuClosed();
+                contextMenu.active = false;
+            }
+            MenuItem {
+                text: I18n.tr("Open")
+                enabled: contextMenu.row >= 0
+                onTriggered: root.activationRequested(contextMenu.row)
+            }
+            MenuItem {
+                text: I18n.tr("Show in file manager")
+                enabled: contextMenu.row >= 0
+                onTriggered: root.revealRequested(contextMenu.row)
+            }
+            MenuItem {
+                text: I18n.tr("Copy path")
+                enabled: contextMenu.row >= 0
+                onTriggered: root.copyRequested(contextMenu.row)
+            }
+        }
+    }
 
     ListView {
         id: listView
         anchors.fill: parent
         clip: true
         readonly property real maskRadius: Math.min(root.viewportMaskRadius, width / 2, height / 2)
-        layer.enabled: true
+        layer.enabled: visible && GraphicsInfo.api !== GraphicsInfo.Software
         layer.effect: OpacityMask {
             maskSource: Rectangle {
                 width: listView.width
@@ -57,9 +96,9 @@ Item {
                 bottomRightRadius: listView.maskRadius
             }
         }
-        spacing: NexusStyle.spacing.small
+        spacing: root.style.resultRowSpacing
         model: root.results
-        currentIndex: root.selectedIndex
+        currentIndex: count ? root.selectedIndex : -1
         boundsBehavior: Flickable.StopAtBounds
         keyNavigationEnabled: false
         interactive: !LauncherState.externalDragActive
@@ -67,6 +106,18 @@ Item {
         preferredHighlightEnd: height
         highlightRangeMode: ListView.ApplyRange
         highlightFollowsCurrentItem: false
+        function checkLoadMore() {
+            if (!visible || !root.hasMore || contentY <= 0 || contentHeight - contentY - height > root.style.resultRowHeight * 3)
+                return;
+            const y = contentY;
+            const before = count;
+            root.moreRequested();
+            if (root.results.length > before) {
+                listView.forceLayout();
+                listView.contentY = y;
+            }
+        }
+        onContentYChanged: if (root.hasMore) Qt.callLater(listView.checkLoadMore)
         footer: Item {
             width: listView.width
             height: root.bottomSpacer
@@ -77,15 +128,24 @@ Item {
             flickable: listView
         }
 
-        // Authentic Caelestia fluid tracking highlight (m3onSurface @ 8%)
+        // Keep one tracking selection behind the row content.
         highlight: Rectangle {
-            radius: NexusStyle.rounding.large
-            color: Appearance.m3colors.m3onSurface
-            opacity: Appearance.interaction.hoverStateLayerOpacity
+            radius: listView.maskRadius
+            color: M3Tokens.color.m3secondaryContainer
             y: listView.currentItem ? listView.currentItem.y : 0
             width: listView.width
             height: listView.currentItem ? listView.currentItem.height : 0
             visible: listView.currentItem !== null && root.selectedIndex >= 0
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.leftMargin: M3Tokens.padding.extraSmall
+                anchors.verticalCenter: parent.verticalCenter
+                width: M3Tokens.size.focusRingOuter
+                height: Math.min(parent.height / 2, M3Tokens.size.iconM)
+                radius: width / 2
+                color: M3Tokens.color.m3primary
+            }
 
             Behavior on y {
                 M3.SpatialAnim {
@@ -118,12 +178,15 @@ Item {
 
         delegate: ExpressiveListItem {
             width: listView.width
+            height: root.style.resultRowHeight
+            cornerRadius: listView.maskRadius
             selected: index === root.selectedIndex
             query: root.query
             fileMode: root.fileMode
             commandList: root.commandList
             unifiedSearch: root.unifiedSearch
             controlHeld: root.controlHeld
+            quickKeys: root.quickKeys
             hoverEnabled: !root.keyboardNavActive
             onSelectionRequested: idx => {
                 root._pointerSelecting = true;
@@ -133,8 +196,11 @@ Item {
             }
             onActivationRequested: idx => root.activationRequested(idx)
             onRevealRequested: idx => root.revealRequested(idx)
-            onMenuOpened: root.menuOpened()
-            onMenuClosed: root.menuClosed()
+            onMenuRequested: idx => {
+                if (!root.fileMode || !root.results[idx]) return;
+                contextMenu.path = root.results[idx].id;
+                contextMenu.active = true;
+            }
         }
     }
 

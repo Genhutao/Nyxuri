@@ -462,7 +462,7 @@ Item {
 
     WeatherSceneBackdrop {
         anchors.fill: parent
-        palette: root.palette()
+        sceneColors: root.palette()
         scrollProgress: root.scrollProgress
     }
 

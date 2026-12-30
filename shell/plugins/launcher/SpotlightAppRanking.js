@@ -1,11 +1,8 @@
 .pragma library
 .import "../../commons/SpotlightAppOrder.js" as AppOrder
+.import "SearchText.js" as SearchText
 
 var normalizedAppFields = new WeakMap();
-
-function normalized(value) {
-    return String(value || "").trim().toLocaleLowerCase();
-}
 
 function clearAppSearchCache() {
     normalizedAppFields = new WeakMap();
@@ -24,41 +21,30 @@ function searchFields(app, stats) {
         stats.keywordListsJoined += 1;
     }
     const fields = {
-        name: normalized(app.name),
-        genericName: normalized(app.genericName),
-        keywords: normalized(Array.from(app.keywords || []).join(" ")),
-        id: normalized(app.id)
+        name: SearchText.normalized(app.name),
+        genericName: SearchText.normalized(app.genericName),
+        keywords: SearchText.normalized(Array.from(app.keywords || []).join(" ")),
+        id: SearchText.normalized(app.id)
     };
     normalizedAppFields.set(app, fields);
     return fields;
 }
 
-function isWordStart(text, query) {
-    if (text.startsWith(query))
-        return true;
-    for (let index = 1; index < text.length; index += 1) {
-        const previous = text.charAt(index - 1);
-        if ((previous === " " || previous === "-" || previous === "_" || previous === "." || previous
-             === "/") && text.indexOf(query, index) === index)
-            return true;
-    }
-    return false;
-}
-
 function subsequencePenalty(text, query) {
+    if (query.length > text.length)
+        return -1;
     let queryIndex = 0;
     let firstIndex = -1;
     let lastIndex = -1;
-    for (let index = 0; index < text.length && queryIndex < query.length; index += 1) {
-        if (text.charAt(index) !== query.charAt(queryIndex))
-            continue;
+    while (queryIndex < query.length) {
+        const index = text.indexOf(query.charAt(queryIndex), lastIndex + 1);
+        if (index < 0)
+            return -1;
         if (firstIndex < 0)
             firstIndex = index;
         lastIndex = index;
         queryIndex += 1;
     }
-    if (queryIndex !== query.length)
-        return -1;
     return Math.max(0, lastIndex - firstIndex - query.length + 1);
 }
 
@@ -69,16 +55,16 @@ function fieldScore(text, needle, weight) {
         return 5000 + weight;
     if (text.startsWith(needle))
         return 4000 + weight - Math.min(99, text.length - needle.length);
-    if (isWordStart(text, needle))
-        return 3000 + weight;
     const substringIndex = text.indexOf(needle);
+    if (SearchText.isWordStart(text, needle, substringIndex))
+        return 3000 + weight;
     if (substringIndex >= 0)
         return 2000 + weight - Math.min(99, substringIndex);
     const penalty = subsequencePenalty(text, needle);
     return penalty >= 0 ? 1000 + weight - Math.min(99, penalty) : -1;
 }
 
-function appScore(app, needle, stats) {
+function appScore(app, needle, stats, terms) {
     if (needle === "")
         return 0;
     const fields = searchFields(app, stats);
@@ -87,6 +73,20 @@ function appScore(app, needle, stats) {
     best = Math.max(best, fieldScore(fields.genericName, needle, 60));
     best = Math.max(best, fieldScore(fields.keywords, needle, 40));
     best = Math.max(best, fieldScore(fields.id, needle, 20));
+    // Rank whole phrases first. A complete set of words across fields beats
+    // a loose subsequence, but never overrides a literal substring.
+    if (terms && best < 1500) {
+        let titleHits = 0;
+        for (let i = 0; i < terms.length; ++i) {
+            const term = terms[i];
+            if (fields.name.includes(term))
+                titleHits++;
+            else if (!fields.genericName.includes(term) && !fields.keywords.includes(term)
+                     && !fields.id.includes(term))
+                return best;
+        }
+        return 1500 + Math.round(100 * titleHits / terms.length);
+    }
     return best;
 }
 
@@ -147,12 +147,13 @@ function copyCandidate(target, source, stats) {
 function appResults(source, query, options) {
     const settings = options || {};
     const order = settings.order;
-    const history = settings.history;
+    const history = settings.history || {};
     const now = settings.now;
     const limit = settings.limit;
     const retainedId = settings.retainedId;
     const stats = settings.stats;
-    const needle = normalized(query);
+    const needle = SearchText.normalized(query);
+    const terms = SearchText.words(needle);
     const bounded = typeof limit === "number" && isFinite(limit) && limit > 0;
     const capacity = bounded ? Math.max(1, Math.floor(limit)) : 0;
     if (stats) {
@@ -174,14 +175,14 @@ function appResults(source, query, options) {
         source.forEach((app, sourceIndex) => {
             if (!app) return;
             if (stats) stats.appScoreCalls += 1;
-            const score = appScore(app, needle, stats);
+            const score = appScore(app, needle, stats, terms);
             if (score < 0) return;
             const id = String(app.id);
             probe.app = app;
             probe.id = id;
             probe.title = String(app.name || app.id);
             probe.score = score;
-            probe.usageScore = AppOrder.usageScore(selectedOrder, history && history[id], now);
+            probe.usageScore = selectedOrder === "name" ? 0 : AppOrder.usageScore(selectedOrder, history[id], now);
             probe.sourceIndex = sourceIndex;
             if (id === String(retainedId || "")
                     && (!retained || compareAppCandidates(probe, retained, stats) < 0))
@@ -213,7 +214,7 @@ function appResults(source, query, options) {
     source.forEach((app, sourceIndex) => {
         if (!app) return;
         if (stats) stats.appScoreCalls += 1;
-        const score = appScore(app, needle, stats);
+        const score = appScore(app, needle, stats, terms);
         if (score < 0) return;
         next.push({provider: "apps", id: String(app.id), title: String(app.name || app.id),
             subtitle: String(app.genericName || app.comment || app.id || ""),

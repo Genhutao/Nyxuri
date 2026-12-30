@@ -100,12 +100,34 @@ Item {
         root.currentSection = "widget";
     }
 
+    // The tray's search anchor lives in its per-instance options. Resolve
+    // the selected bar without changing the active profile or its layout.
+    function trayEditorUid() {
+        let fallback = "";
+        for (const zone of ["left", "middle", "right"]) {
+            const lane = PersonalizationConfig.laneEntries(zone);
+            for (const entry of lane) {
+                const members = entry.widgetId === "capsuleGroup" ? PersonalizationConfig.capsuleMembers(entry) : [entry];
+                for (const member of members) {
+                    if (!member || member.widgetId !== "tray" || !member.uid)
+                        continue;
+                    if (entry.enabled !== false && member.enabled !== false)
+                        return member.uid;
+                    if (!fallback)
+                        fallback = member.uid;
+                }
+            }
+        }
+        return fallback;
+    }
+
     function openSearchPath(path, serial) {
         const section = path.length ? path[0] : "";
         const island = section === "island" || section === "island-clock";
+        const targetId = SettingsSearch.searchTarget ? String(SettingsSearch.searchTarget.id) : "";
+        const tray = targetId === "bar.modules.tray";
         if (searchRequestSerial !== serial) {
             searchRequestSerial = serial;
-            const targetId = SettingsSearch.searchTarget ? String(SettingsSearch.searchTarget.id) : "";
             if (targetId === "bar.appearance.capsules")
                 root.barTab = "style";
             else if (targetId.indexOf("bar.modules.") === 0)
@@ -114,7 +136,18 @@ Item {
                 root.barTab = "behavior";
             else
                 root.barTab = "layout";
-            root.currentSection = island ? "island" : "overview";
+            const uid = tray ? root.trayEditorUid() : "";
+            if (uid)
+                root.openWidgetEditor(uid);
+            else
+                root.currentSection = island ? "island" : "overview";
+        }
+        if (tray) {
+            if (root.currentSection !== "widget" || widgetEditorLoader.status === Loader.Error)
+                return "unavailable";
+            if (widgetEditorLoader.status !== Loader.Ready || !widgetEditorLoader.item)
+                return "loading";
+            return widgetEditorLoader.item.widgetId === "tray" ? "ready" : "cancelled";
         }
         if (island !== (root.currentSection === "island"))
             return "cancelled";
@@ -306,6 +339,7 @@ Item {
     Loader {
         id: widgetEditorLoader
 
+        onLoaded: SettingsSearch.retrySearch()
         anchors.fill: parent
         active: root.currentSection === "widget"
         visible: active

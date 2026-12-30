@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
+import json
 import os
+import selectors
 import re
 import shutil
 import stat
@@ -97,7 +99,9 @@ def probe(state_dir, cache_dir, paste_script):
 def backup_delete(undo_dir, entry_id, out_path):
     if not private_dir(undo_dir):
         return 1
-    if os.path.dirname(os.path.abspath(out_path)) != os.path.abspath(undo_dir):
+    if os.path.abspath(out_path) != os.path.join(os.path.abspath(undo_dir), "last.bin"):
+        return 1
+    if not valid_entry_id(entry_id) or entry_id.startswith("-"):
         return 1
     cliphist = which("cliphist")
     if not cliphist:
@@ -108,12 +112,20 @@ def backup_delete(undo_dir, entry_id, out_path):
         return 1
     if result.returncode != 0:
         return 1
+    if not result.stdout:
+        return 1
+    temp_path = None
     try:
-        fd = os.open(out_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        fd, temp_path = tempfile.mkstemp(prefix=".undo-", dir=undo_dir)
         with os.fdopen(fd, "wb") as handle:
             handle.write(result.stdout)
-            os.fchmod(handle.fileno(), 0o600)
+        os.replace(temp_path, out_path)
     except OSError:
+        if temp_path:
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
         return 1
     return 0
 
@@ -163,7 +175,34 @@ def undo_delete(undo_dir, max_items, file_path):
     return 0
 
 
-def clear_cache(cache_dir):
+def expire_undo(undo_dir, cutoff_ms):
+    """Only unlink our own last.bin, and never a newer delete's backup."""
+    try:
+        cutoff_ns = int(cutoff_ms) * 1_000_000 + 999_999
+        directory = os.open(undo_dir, os.O_DIRECTORY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return 0
+    except (ValueError, TypeError, OSError):
+        return 1
+    try:
+        folder = os.fstat(directory)
+        if folder.st_uid != os.getuid() or stat.S_IMODE(folder.st_mode) & 0o077:
+            return 1
+        target = os.stat("last.bin", dir_fd=directory, follow_symlinks=False)
+        if not stat.S_ISREG(target.st_mode) or target.st_uid != os.getuid():
+            return 1
+        if target.st_mtime_ns <= cutoff_ns:
+            os.unlink("last.bin", dir_fd=directory)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return 1
+    finally:
+        os.close(directory)
+    return 0
+
+
+def clear_cache(cache_dir, undo_dir=None):
     cliphist = which("cliphist")
     if not cliphist:
         return 127
@@ -185,7 +224,7 @@ def clear_cache(cache_dir):
                 pass
     except OSError:
         pass
-    return 0
+    return expire_undo(undo_dir, time.time_ns() // 1_000_000) if undo_dir else 0
 
 
 def inspect_image(cache_dir, entry_id, cache_path):
@@ -231,18 +270,118 @@ def inspect_image(cache_dir, entry_id, cache_path):
     return 0
 
 
+
+MAX_JOIN_COUNT = 32
+MAX_JOIN_BYTES = 1024 * 1024
+MAX_ENTRY_BYTES = 256 * 1024
+
+
+def read_entry(cliphist, entry_id, deadline):
+    """Read a single cliphist pipe with both a time and a byte limit."""
+    if time.monotonic() >= deadline:
+        raise TimeoutError
+    with subprocess.Popen(
+        [cliphist, "decode", entry_id],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    ) as process:
+        try:
+            data = bytearray()
+            with selectors.DefaultSelector() as selector:
+                selector.register(process.stdout, selectors.EVENT_READ)
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not selector.select(remaining):
+                        raise TimeoutError
+                    chunk = os.read(process.stdout.fileno(), 65536)
+                    if not chunk:
+                        break
+                    if len(data) + len(chunk) > MAX_ENTRY_BYTES:
+                        raise OverflowError
+                    data.extend(chunk)
+            if process.wait(timeout=max(0, deadline - time.monotonic())):
+                raise OSError
+            return data.decode("utf-8")
+        finally:
+            if process.poll() is None:
+                process.kill()
+
+
+def join_text(raw):
+    """Validate the complete request before returning any text. Never publish here."""
+    request = json.loads(raw.decode("utf-8"))
+    if not isinstance(request, dict) or set(request) != {"items", "separator"}:
+        raise ValueError
+    items, separator = request["items"], request["separator"]
+    if separator not in ("\n", " ", ", ") or not isinstance(items, list) or not 1 <= len(items) <= MAX_JOIN_COUNT:
+        raise ValueError
+    ids = set()
+    for item in items:
+        if not isinstance(item, dict) or len(item) != 1:
+            raise ValueError
+        entry = item.get("id")
+        if "id" in item:
+            if not isinstance(entry, str) or not re.fullmatch(r"[0-9]{1,20}", entry) or entry in ids:
+                raise ValueError
+            ids.add(entry)
+        elif not isinstance(item.get("text"), str) or len(item["text"]) > 8000:
+            raise ValueError
+
+    deadline = time.monotonic() + 5
+    cliphist = which("cliphist") if ids else ""
+    if ids and not cliphist:
+        raise OSError
+    parts = []
+    size = len(separator) * (len(items) - 1)
+    for item in items:
+        text = read_entry(cliphist, item["id"], deadline) if "id" in item else item["text"]
+        if not text or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", text):
+            raise UnicodeError
+        size += len(text.encode("utf-8"))
+        if size > MAX_JOIN_BYTES:
+            raise OverflowError
+        parts.append(text)
+    return separator.join(parts)
+
+
+def prepare_join():
+    # A pin can take up to 6 bytes per UTF-16 unit in JSON. No payload,
+    # preview, decoded text or external stderr belongs in diagnostics.
+    request_limit = 2 * MAX_JOIN_BYTES
+    try:
+        raw = sys.stdin.buffer.read(request_limit + 1)
+        if len(raw) > request_limit:
+            return 3
+        output = join_text(raw)
+        sys.stdout.buffer.write(json.dumps(output, ensure_ascii=False).encode("utf-8"))
+    except (TimeoutError, subprocess.TimeoutExpired):
+        return 6
+    except OverflowError:
+        return 3
+    except OSError:
+        return 4
+    except UnicodeError:
+        return 5
+    except (ValueError, RecursionError):
+        return 2
+    return 0
+
+
 def main(argv):
     if len(argv) < 2:
         return 2
     command = argv[1]
+    if command == "prepare-join" and len(argv) == 2:
+        return prepare_join()
     if command == "probe" and len(argv) >= 5:
         return probe(argv[2], argv[3], argv[4])
     if command == "backup-delete" and len(argv) >= 5:
         return backup_delete(argv[2], argv[3], argv[4])
     if command == "undo-delete" and len(argv) >= 5:
         return undo_delete(argv[2], argv[3], argv[4])
-    if command == "clear" and len(argv) >= 3:
-        return clear_cache(argv[2])
+    if command == "expire-undo" and len(argv) == 4:
+        return expire_undo(argv[2], argv[3])
+    if command == "clear" and len(argv) in (3, 4):
+        return clear_cache(argv[2], argv[3] if len(argv) == 4 else None)
     if command == "inspect-image" and len(argv) >= 5:
         return inspect_image(argv[2], argv[3], argv[4])
     return 2

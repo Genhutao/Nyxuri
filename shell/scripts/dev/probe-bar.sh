@@ -10,9 +10,11 @@ for arg in "$@"; do
     case ${arg} in
         --json) json_mode=true ;;
         --session) mode=session ;;
+        --sway) mode=sway ;;
         --weston) mode=weston ;;
         -h | --help)
-            sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+            printf '%s\n' 'Usage: probe-bar.sh [--json] [--sway | --weston | --session]' \
+                'Auto selects a private Sway (layer shell), Weston, then the current session.'
             exit 0
             ;;
         *)
@@ -38,7 +40,7 @@ mkdir -p "${runtime}" "${tmp}/home" "${tmp}/config" "${tmp}/data" "${tmp}/state"
 chmod 700 "${runtime}"
 
 qs_pid=""
-weston_pid=""
+compositor_pid=""
 sni_pid=""
 bus_pid=""
 
@@ -51,8 +53,8 @@ cleanup() {
     if [[ -n ${sni_pid} ]]; then
         kill "${sni_pid}" 2>/dev/null || true
     fi
-    if [[ -n ${weston_pid} ]]; then
-        kill -- -"${weston_pid}" 2>/dev/null || kill "${weston_pid}" 2>/dev/null || true
+    if [[ -n ${compositor_pid} ]]; then
+        kill -- -"${compositor_pid}" 2>/dev/null || kill "${compositor_pid}" 2>/dev/null || true
     fi
     if [[ -n ${bus_pid} ]]; then
         kill "${bus_pid}" 2>/dev/null || true
@@ -81,16 +83,44 @@ export QT_QPA_PLATFORMTHEME=""
 unset NIRI_SOCKET DISPLAY NYXURI_ORIGINAL_CACHE_HOME NYXURI_SHELL_GENERATED_HOME
 
 if [[ ${mode} == auto ]]; then
-    if command -v weston >/dev/null 2>&1; then
+    # Quickshell PanelWindow requires layer-shell to exercise edge anchoring.
+    # An xdg-toplevel fallback can report a synthetic 500x500 window on Weston.
+    if command -v sway >/dev/null 2>&1; then
+        mode=sway
+    elif command -v weston >/dev/null 2>&1; then
         mode=weston
     elif [[ -n ${WAYLAND_DISPLAY:-} ]]; then
         mode=session
     else
-        skip "no Wayland compositor (install weston or run --session in a graphical session)"
+        skip "no Wayland compositor (install sway or weston, or run --session in a graphical session)"
     fi
 fi
 
 case ${mode} in
+    sway)
+        command -v sway >/dev/null 2>&1 || skip "sway is not installed"
+        export XDG_RUNTIME_DIR="${runtime}" QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software
+        unset SWAYSOCK WAYLAND_DISPLAY WAYLAND_SOCKET
+        printf '%s\n' 'xwayland disable' 'output * mode 1440x900@60Hz' >"${tmp}/sway.conf"
+        WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1 \
+            setsid sway -c "${tmp}/sway.conf" >"${tmp}/sway.log" 2>&1 &
+        compositor_pid=$!
+        for _ in {1..100}; do
+            for socket in "${runtime}"/wayland-*; do
+                if [[ -S ${socket} ]]; then
+                    export WAYLAND_DISPLAY="${socket##*/}"
+                    break 2
+                fi
+            done
+            kill -0 "${compositor_pid}" 2>/dev/null || break
+            sleep 0.1
+        done
+        if [[ -z ${WAYLAND_DISPLAY:-} ]]; then
+            printf 'error: private sway did not start\n' >&2
+            tail -n 20 "${tmp}/sway.log" >&2 || true
+            exit 3
+        fi
+        ;;
     weston)
         command -v weston >/dev/null 2>&1 || skip "weston is not installed"
         export XDG_RUNTIME_DIR="${runtime}"
@@ -99,10 +129,10 @@ case ${mode} in
         export QT_QUICK_BACKEND=software
         setsid weston --backend=headless --renderer=pixman --no-config \
             --socket=nyxuri-probe-bar --idle-time=0 >"${tmp}/weston.log" 2>&1 &
-        weston_pid=$!
+        compositor_pid=$!
         for _ in $(seq 1 100); do
             [[ -e "${runtime}/nyxuri-probe-bar" ]] && break
-            kill -0 "${weston_pid}" 2>/dev/null || {
+            kill -0 "${compositor_pid}" 2>/dev/null || {
                 printf 'error: private weston did not start\n' >&2
                 tail -n 20 "${tmp}/weston.log" >&2 || true
                 exit 3

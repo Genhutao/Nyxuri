@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import qs.commons
 import qs.ui
 import qs.ui.m3 as M3
+import qs.commons.i18n
 
 M3.Surface {
     id: root
@@ -19,6 +20,9 @@ M3.Surface {
     radius: M3Tokens.resolvedRadius(M3Tokens.shape.full, width, height)
     animateRadius: false
     surfaceColor: M3Tokens.color.m3surfaceContainerHighest
+    Accessible.role: Accessible.Button
+    Accessible.name: root.expanded ? I18n.tr("Collapse notifications") : I18n.tr("Expand notifications")
+    Accessible.onPressAction: root.clicked()
 
     M3.StateLayer {
         id: stateLayer
