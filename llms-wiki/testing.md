@@ -12,10 +12,10 @@ TempEnv 把 HOME 指向 tmpdir、建目录骨架、override `XDG_*` 环境变量
 `engine.reset_event_sink()`），并拦截会写宿主主题的子进程调用，防止跨测试泄漏。
 反例：早期测试把实仓库 `plugins/niri/config.kdl` 写成桩文件——已修。
 
-## 本地测试为主，轻量架构 CI 兜底
+## 本地测试与可选的架构 CI
 
-测试与静态检查以本地执行为主；GitHub Actions 只跑 `ubuntu-latest` + Python 3.12 + Node 22 上稳定可跑的轻量门禁
-（`.github/workflows/tests.yml`）：
+本仓库默认在本地执行测试与静态检查。上游的架构检查及 Wiki 同步定义以未启用的模板保存在
+`.github/workflow-templates/`。架构检查模板 `tests.yml` 适用于 `ubuntu-latest`、Python 3.12 及 Node 22。
 - **静态与架构门禁**：`compileall`、扫描/探针脚本 `bash -n`、`tests.test_architecture` + `tests.test_check` +
   `tests.test_ai_specs`。
 - **便携契约套件**：`tests.deploy.test_host_contract` / `test_manifest` / `test_repos` / `test_sources` /
