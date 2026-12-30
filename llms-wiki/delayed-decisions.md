@@ -25,6 +25,8 @@
 
 | 事项 | 原触发 | 实际 |
 |---|---|---|
+| 跨机方案与本机编辑 | 方案只表达选择，目标机可能有自己的配置与旧槽位 | `profile plan` 同时验证待重放与显式替换的槽位。空文件账本不代表可以按蓝图删除文件，损坏记录必须在写入前报错。无法确认归属的个人文件保留或提示备份，直接 `use` 的显式选择语义不变。 |
+| Shell 诊断导出和监听器 | 写入和退出都可能先于异步回调 | 诊断文件由 FileView 的 `onSaved` 报告成功，写入结束前拒绝重复导出。有 `setpriv` 时插件目录监听跟随 Shell 退出，缺少时保留按用户和目录限定的旧监听清理。 |
 | **CLI 菜单与流程分离** | 阶段二职责收束 | `cli.py` 保留命令路由，`nyxuri/tui/` 管交互面板，`nyxuri/host/workflows.py` 管安装与更新编排 |
 | **形态槽位轴与底版继承** | 形态差异细粒度化、按需局部替换 | **已落地**（R0-2 并轨为形态字段）。`atomic_replace_item` 支持底版继承；`manifest.toml` 在 `[forms]` 单节声明槽位轴（如 Niri 的 `effects` 与 `glow` 均为独立热插拔轴，无需重载全部配置）。详见 [forms](forms.md) 与 [manifest-schema](manifest-schema.md) |
 | **子目录分组**（deploy/state/modules 子包） | >28 文件 或 某子领域 >5 文件 | **已做**（2026-12-23 收敛）：引擎按 `system → state → deploy → host → ops → tui/cli` 单向分层；高层宿主/快照/整装编排放 `host/`，`ops.py` 为纯服务层，包级 DAG 与函数内 import 由 `tests/test_architecture.py` 钉死。 |

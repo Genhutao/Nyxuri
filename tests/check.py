@@ -172,7 +172,14 @@ def plan_commands(paths: Iterable[str], *, fast: bool = False) -> list[list[str]
             need_compileall = True
             add_unit("tests/test_architecture.py")
 
+        if (path.startswith(("nyxuri/studio/", "shell/commons/assets/scenes/"))
+                or path in ("nyxuri/deploy/profiles.py", "nyxuri/cli.py")):
+            add_unit("tests/deploy/test_profiles.py", "tests/deploy/test_studio_bundle.py")
+
         if path.startswith("nyxuri/deploy/") or path.startswith("plugins/"):
+            if path in ("nyxuri/deploy/profiles.py", "nyxuri/deploy/forms.py",
+                        "nyxuri/deploy/engine.py", "nyxuri/deploy/apply.py"):
+                add_unit("tests/deploy/test_profile_replay.py")
             add_unit(
                 "tests/deploy/test_deploy.py",
                 "tests/test_plugin_model.py",
@@ -210,8 +217,9 @@ def plan_commands(paths: Iterable[str], *, fast: bool = False) -> list[list[str]
                     "tests/deploy/test_mango_adaptation.py",
                     "tests/deploy/test_hardware.py",
                 )
-            if path == "nyxuri/deploy/engine.py":
-                add_unit("tests/deploy/test_shell_units.py", "tests/deploy/test_forms.py")
+            if path in ("nyxuri/deploy/engine.py", "nyxuri/deploy/ownership.py"):
+                add_unit("tests/deploy/test_shell_units.py", "tests/deploy/test_forms.py",
+                         "tests/deploy/test_profiles.py", "tests/deploy/test_ownership_restore.py")
             if path == "nyxuri/deploy/atomic.py":
                 add_unit(
                     "tests/deploy/test_hardware.py",
@@ -355,6 +363,8 @@ def plan_commands(paths: Iterable[str], *, fast: bool = False) -> list[list[str]
                 add_discover("tests/shell")
         elif path.startswith("packaging/"):
             add_unit("tests/packaging/test_packaging.py")
+            if path == "packaging/portable.py":
+                add_unit("tests/packaging/test_portable.py", "tests/deploy/test_profiles.py")
         elif _is_live_doc_or_harness(path):
             add_unit("tests/test_ai_specs.py")
         elif path in ("tests/check.py", "tests/test_check.py"):

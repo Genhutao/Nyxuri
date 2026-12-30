@@ -9,7 +9,7 @@ from nyxuri.tui.flows.install import _ensure_nyxuri_shell_deps_tui
 
 
 def _pkg_upgrade(s: Session) -> None:
-    if s.confirm([msg("tui_pkg_upgrade_body")], [msg("tui_pkg_upgrade"), msg("tui_choice_cancel")]) != 0:
+    if s.confirm([msg("tui_pkg_upgrade_body")], [msg("tui_choice_cancel"), msg("tui_pkg_upgrade")], default=0) != 1:
         return
     run_outcome_task(s, msg("tui_pkg_upgrade"), _pkg_run, "upgrade", [])
 

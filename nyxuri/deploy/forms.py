@@ -35,9 +35,11 @@ from nyxuri.system import ask
 from nyxuri.system.env import STORAGE_NAME, Colors, Environment, get_env, is_safe_leaf_name, log_msg, safe_child, timed_run
 from nyxuri.system.i18n import msg
 from nyxuri.state.store import get_form_slots, get_plugin, set_form_slot, set_plugin
+from nyxuri.deploy.ownership import snapshot_files
 
 
-_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+if os.name == "posix":
+    _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 
 # The blueprint's official form directories (whole-axis variants and slot
 # source trees both live here; engine + blueprint ship from the same repo,
@@ -156,10 +158,11 @@ def read_active_form(app: str) -> str:
     return "default"
 
 
-def write_active_form(app: str, name: str) -> None:
+def write_active_form(app: str, name: str, *, files: Optional[dict[str, str]] = None) -> None:
     """Land the whole-axis choice in the state record.
 
-    An existing record keeps its state/files/vault; a never-switched plugin
+    An existing record keeps its state and vault, plus its files unless the
+    caller just replaced them and supplied a new baseline. A never-switched plugin
     gets a ``disabled`` record (nothing archived, so ``vault`` stays null —
     the choice itself is the point).
     """
@@ -173,7 +176,7 @@ def write_active_form(app: str, name: str) -> None:
             app,
             state=rec.get("state", "disabled"),
             form=name,
-            files=rec.get("files") or {},
+            files=files if files is not None else rec.get("files") or {},
             vault=rec.get("vault"),
             updated=rec.get("updated"),
         )
@@ -242,7 +245,7 @@ def _find_official_forms_dir(app_root: Optional[Path]) -> Optional[Path]:
     return _safe_child(app_root, _OFFICIAL_FORMS_DIRNAME)
 
 
-def resolve_form_src(app: str, active: str, dest: Path) -> FormSrcResult:
+def resolve_form_src(app: str, active: str, dest: Path, *, explicit: bool = False) -> FormSrcResult:
     """Resolve which source dir to deploy for ``app`` given its ``active`` form.
 
     Four branches: dest-missing reset; default; official form;
@@ -281,7 +284,7 @@ def resolve_form_src(app: str, active: str, dest: Path) -> FormSrcResult:
     # default so the next deploy reinstalls defaults. If the original variant
     # is also gone from repo+user, surface an extra warning (upstream
     # rename/remove info must not be swallowed by the dest-missing rule).
-    if not dest.exists() and active != "default":
+    if not explicit and not dest.exists() and active != "default":
         official = _safe_child(repo_forms, active)
         user = _safe_child(user_forms, active)
         upstream_removed = not (
@@ -329,6 +332,21 @@ def resolve_form_src(app: str, active: str, dest: Path) -> FormSrcResult:
 # --- slot axes ----------------------------------------------------------------
 
 
+def slot_sources(app_root: Optional[Path], slot: str, cfg: dict) -> dict[str, Path]:
+    """Variant names and their actual bundled sources, without following links."""
+    official_dir = _find_official_forms_dir(app_root)
+    if official_dir is None:
+        return {}
+    source_dir = _safe_child(official_dir, cfg.get("source_dir", slot))
+    if source_dir is None or not source_dir.is_dir():
+        return {}
+    return {
+        (item.stem if item.is_file() else item.name): item
+        for item in sorted(source_dir.iterdir())
+        if not item.name.startswith(".") and not item.is_symlink()
+    }
+
+
 def list_slots(app: str) -> dict:
     """Return declared slot axes and available variant options for a plugin."""
     from nyxuri.deploy.manifest import load_manifest_for
@@ -338,21 +356,11 @@ def list_slots(app: str) -> dict:
         return {}
     if not manifest.forms:
         return {}
-    env = get_env()
     app_root = _plugin_root(app)
-    official_dir = _find_official_forms_dir(app_root)
     result = {}
     for slot, cfg in manifest.forms.items():
         slot_info = dict(cfg)
-        variants = []
-        source_dir_name = cfg.get("source_dir", slot)
-        if official_dir:
-            src_slot_dir = _safe_child(official_dir, source_dir_name)
-            if src_slot_dir and src_slot_dir.is_dir():
-                for item in sorted(src_slot_dir.iterdir()):
-                    if not item.name.startswith(".") and not item.is_symlink():
-                        variants.append(item.stem if item.is_file() else item.name)
-        slot_info["variants"] = variants
+        slot_info["variants"] = list(slot_sources(app_root, slot, cfg))
         result[slot] = slot_info
     return result
 
@@ -372,7 +380,26 @@ def get_active_slot(app: str, slot: str) -> str:
     return "default"
 
 
-def _apply_slot(app: str, slot: str, variant: str) -> bool:
+def slot_target(base: Path, relative: str, *, directory: bool = False) -> Optional[Path]:
+    """Check the live slot path before a swap, including broken links and mounts."""
+    if not isinstance(relative, str) or not relative:
+        return None
+    parts = Path(relative).parts
+    if not parts or _safe_child(base, *parts) is None:
+        return None
+    path = base
+    for part in parts:
+        if path.is_symlink() or (path.exists() and (not path.is_dir() or os.path.ismount(path))):
+            return None
+        path /= part
+    if path.is_symlink() or os.path.ismount(path):
+        return None
+    if path.exists() and not (path.is_dir() if directory else path.is_file()):
+        return None
+    return path
+
+
+def _apply_slot(app: str, slot: str, variant: str, *, replay: bool = False) -> bool:
     """Hot-swap one declared slot axis (single-file atomic swap + state)."""
     from nyxuri.deploy.manifest import load_manifest_for, living_path
     from nyxuri.deploy.atomic import atomic_replace_item
@@ -393,24 +420,17 @@ def _apply_slot(app: str, slot: str, variant: str) -> bool:
         return False
 
     env = get_env()
-    app_root = _plugin_root(app)
-    official_dir = _find_official_forms_dir(app_root)
-    source_dir_name = cfg.get("source_dir", slot)
-
-    src_candidate = None
-    if official_dir:
-        src_slot_dir = _safe_child(official_dir, source_dir_name)
-        if src_slot_dir and src_slot_dir.is_dir():
-            for item in src_slot_dir.iterdir():
-                if item.name == variant or item.stem == variant:
-                    src_candidate = item
-                    break
-
+    sources = slot_sources(_plugin_root(app), slot, cfg)
+    src_candidate = sources.get(variant)
+    if src_candidate is None:
+        # Direct use also accepts the full filename of a variant.
+        src_candidate = next((p for p in sources.values() if p.name == variant), None)
     if src_candidate is None or not src_candidate.exists():
-        log_msg("WARN", f"Variant '{variant}' not found in {source_dir_name}")
+        log_msg("WARN", f"Variant '{variant}' not found in {cfg.get('source_dir', slot)}")
         return False
 
-    dest = _safe_child(living_path(manifest, env.config_dir), *Path(target_rel).parts)
+    base = living_path(manifest, env.config_dir)
+    dest = slot_target(base, target_rel, directory=src_candidate.is_dir())
     if dest is None:
         log_msg("WARN", f"Refused unsafe slot target '{target_rel}' for {app}")
         return False
@@ -418,7 +438,10 @@ def _apply_slot(app: str, slot: str, variant: str) -> bool:
     if not atomic_replace_item(src_candidate, dest):
         return False
 
-    set_form_slot(app, slot, variant)
+    # Manifest normalization marks every slot target as preserved. A replay
+    # already has a stored choice and needs no further state write.
+    if not replay:
+        set_form_slot(app, slot, variant)
 
     if manifest.form_reload:
         timed_run(manifest.form_reload, 5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
@@ -426,7 +449,8 @@ def _apply_slot(app: str, slot: str, variant: str) -> bool:
 
 
 def use_form(app: str, axis: Optional[str], value: str,
-             preserved_log: Optional[List[str]] = None) -> bool:
+             preserved_log: Optional[List[str]] = None, *,
+             defer_slots: frozenset[str] = frozenset()) -> bool:
     """The single form-switch path (R0-2): whole axis when ``axis`` is None.
 
     Whole axis: narrow deploy (atomic swap + template render for this app,
@@ -468,6 +492,16 @@ def use_form(app: str, axis: Optional[str], value: str,
         preserve_values = whole_manifest.preserve_values or None
 
         base_src, base_inc, base_exc = resolve_form_inheritance(app, value)
+        record = get_plugin(app) or {}
+        # Older enabled records have no file map. With no proof of ownership,
+        # preserve existing files instead of performing an unguarded swap.
+        baseline = None
+        if record.get("state") == "enabled":
+            baseline = record.get("files", {})
+            if not isinstance(baseline, dict):
+                log_msg("ERROR", f"Refused form switch for {app}: invalid file snapshot")
+                return False
+        carried = {}
         if not atomic_replace_item(
             src,
             dest,
@@ -477,6 +511,10 @@ def use_form(app: str, axis: Optional[str], value: str,
             base_src=base_src,
             base_include=base_inc,
             base_exclude=base_exc,
+            carry=isinstance(baseline, dict),
+            carry_baseline=baseline,
+            carry_unknown=isinstance(baseline, dict),
+            carried_out=carried,
         ):
             return False
 
@@ -488,14 +526,20 @@ def use_form(app: str, axis: Optional[str], value: str,
         # replay state-recorded slot choices on top through the same path.
         try:
             m = load_manifest_for(app)
-            for failure in replay_active_forms(app, m):
+            for failure in replay_active_forms(app, m, defer_slots=defer_slots):
                 log_msg("WARN", f"Failed to replay active slot {failure}")
         except Exception as e:
             log_msg("WARN", f"Failed to replay active slots for {app}: {e}")
         # deploy-then-write: a crash mid-flow must not leave the choice
         # pointing at a deploy that didn't complete (§ iron law).
         try:
-            write_active_form(app, value)
+            if record.get("state") == "enabled":
+                files = snapshot_files(dest, whole_manifest)
+                for rel in carried:
+                    files.pop(rel, None)
+                write_active_form(app, value, files=files)
+            else:
+                write_active_form(app, value)
         except OSError as e:
             log_msg("ERROR", f"Deployed form '{value}' to {app} but recording it failed: {e}")
             return False
@@ -542,7 +586,18 @@ def _find_form_src(app: str, name: str) -> Optional[Path]:
     return None
 
 
-def replay_active_forms(app: str, manifest) -> List[str]:
+def slot_replays(manifest, choices: dict[str, str], *,
+                 defer_slots: frozenset[str] = frozenset()) -> dict[str, str]:
+    """The local overrides that will actually be written after a whole swap."""
+    return {
+        axis: choices[axis] for axis, cfg in manifest.forms.items()
+        if axis not in defer_slots and choices.get(axis)
+        and choices[axis] != cfg.get("default", "default")
+    }
+
+
+def replay_active_forms(app: str, manifest, *,
+                        defer_slots: frozenset[str] = frozenset()) -> List[str]:
     """Ensure state-recorded slot choices are realized in dest.
 
     The deploy pipeline's replay of active slot axes — the retired
@@ -555,11 +610,9 @@ def replay_active_forms(app: str, manifest) -> List[str]:
     if not slot_state:
         return []
     failures: List[str] = []
-    for slot, cfg in manifest.forms.items():
-        value = slot_state.get(slot)
-        if value and value != cfg.get("default", "default"):
-            if not _apply_slot(app, slot, value):
-                failures.append(f"{app}:{slot}={value}")
+    for slot, value in slot_replays(manifest, slot_state, defer_slots=defer_slots).items():
+        if not _apply_slot(app, slot, value, replay=True):
+            failures.append(f"{app}:{slot}={value}")
     return failures
 
 
@@ -648,7 +701,7 @@ def get_form_info(app: str, name: str) -> FormInfo:
     )
 
 
-def collect_forms(app: str) -> List[Tuple[str, str, bool]]:
+def collect_forms(app: str, *, official_only: bool = False) -> List[Tuple[str, str, bool]]:
     """Return (name, source, is_active) for every whole-axis form of a plugin.
 
     source is 'official' (shipped in repo) or 'user' (saved under nyx_dir).
@@ -657,7 +710,7 @@ def collect_forms(app: str) -> List[Tuple[str, str, bool]]:
     """
     if not _is_deployable_app(app):
         return []
-    active = read_active_form(app)
+    active = None if official_only else read_active_form(app)
     slot_source_dirs: set[str] = set()
     try:
         from nyxuri.deploy.manifest import load_manifest_for
@@ -678,6 +731,8 @@ def collect_forms(app: str) -> List[Tuple[str, str, bool]]:
                 continue
             if _is_safe_component(p.name) and p.is_dir() and not p.is_symlink():
                 entries.append((p.name, "official", active == p.name))
+    if official_only:
+        return entries
     user_dir = _safe_child(env.forms_dir, app)
     if user_dir is not None and user_dir.is_dir() and not user_dir.is_symlink():
         for p in sorted(user_dir.iterdir(), key=lambda x: x.name):

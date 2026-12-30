@@ -45,6 +45,9 @@ def phase_atomic_deployment(
     preserved_log: Optional[List[str]] = None,
     test_mode: bool = False,
     carry_policy: Optional[CarryPolicy] = None,
+    explicit_forms: Optional[dict[str, str]] = None,
+    fail_on_frozen: bool = False,
+    defer_slots: Optional[dict[str, frozenset[str]]] = None,
 ) -> List[str]:
     """Execute atomic copy for selected configuration plugins.
 
@@ -103,11 +106,16 @@ def phase_atomic_deployment(
 
             # Resolve which source tree to deploy: default config, an official
             # form, or a user form — based on the plugin's state record.
-            active = read_active_form(item)
-            result = resolve_form_src(item, active, dest)
+            # Explicit choices are inputs to this swap. Do not publish them
+            # to the ledger before the copy, or reset them on first install.
+            chosen = (explicit_forms or {}).get(item)
+            active = chosen if chosen is not None else read_active_form(item)
+            result = resolve_form_src(item, active, dest, explicit=chosen is not None)
             for w in result.warnings:
                 print(w)
             if result.src is None:
+                if chosen is not None or fail_on_frozen:
+                    failed_items.append(item)
                 # Form not found anywhere — freeze dest, do not fall back to
                 # default (would silently wipe the user's config).
                 log_msg("WARN", f"Form '{active}' for {item} not found; dest frozen, skipped")
@@ -158,7 +166,10 @@ def phase_atomic_deployment(
 
         apply_manifest_chmod(dest, manifest)
 
-        replay_failures = replay_active_forms(item, manifest)
+        # A profile writes its replacements through use_form immediately after
+        # activation. Do not replay a retired choice on those axes first.
+        pending = (defer_slots or {}).get(item, frozenset())
+        replay_failures = replay_active_forms(item, manifest, defer_slots=pending)
         if replay_failures:
             failed_items.append(item)
             print(msg("log_form_replay_failed", item, ", ".join(replay_failures)), file=sys.stderr)

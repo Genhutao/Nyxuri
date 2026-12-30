@@ -7,7 +7,6 @@ import time
 from typing import Any, Callable, List, Optional, Sequence
 
 from rich.text import Text
-from textual import events
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingsMap
 from textual.containers import Horizontal, Vertical, VerticalScroll
@@ -92,10 +91,11 @@ def make_hint(text: str, id: Optional[str] = None) -> Static:
 
 
 class KeymapScreen(ModalScreen):
-    """Minimal rounded keymap overlay; ?, esc, q, enter or ctrl+c dismisses."""
+    """Scrollable keymap overlay; Ctrl+C always leaves the application."""
 
     BINDINGS = [
-        Binding("ctrl+c,escape,q,enter,question_mark", "back", show=False, priority=True),
+        Binding("ctrl+c", "cancel", show=False, priority=True),
+        Binding("escape,q,enter,question_mark", "back", show=False, priority=True),
     ]
 
     def __init__(self, title: str, rows: Sequence[tuple[str, str]]):
@@ -105,18 +105,21 @@ class KeymapScreen(ModalScreen):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="modal-column", classes="is-dialog"):
-            box = Vertical(id="box")
+            box = VerticalScroll(id="box")
             box.border_title = self.title_text
             with box:
                 for key, desc in self.rows:
                     yield Static(
                         Content.assemble(
-                            (pad_display(key, 14), "$foreground"),
+                            (pad_display(key, 12) + "  ", "$foreground"),
                             (desc, "$nyx-dim"),
                         ),
                         classes="keymap-row",
                         markup=False,
                     )
+
+    def action_cancel(self) -> None:
+        self.app.exit(CANCEL)
 
     def action_back(self) -> None:
         self.dismiss(None)
@@ -220,7 +223,13 @@ class ConfirmScreen(ModalScreen):
             with box:
                 if self.context:
                     if len(self.context) > 3:
-                        yield RichLog(id="confirm-context", min_width=1, markup=False, highlight=False, wrap=True)
+                        ctx_log = RichLog(
+                            id="confirm-context", min_width=1, markup=False,
+                            highlight=False, wrap=True, auto_scroll=False,
+                        )
+                        # The dialog owns arrow selection and page scrolling.
+                        ctx_log.can_focus = False
+                        yield ctx_log
                     else:
                         for line in self.context:
                             yield Static(line, classes="confirm-context-line", markup=False)

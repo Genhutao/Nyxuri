@@ -21,13 +21,14 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
 from nyxuri.state import store
-from nyxuri.deploy import catalog
+from nyxuri.deploy import catalog, ownership
 from nyxuri.deploy.catalog import resolve_order
 from nyxuri.system.env import (
     assert_contained,
@@ -47,7 +48,7 @@ from nyxuri.deploy.manifest import (
     living_path,
     payload_matches,
 )
-from nyxuri.deploy.forms import _find_form_src, read_active_form, write_active_form
+from nyxuri.deploy.forms import _find_form_src, read_active_form
 from nyxuri.deploy.templates import render_templates
 
 STATE_SYNCED = "Synced"
@@ -160,19 +161,9 @@ def _enabled_set() -> set:
     return {uid for uid, rec in store.all_plugins().items() if rec.get("state") == "enabled"}
 
 
-def _is_user_owned(rel: str, manifest: ModuleManifest) -> bool:
-    """Dunder-protocol and manifest-preserve files belong to the user.
-
-    A preserve entry may name a DIRECTORY (#139 field report): the whole
-    tree is runtime-managed (e.g. fish/functions — Fisher's territory), so
-    every path under it is user-owned by prefix.
-    """
-    if "__custom__" in rel:
-        return True
-    for entry in manifest.preserve:
-        if rel == entry or rel.startswith(entry + "/"):
-            return True
-    return False
+# Kept here for callers of the engine's existing audit API.
+_is_user_owned = ownership.is_user_owned
+snapshot_files = ownership.snapshot_files
 
 
 def carry_baselines(plugin_ids: List[str]) -> Dict[str, Optional[Dict[str, str]]]:
@@ -229,33 +220,6 @@ def resnapshot_plugins(plugin_ids: List[str],
         )
 
 
-def snapshot_files(dest: Path, manifest: ModuleManifest) -> Dict[str, str]:
-    """``{rel path: sha256}`` of managed files under dest (user-owned excluded).
-
-    Symlinks are recorded as ``link:<target>`` — their identity is the link
-    itself (e.g. a slot axis whose target encodes the active variant), not
-    the linked content. The result feeds both the store ``files`` snapshot
-    and the ``Drifted`` half of :func:`audit_plugins`.
-    """
-    if dest.is_symlink():
-        return {}
-    if dest.is_file():
-        if _is_user_owned(dest.name, manifest):
-            return {}
-        return {dest.name: hash_file(dest)}
-    out: Dict[str, str] = {}
-    if not dest.is_dir():
-        return out
-    for root, dirs, files in os.walk(dest):
-        for name in files:
-            p = Path(root) / name
-            rel = p.relative_to(dest).as_posix()
-            if _is_user_owned(rel, manifest):
-                continue
-            out[rel] = "link:" + os.readlink(p) if p.is_symlink() else hash_file(p)
-    return out
-
-
 def missing_packages(manifest: ModuleManifest) -> List[str]:
     """Declared system packages absent from the machine (repo+AUR via the
     pacman database, Flatpak via its app list). Empty = preflight green."""
@@ -281,23 +245,7 @@ def _active_form_name(plugin_id: str) -> str:
 
 def _enable_closure(plugin_id: str) -> List[str]:
     """The plugin plus its transitive dependencies, dependency-first order."""
-    graph = catalog.dependency_graph()
-    if plugin_id not in graph:
-        raise KeyError(f"unknown plugin: {plugin_id}")
-    wanted = set()
-    stack = [plugin_id]
-    while stack:
-        cur = stack.pop()
-        if cur in wanted:
-            continue
-        wanted.add(cur)
-        for dep in graph.get(cur, ()):
-            if dep not in graph:
-                log_msg("WARN", f"'{cur}' declares undeclared dependency '{dep}' — ignored")
-                continue
-            stack.append(dep)
-    sub = {u: [d for d in graph.get(u, ()) if d in wanted] for u in wanted if u in graph}
-    return resolve_order(sub)
+    return list(catalog.enable_manifests([plugin_id]))
 
 
 def _disable_plan(plugin_id: str) -> List[str]:
@@ -323,7 +271,7 @@ def _disable_plan(plugin_id: str) -> List[str]:
         wanted.add(cur)
         stack.extend(reverse.get(cur, ()))
     nodes = {plugin_id} | {u for u in wanted if u in enabled}
-    sub = {u: [d for d in graph.get(u, ()) if d in nodes] for u in nodes}
+    sub = {u: deps for u, deps in graph.items() if u in nodes}
     return list(reversed(resolve_order(sub)))
 
 
@@ -373,18 +321,30 @@ def plan_off(plugin_id: str) -> List[str]:
 # --- vault in/out ------------------------------------------------------------
 
 
+def _recover_vault_conflict(entry: Path) -> None:
+    """Keep an older copy outside the active vault, even across same-tick collisions."""
+    state = get_env().state_dir
+    relative = entry.relative_to(state / "vault")
+    recovery = assert_contained(state / "recovered" / "vault", state)
+    recovery.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")
+    bucket = Path(tempfile.mkdtemp(prefix=f"{stamp}-", dir=recovery))
+    aside = bucket / relative
+    aside.parent.mkdir(parents=True, exist_ok=True)
+    # If recovery fails, stop with both originals still in place.
+    shutil.move(str(entry), str(aside))
+    log_msg("WARN", f"conflicting vault entry recovered at {aside}")
+
+
 def _move_into_vault(src: Path, dst: Path) -> None:
+    root = get_env().state_dir / "vault"
+    # A previously archived link is a leaf, even when a new manifest names
+    # a child below it. Never place a new archive through that link.
+    if any((root / p).is_symlink() for p in reversed(dst.relative_to(root).parents)):
+        raise ValueError(f"cannot archive {src} through a symlink")
     dst.parent.mkdir(parents=True, exist_ok=True)
     if dst.exists() or dst.is_symlink():
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")
-        aside = get_env().state_dir / "recovered" / "vault" / stamp / dst.name
-        try:
-            aside.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(dst), str(aside))
-            log_msg("WARN", f"superseded vault entry archived at {aside}")
-        except OSError as exc:
-            log_msg("WARN", f"cannot park previous vault entry {dst}: {exc}")
-            remove_path(dst)
+        _recover_vault_conflict(dst)
     shutil.move(str(src), str(dst))
 
 
@@ -398,30 +358,24 @@ def _vault_archive(plugin_id: str, dest: Path, manifest: ModuleManifest) -> List
     moved: List[str] = []
     if not (dest.is_dir() and not dest.is_symlink()):
         return moved
+    # Move preserved trees as units, including any nested __custom__ files.
+    # Visiting only actual children also avoids descending through a symlink
+    # when the manifest names a path several levels deep.
+    vault = vault_dir(plugin_id)
+    preserved = {Path(rel).as_posix() for rel in manifest.preserve}
     for root, dirs, files in os.walk(dest):
-        keep = []
-        for name in sorted(dirs):
-            if "__custom__" in name:
-                src = Path(root) / name
-                rel = src.relative_to(dest).as_posix()
-                _move_into_vault(src, vault_dir(plugin_id) / rel)
-                moved.append(rel + "/")
-            else:
-                keep.append(name)
-        dirs[:] = keep
-        for name in sorted(files):
-            if "__custom__" in name:
-                src = Path(root) / name
-                rel = src.relative_to(dest).as_posix()
-                _move_into_vault(src, vault_dir(plugin_id) / rel)
-                moved.append(rel)
-    for rel in manifest.preserve:
-        if not rel or os.path.isabs(rel):
-            continue
-        src = dest / rel
-        if src.exists() or src.is_symlink():
-            _move_into_vault(src, vault_dir(plugin_id) / rel)
-            moved.append(rel)
+        directory = Path(root)
+        prefix = directory.relative_to(dest).as_posix()
+        prefix = "" if prefix == "." else prefix + "/"
+        for name in sorted(dirs + files):
+            rel = prefix + name
+            if "__custom__" not in name and rel not in preserved:
+                continue
+            is_dir = name in dirs
+            if is_dir:
+                dirs.remove(name)
+            _move_into_vault(directory / name, vault / rel)
+            moved.append(rel + "/" if is_dir else rel)
     return moved
 
 
@@ -432,19 +386,34 @@ def _vault_restore(plugin_id: str, dest: Path) -> int:
     the manifest-preserve injection treat them like any living file. The
     archive is consumed (moved, not copied): a file the user deleted from
     the living area must not resurrect on the next enable.
+
+    Merge common parent directories. Newer live entries win a collision,
+    with the archived copy kept under recovered/ instead of being dropped.
     """
     vault = vault_dir(plugin_id)
     if not vault.is_dir():
         return 0
+    if vault.parent.is_symlink() or vault.is_symlink() or dest.is_symlink():
+        raise ValueError(f"cannot restore {plugin_id} through a symlink")
+
+    def restore(entry: Path, target: Path) -> None:
+        if not target.is_symlink() and not target.exists():
+            shutil.move(str(entry), str(target))
+            return
+        if (not entry.is_symlink() and not target.is_symlink()
+                and entry.is_dir() and target.is_dir()):
+            for child in sorted(entry.iterdir()):
+                restore(child, target / child.name)
+            entry.rmdir()
+            return
+        _recover_vault_conflict(entry)
+
     count = 0
     dest.mkdir(parents=True, exist_ok=True)
     for entry in sorted(vault.iterdir()):
         if entry.name == _DRIFT_DIRNAME:
             continue
-        target = dest / entry.name
-        if target.exists() or target.is_symlink():
-            remove_path(target)
-        shutil.move(str(entry), str(target))
+        restore(entry, dest / entry.name)
         count += 1
     if vault.is_dir() and not any(vault.iterdir()):
         vault.rmdir()
@@ -478,10 +447,8 @@ def _archive_drift(plugin_id: str, dest: Path, rel: str) -> None:
     if not (src.exists() or src.is_symlink()):
         return
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")
-    try:
-        _move_into_vault(src, vault_dir(plugin_id) / _DRIFT_DIRNAME / stamp / rel)
-    except OSError as exc:
-        log_msg("WARN", f"cannot archive drifted file {rel} for {plugin_id}: {exc}")
+    # A failed move must stop the wipe before the caller records success.
+    _move_into_vault(src, vault_dir(plugin_id) / _DRIFT_DIRNAME / stamp / rel)
 
 
 def _wipe_plugin(plugin_id: str, dest: Path, rec: Optional[dict],
@@ -493,83 +460,51 @@ def _wipe_plugin(plugin_id: str, dest: Path, rec: Optional[dict],
     managed behind. Foreign files the user dropped in are never eaten —
     they survive and are reported (doctor flags the plugin Ghost).
 
-    Merge plugins (shared living areas) never remove the directory itself:
-    ownership = exactly the files the engine deployed (the state
-    snapshot). Without a snapshot, ownership falls back to blueprint names:
-    engine payload files are withdrawn, everything else survives and is
-    reported — an untracked dest never loses personal files to an
-    ``off`` (#139).
+    Shared areas withdraw only files laid by the engine. Legacy directory
+    installs without a state snapshot fall back to blueprint names (#139).
     """
     if not (dest.exists() or dest.is_symlink()):
         return []
+
+    def changed(path: Path, expected: str) -> bool:
+        identity = "link:" + os.readlink(path) if path.is_symlink() else hash_file(path)
+        return identity != expected
+
+    snapshot = (rec or {}).get("files")
+    baselines = snapshot if isinstance(snapshot, dict) else {}
     if dest.is_file() or dest.is_symlink():
         # Single-file plugin (target=): the file is the whole living area.
         # A file outside the managed snapshot is user-owned (carried at
         # deploy, or dropped in) — never eaten (#139).
-        baselines = (rec or {}).get("files") or {}
         expected = baselines.get(dest.name)
         if not expected:
             return [dest.name]
-        if dest.is_file() and hash_file(dest) != expected:
+        if changed(dest, expected):
             _archive_drift(plugin_id, dest.parent, dest.name)
             if drifted_out is not None:
                 drifted_out.append(dest.name)
             return []
         remove_path(dest)
         return []
-    if manifest.merge:
-        managed = set((rec or {}).get("files") or {})
-        for rel in sorted(managed):
-            p = dest / rel
-            if p.is_symlink() or p.is_file():
-                p.unlink(missing_ok=True)
-            elif p.is_dir():
-                shutil.rmtree(p, ignore_errors=True)
-        _prune_empty_dirs(dest)
-        if not any(dest.iterdir()):
-            remove_path(dest)  # ours was the only content: dissolve the shell
-        remaining = _remaining_rels(dest)
-        return sorted(remaining - managed)
-    if rec is None or not (rec.get("files") or {}):
-        # No managed snapshot (never switched through the engine, or
-        # already-off): ownership falls back to blueprint names — engine-laid
-        # payload files are withdrawn, anything else is the user's and
-        # survives, reported as foreign (#139: a v3-era dest must not lose
-        # personal files to an `off`).
-        blueprint = set(_blueprint_rels(manifest))
-        withdrawn: set = set()
-        for p in list(dest.rglob("*")):
-            if not (p.is_file() or p.is_symlink()):
-                continue
-            rel = p.relative_to(dest).as_posix()
-            if rel in blueprint:
-                p.unlink(missing_ok=True)
-                withdrawn.add(rel)
-        _prune_empty_dirs(dest)
-        remaining: set = set()
-        if dest.is_dir():
-            if not any(dest.iterdir()):
-                remove_path(dest)
-            else:
-                remaining = _remaining_rels(dest)
-        return sorted(remaining - withdrawn)
-    managed = set(rec["files"])
+    # An empty snapshot is authoritative: after a form change every file
+    # may be a carried personal edit. Only pre-ledger installs fall back to
+    # blueprint names. Merge areas never claim a file without a snapshot.
+    managed = set(baselines)
+    if snapshot is None and not manifest.merge:
+        managed = set(_blueprint_rels(manifest))
+
+    # A tracked file may have become a directory full of new files, or its
+    # parent a symlink. Only withdraw actual leaves from this tree.
     remaining = _remaining_rels(dest)
-    baselines = rec["files"] if isinstance(rec.get("files"), dict) else {}
-    drifted: List[str] = []
-    for rel in sorted(managed):
+    for rel in sorted(managed & remaining):
         p = dest / rel
-        if p.is_symlink() or p.is_file():
-            expected = baselines.get(rel)
-            if expected and p.is_file() and hash_file(p) != expected:
-                _archive_drift(plugin_id, dest, rel)
-                drifted.append(rel)
-                if drifted_out is not None:
-                    drifted_out.append(rel)
-                continue
-            p.unlink(missing_ok=True)
-        elif p.is_dir():
-            shutil.rmtree(p, ignore_errors=True)
+        expected = baselines.get(rel)
+        if expected and not manifest.merge and changed(p, expected):
+            _archive_drift(plugin_id, dest, rel)
+            if drifted_out is not None:
+                drifted_out.append(rel)
+            continue
+        p.unlink(missing_ok=True)
     _prune_empty_dirs(dest)
     if dest.is_dir() and not any(dest.iterdir()):
         remove_path(dest)  # white paper: no empty skeleton left behind
@@ -672,6 +607,7 @@ def plugin_on(
     *,
     form: Optional[str] = None,
     install_packages: Optional[Callable[[str, List[str]], bool]] = None,
+    defer_slots: frozenset[str] = frozenset(),
 ) -> List[Step]:
     """Enable a plugin: resolve → preflight → vault out → swap → store → event.
 
@@ -733,8 +669,6 @@ def plugin_on(
                 # user-owned layer to archive or restore, and a merge plugin's
                 # shared area preserves user content in place (no-clobber).
                 _vault_restore(uid, dest)
-            if form is not None and uid == plugin_id and not manifest.merge and not declaration_only:
-                write_active_form(uid, form)
             if manifest.merge:
                 laid = merge_deploy_plugin(uid, manifest)
                 if laid is None:
@@ -745,26 +679,27 @@ def plugin_on(
                 files = dict(previous) if isinstance(previous, dict) else {}
                 files.update({rel: hash_file(dest / rel) for rel in laid})
             else:
-                # `on` is adoption: the engine claims its payload names
-                # (carry_unknown=False), user-placed extras are carried and
-                # stay user-owned (#139). A previously-enabled record acts as
-                # the drift baseline so a form switch never eats edits.
+                # Initial activation adopts the payload. Later switches keep
+                # edited files, including names removed from a prior baseline
+                # because they were already carried as user-owned (#139).
                 rec = store.get_plugin(uid)
                 baseline = None
-                if rec and rec.get("state") == "enabled" and isinstance(rec.get("files"), dict):
-                    baseline = dict(rec["files"])
+                if rec and rec.get("state") == "enabled":
+                    baseline = dict(rec["files"]) if isinstance(rec.get("files"), dict) else {}
                 policy = CarryPolicy(
-                    baselines={uid: baseline}, unknown=False, carried={uid: {}}
+                    baselines={uid: baseline}, unknown=baseline is not None, carried={uid: {}}
                 )
-                if uid in phase_atomic_deployment([uid], carry_policy=policy):
+                explicit = {uid: form} if uid == plugin_id and form is not None else None
+                # A frozen update leaves an existing deployment alone. On
+                # activation it must never make an unowned directory ours.
+                if uid in phase_atomic_deployment(
+                    [uid], carry_policy=policy, explicit_forms=explicit, fail_on_frozen=True,
+                    defer_slots={plugin_id: defer_slots} if defer_slots else None,
+                ):
                     results.append(Step(uid, False, "deploy-failed"))
                     return results
                 render_templates(only_app=uid)
-                files = snapshot_files(dest, manifest)
-                # Carried files stay user-owned: they must never enter the
-                # snapshot, or the next deploy would mistake them for
-                # engine-laid content and clobber them. (Re-applied after the
-                # hook below, which may lay further engine-owned products.)
+                # Hash once after hooks. Carried files stay user-owned.
                 carried_rels = list(policy.carried.get(uid, {}))
         hook_note = ""
         if manifest.post_install:
@@ -782,7 +717,7 @@ def plugin_on(
         store.set_plugin(
             uid,
             state="enabled",
-            form=_active_form_name(uid),
+            form=form if uid == plugin_id and form is not None and manifest.is_atomic else _active_form_name(uid),
             # Merge plugins snapshot at deploy time (laid files only — the
             # shared area's other content is never ours); atomic plugins use
             # the post-hook snapshot minus carried user files (#139); runtime

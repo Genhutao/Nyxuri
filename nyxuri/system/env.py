@@ -3,7 +3,6 @@
 import atexit
 import contextlib
 import datetime
-import fcntl
 import os
 import re
 import shutil
@@ -14,6 +13,9 @@ from pathlib import Path
 from typing import Dict, Optional, Set
 
 from nyxuri.system.constants import CLI_CMD, PROJECT_NAME, STORAGE_NAME, Colors
+
+if os.name == "posix":
+    import fcntl
 
 THEME_ENGINE = "noctalia"
 GREETER_PKG = "noctalia-greeter"
@@ -326,6 +328,8 @@ def acquire_lock() -> None:
     race. A PID is still written to the file for diagnostics only.
     """
     global _LOCK_FILE, _LOCK_FD, _LOCK_ACQUIRED
+    if os.name != "posix":
+        raise OSError("Deployment requires POSIX file locking")
     env = get_env()
     env.state_dir.mkdir(parents=True, exist_ok=True)
     _LOCK_FILE = env.state_dir / f"{CLI_CMD}.lock"

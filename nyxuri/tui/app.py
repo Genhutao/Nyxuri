@@ -192,15 +192,13 @@ class NyxuriApp(App):
                 resumed.set()
 
         try:
-            self.call_from_thread(_hold)
-        except RuntimeError:
-            self._pending_waits.discard(entered)
-            self._pending_waits.discard(done)
-            self._pending_waits.discard(resumed)
-            yield
-            return
-        entered.wait()
-        try:
+            # call_from_thread waits for its callback to *return*. _hold
+            # must outlive this worker's yield, so post it without waiting
+            # for completion and synchronize only at the suspend boundary.
+            if not self._unmounting and self.call_later(_hold):
+                entered.wait()
+            else:
+                resumed.set()
             yield
         finally:
             done.set()

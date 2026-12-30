@@ -1,6 +1,6 @@
 """Dual vertical-spine Form Studio: whole-axis & expandable slot-axis switching."""
 
-from typing import Callable, Dict, List, Optional, Set, Tuple
+from typing import Callable, Dict, Iterator, List, Optional, Set, Tuple
 
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
@@ -102,7 +102,7 @@ class FormsPane(Vertical):
 
     def _left_head_text(self) -> str:
         if not self._visible_apps:
-            return msg("tui_ws_group_apps")
+            return msg("tui_pkg_none_filtered") if self._filter_query else msg("tui_ws_group_apps")
         return f"{msg('tui_ws_group_apps')} {len(self._visible_apps)}"
 
     def _app_row(self, app: str) -> Content:
@@ -275,14 +275,33 @@ class FormsPane(Vertical):
         cur_idx = self.query_one("#forms-items", SpineList).highlighted
         self._refresh_right(cur_idx)
 
-    def focus_primary(self, target_app: Optional[str] = None) -> None:
+    def jump_choices(self) -> Iterator[Tuple[str, str, str]]:
+        for app in self.apps:
+            forms = self._get_forms(app)
+            if len(forms) <= 1:
+                yield app, "", ""
+            else:
+                for name, _, _ in forms:
+                    yield app, name, ""
+            for slot, info in self._get_slots(app).items():
+                for variant in info.get("variants") or [""]:
+                    yield app, variant, slot
+
+    def focus_primary(self, target_app: Optional[str] = None, *, form: str = "", slot: str = "") -> None:
         if target_app and target_app in self.apps:
             self._filtering = False
             self._filter_query = ""
             if self.is_mounted:
                 self.query_one("#forms-left").remove_class("filtering")
+            if slot:
+                self._expanded_slots.add((target_app, slot))
             self._rebuild_apps(target_app)
             self._active_pane = "items"
+            if form or slot:
+                for idx, entry in enumerate(self._right_entries):
+                    if entry.get("name", "") == form and entry.get("slot", "") == slot:
+                        self.query_one("#forms-items", SpineList).highlighted = idx
+                        break
         if self.is_mounted:
             target = "#forms-items" if (self._active_pane == "items" and self._right_entries) else "#forms-apps"
             self.query_one(target, SpineList).focus()
@@ -291,9 +310,6 @@ class FormsPane(Vertical):
     def footer_hint(self) -> str:
         if not self.is_mounted:
             return msg("tui_foot_forms")
-        narrow = bool(self.is_attached and self.app.size.width and self.app.size.width < 60)
-        if narrow:
-            return "↵/s   ?"
         if self._active_pane == "items":
             entry = self._selected_right_entry()
             if entry:
@@ -390,6 +406,16 @@ class FormsPane(Vertical):
         apps_list.set_active_index(target_idx)
         self._refresh_right()
 
+    def reload_apps(self) -> None:
+        """Refresh the local catalog after a deployment without moving keyboard focus."""
+        self.apps = _discover_form_apps()
+        self._active_map = _active_forms_map()
+        self._forms_cache.clear()
+        self._slots_cache.clear()
+        self._slot_active_cache.clear()
+        self._meta_cache.clear()
+        self._rebuild_apps(self._current_app)
+
     def reload_app_in_place(self, app: str) -> None:
         self._busy = False
         self._active_map = _active_forms_map()
@@ -406,8 +432,6 @@ class FormsPane(Vertical):
         if self._current_app == app:
             cur_idx = self.query_one("#forms-items", SpineList).highlighted
             self._refresh_right(cur_idx)
-        target = "#forms-apps" if self._active_pane == "apps" else "#forms-items"
-        self.query_one(target, SpineList).focus()
 
     def on_descendant_focus(self, event) -> None:
         if event.widget.id == "forms-apps" and self._active_pane != "apps":
@@ -418,6 +442,8 @@ class FormsPane(Vertical):
             self._sync_focus_styles()
 
     def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
+        if event.option_index != event.option_list.highlighted:
+            return
         if event.option_list.id == "forms-apps":
             idx = event.option_index
             if 0 <= idx < len(self._visible_apps):
@@ -461,22 +487,20 @@ class FormsPane(Vertical):
         self.run_worker(lambda: self._run_action(verb, app, target, value), thread=True, exit_on_error=False)
 
     def _run_action(self, verb: str, app: str, target: Optional[str], value: Optional[str]) -> None:
-        from nyxuri.tui.flows.core import Cancelled, LoadingAborted
+        from nyxuri.tui.flows.core import Cancelled, LoadingAborted, report_worker_error
 
         try:
             self.on_action(verb, app, target, value)
         except LoadingAborted:
-            try:
-                self.app.call_from_thread(self.reload_app_in_place, app)
-            except RuntimeError:
-                pass
-            return
+            pass
         except Cancelled:
             try:
                 self.app.call_from_thread(self.app.exit, CANCEL)
             except RuntimeError:
                 pass
             return
+        except Exception as exc:
+            report_worker_error(self, exc)
         try:
             self.app.call_from_thread(self.reload_app_in_place, app)
         except RuntimeError:
@@ -485,13 +509,16 @@ class FormsPane(Vertical):
     def is_filtering(self) -> bool:
         return self._filtering
 
+    def _editing_filter(self) -> bool:
+        return self._filtering and isinstance(self.screen.focused, Input)
+
     def switch_pane(self) -> None:
-        if self._filtering:
+        if self._editing_filter():
             return
         self._focus_pane("items" if self._active_pane == "apps" else "apps")
 
     def pane_left(self) -> None:
-        if self._filtering:
+        if self._editing_filter():
             return
         if self._active_pane == "items":
             entry = self._selected_right_entry()
@@ -512,7 +539,7 @@ class FormsPane(Vertical):
             self._focus_pane("apps")
 
     def pane_right(self) -> None:
-        if self._filtering:
+        if self._editing_filter():
             return
         if self._active_pane == "apps":
             self._focus_pane("items")
@@ -523,14 +550,14 @@ class FormsPane(Vertical):
             self._refresh_right(self.query_one("#forms-items", SpineList).highlighted)
 
     def cursor(self, direction: str) -> None:
-        if self._filtering and isinstance(self.screen.focused, Input):
+        if self._editing_filter():
             getattr(self.query_one("#forms-apps", SpineList), f"action_cursor_{direction}")()
             return
         target = "#forms-apps" if self._active_pane == "apps" else "#forms-items"
         getattr(self.query_one(target, SpineList), f"action_cursor_{direction}")()
 
     def activate_item(self) -> None:
-        if self._busy or self._filtering:
+        if self._busy or self._editing_filter():
             return
         if self._active_pane == "apps":
             self._focus_pane("items")
@@ -539,7 +566,7 @@ class FormsPane(Vertical):
         self._activate_right_index(idx)
 
     def save_form(self) -> None:
-        if self._busy or self._filtering or not self._current_app:
+        if self._busy or self._editing_filter() or not self._current_app:
             return
         self._dispatch("save", self._current_app, None, None)
 
@@ -562,7 +589,7 @@ class FormsPane(Vertical):
             self.on_status("warn", text)
 
     def edit_form(self) -> None:
-        if self._busy or self._filtering or not self._current_app:
+        if self._busy or self._editing_filter() or not self._current_app:
             return
         pair = self._focused_user_form()
         if pair is None:
@@ -571,7 +598,7 @@ class FormsPane(Vertical):
         self._dispatch("edit", pair[0], pair[1], None)
 
     def delete_form(self) -> None:
-        if self._busy or self._filtering or not self._current_app:
+        if self._busy or self._editing_filter() or not self._current_app:
             return
         pair = self._focused_user_form()
         if pair is None:
@@ -580,8 +607,6 @@ class FormsPane(Vertical):
         self._dispatch("delete", pair[0], pair[1], None)
 
     def start_filter(self) -> None:
-        if self._filtering:
-            return
         self._filtering = True
         self._active_pane = "apps"
         self._sync_focus_styles()
@@ -598,7 +623,7 @@ class FormsPane(Vertical):
         self.query_one("#forms-apps", SpineList).focus()
 
     def on_input_changed(self, event: Input.Changed) -> None:
-        if event.input.id != "filter-input":
+        if event.input.id != "filter-input" or not self._filtering:
             return
         self._filter_query = event.value
         self._rebuild_apps(self._current_app)
@@ -608,8 +633,6 @@ class FormsPane(Vertical):
             return
         if self._current_app:
             self._focus_pane("items")
-        else:
-            self.query_one("#forms-apps", SpineList).focus()
 
     def refresh_labels(self) -> None:
         self.query_one("#filter-input", Input).placeholder = msg("tui_filter_placeholder")

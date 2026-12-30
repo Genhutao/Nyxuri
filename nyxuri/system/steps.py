@@ -36,6 +36,8 @@ def describe_steps(steps) -> List[Tuple[str, str]]:
             key, arg, kind = "cli_step_hook_failed", head.split(": ", 1)[1], "fail"
         elif head == "deploy-failed":
             key, kind = "cli_step_deploy_failed", "fail"
+        elif head.startswith("form-applied: "):
+            key, arg = "cli_step_form_applied", head.split(": ", 1)[1]
         elif head.startswith("missing-packages: "):
             key, arg = "cli_step_missing_packages", head.split(": ", 1)[1]
         elif head.startswith("blocked-by-enabled-dependents: "):

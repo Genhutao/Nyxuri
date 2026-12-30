@@ -57,7 +57,6 @@ Pictures dir lands wallpapers where the desktop looks for them.
 This module is pure stdlib (``tomllib``, 3.11+). No hardcoded project plugin names.
 """
 
-import os
 import re
 import tomllib
 from dataclasses import dataclass, field
@@ -1166,7 +1165,7 @@ def _resolve_xdg_target(target: str) -> Path:
 def living_path(m: ModuleManifest, config_dir: Path) -> Path:
     """A plugin's living-area path (plugin-model.md §4 target exception).
 
-    A ``~/``-prefixed (or absolute) ``target`` declares a shared living area
+    A ``~/``-prefixed ``target`` declares a shared living area
     outside ``~/.config`` — expanded against ``$HOME``. An ``xdg:<KIND>/<rest>``
     target resolves through the XDG user dirs (R0-4 generalises the map).
     A bare ``target`` is the single-file exception under ``~/.config``; no
@@ -1176,8 +1175,10 @@ def living_path(m: ModuleManifest, config_dir: Path) -> Path:
     if m.target.startswith(_XDG_PREFIX):
         return _resolve_xdg_target(m.target)
     if m.target.startswith("~/"):
+        # Windows expanduser() uses USERPROFILE even when HOME explicitly
+        # selects a different profile. Resolve against the same root we guard.
         home = get_env().home
-        return assert_contained(Path(os.path.expanduser(m.target)), home)
+        return assert_contained(home / m.target[2:], home)
     if m.target.startswith(("~", "/")):
         raise ValueError(f"unsupported absolute target '{m.target}'")
     raw = m.target or (f"nyxuri/plugins/{m.id}" if m.origin == "third-party" else m.id)

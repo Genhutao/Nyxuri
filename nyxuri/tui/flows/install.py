@@ -247,10 +247,8 @@ def _express_selection() -> dict:
 
 
 def probe_overview_state() -> dict:
-    """Fast background probe for OverviewPane (theme, running shell, audit issues)."""
-    from nyxuri.deploy import engine
+    """Probe the theme and shell. Plugin issues come from the workshop audit."""
     from nyxuri.state import store
-    from nyxuri.host import shell as sh
     from nyxuri.host import theme as t
 
     try:
@@ -259,22 +257,16 @@ def probe_overview_state() -> dict:
         theme_mode = ""
     shell_name = store.active_shell()
     try:
+        from nyxuri.host import shell as sh
+
         running_name, running_pid = sh.probe_running_shell()
         shell_running = bool(running_name and running_pid)
     except Exception:
         shell_running = False
-    try:
-        audit = engine.audit_plugins()
-        issues = sorted(
-            (uid, st) for uid, st in audit.items() if st in ("Drifted", "Ghost")
-        )
-    except Exception:
-        issues = []
     return {
         "theme": theme_mode,
         "shell": shell_name,
         "shell_running": shell_running,
-        "issues": issues,
     }
 
 

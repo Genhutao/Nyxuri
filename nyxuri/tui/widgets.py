@@ -100,7 +100,7 @@ class SpineList(OptionList):
         self._on_click_toggle = on_click_toggle
         self._suppress_click_select = False
         self._active_index: Optional[int] = None
-        self._is_active_focus = True
+        self._is_active_focus = False
         first = next(
             (i for i in range(len(self._rows)) if i not in self._headers and i not in self._spacers),
             None,
@@ -317,9 +317,15 @@ class FilterStrip(Horizontal):
 class ToastFooter(Horizontal):
     """Quiet bottom bar: 180ms-gated spinner + 2.5s auto-fading toast left, faint hint right."""
 
+    class Shortcut(Message):
+        def __init__(self, key: str):
+            super().__init__()
+            self.key = key
+
     def __init__(self, hint: str = "?", **kwargs):
         super().__init__(**kwargs)
         self._hint = hint
+        self._status_width = 0
         self._clear_timer = None
         self._spin_timer = None
         self._spin_delay_timer = None
@@ -333,8 +339,42 @@ class ToastFooter(Horizontal):
 
     def set_hint(self, text: str) -> None:
         self._hint = text
-        if self.is_mounted:
-            self.query_one("#footer-hint", Static).update(text)
+        self._render_hint()
+
+    def _render_hint(self) -> None:
+        if not self.is_mounted:
+            return
+        hint = self.query_one("#footer-hint", Static)
+        reserved = max(20, self._status_width) if self._status_width else 0
+        available = max(1, self.size.width - reserved)
+        text = self._hint
+        if display_width(text) > available:
+            # Drop whole actions rather than clipping one halfway through.
+            parts = text.split("   ")
+            last = [parts.pop()] if parts[-1] == "?" else []
+            while parts and display_width("   ".join(parts + last)) > available:
+                parts.pop()
+            text = "   ".join(parts + last)
+        if hint.content != text:
+            hint.update(text)
+
+    def on_resize(self) -> None:
+        # Let the parent finish laying out the new terminal size before
+        # asking Textual to measure this auto-width child again.
+        self.call_after_refresh(self._render_hint)
+
+    def on_click(self, event: events.Click) -> None:
+        hint = self.query_one("#footer-hint", Static)
+        if event.widget is not hint:
+            return
+        x = event.screen_offset.x - hint.content_region.x
+        for part in str(hint.content).split("   "):
+            width = display_width(part)
+            key = part.partition(" ")[0]
+            if 0 <= x < width and key in ("ctrl+p", "?"):
+                self.post_message(self.Shortcut(key))
+                return
+            x -= width + 3
 
     def _stop_timers(self) -> None:
         for attr in ("_clear_timer", "_spin_timer", "_spin_delay_timer"):
@@ -348,12 +388,16 @@ class ToastFooter(Horizontal):
         """Show spinner only if operation takes longer than 180ms (anti-flicker)."""
         self._stop_timers()
         self._spin_label = label
+        self._status_width = 0
+        self._render_hint()
         if self.is_mounted:
             self.query_one("#toast-text", Static).update("")
         self._spin_delay_timer = self.set_timer(0.18, self._start_spin)
 
     def _start_spin(self) -> None:
         self._spin_active = True
+        self._status_width = display_width(self._spin_label) + 4
+        self._render_hint()
         self._frame = 0
         self._tick_spin()
         self._spin_timer = self.set_interval(0.1, self._tick_spin)
@@ -372,6 +416,8 @@ class ToastFooter(Horizontal):
         self._stop_timers()
         if not self.is_mounted:
             return
+        self._status_width = display_width(text) + 4
+        self._render_hint()
         glyph, color = _MARK_STYLES.get(kind, ("·", "bright_black"))
         msg_content = Content.assemble(
             (glyph, color),
@@ -384,6 +430,8 @@ class ToastFooter(Horizontal):
 
     def clear_toast(self) -> None:
         self._stop_timers()
+        self._status_width = 0
+        self._render_hint()
         if self.is_mounted:
             self.query_one("#toast-text", Static).update("")
 
@@ -397,6 +445,8 @@ class ToastFooter(Horizontal):
                 setattr(self, attr, None)
         self._spin_active = False
         if had_spinner and self._clear_timer is None and self.is_mounted:
+            self._status_width = 0
+            self._render_hint()
             self.query_one("#toast-text", Static).update("")
 
 

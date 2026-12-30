@@ -590,11 +590,11 @@ class TestPilot(unittest.TestCase):
         async def drive():
             app = NyxuriApp(initial_screen_factory=lambda: TaskScreen("Full install", work, hold_on_output=True))
             async with app.run_test(size=(90, 32)) as pilot:
-                for _ in range(50):
-                    await pilot.pause(0.02)
-                    if getattr(app.screen, "finished", False):
-                        break
-                await pilot.pause(0.05)
+                # The summary is mounted before the worker installs the Enter
+                # binding. Wait for that callback, then let Textual lay out the log.
+                await asyncio.wait_for(app.workers.wait_for_complete(), timeout=30)
+                await pilot.pause()
+                self.assertTrue(app.screen.finished)
                 log = app.screen.query_one("#task-log", VerticalScroll)
                 steps = list(app.screen.query(StepBlock))
                 summaries = list(app.screen.query(SummaryBlock))
@@ -604,7 +604,9 @@ class TestPilot(unittest.TestCase):
                 self.assertEqual(len(summaries), 1)
                 self.assertTrue(app.screen.has_summary)
                 await pilot.press("enter")
-                await pilot.pause()
+                async with asyncio.timeout(30):
+                    while app.test_result is None:
+                        await pilot.pause()
             return app.return_value
 
         self.assertTrue(asyncio.run(drive()))
@@ -1136,7 +1138,10 @@ class TestFlow(unittest.TestCase):
                         await pilot.pause(0.05)
                         self.assertGreater(len(pane._right_entries), before)
                     await pilot.press("s")
-                    await pilot.pause(0.1)
+                    for _ in range(60):
+                        if isinstance(app.screen, TextPromptScreen):
+                            break
+                        await pilot.pause(0.025)
                     self.assertIsInstance(app.screen, TextPromptScreen)
                     await pilot.press("escape")
                     await pilot.pause(0.1)
@@ -1716,7 +1721,7 @@ class TestFlow(unittest.TestCase):
         from textual.widgets import Input, Static
         from nyxuri.state import store
         from nyxuri.system import i18n
-        from nyxuri.tui.app import ChooseScreen, ConfirmScreen, NyxuriApp
+        from nyxuri.tui.app import ChooseScreen, ConfirmScreen, NyxuriApp, TaskScreen
         from nyxuri.tui.forms import FormsPane
         from nyxuri.tui.record import sanitize_line
         from nyxuri.tui.repos_ui import RepoFormScreen
@@ -1792,9 +1797,19 @@ class TestFlow(unittest.TestCase):
                         if inst_deps.called:
                             break
                     self.assertTrue(inst_deps.called)
-                    if app.screen is not app._workspace_screen:
+                    # The operation may return before the screen has rendered
+                    # its summary. Enter is intentionally ignored while running.
+                    for _ in range(60):
+                        if app.screen is app._workspace_screen or (
+                            isinstance(app.screen, TaskScreen) and app.screen.finished
+                        ):
+                            break
+                        await pilot.pause(0.025)
+                    if isinstance(app.screen, TaskScreen):
+                        self.assertTrue(app.screen.finished)
                         await pilot.press("enter")
-                        await pilot.pause(0.05)
+                        await pilot.pause()
+                    self.assertIs(app.screen, app._workspace_screen)
 
                     # System pkg: Tab returns to rail
                     app.screen.switch_to("system", sub="pkg")

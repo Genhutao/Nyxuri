@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="color-scheme" content="light dark">
+  <title>Nyxuri Studio</title>
+  <style>/* STYLES */</style>
+</head>
+<body>
+  <header>
+    <div class="topbar">
+      <button class="brand" type="button" data-page="home" aria-label="Nyxuri Studio">
+        <svg viewBox="0 0 40 40" aria-hidden="true">
+          <path fill="currentColor" d="M4 29V10a6 6 0 0 1 10-4.47l12 10.74V10a5 5 0 0 1 10 0v19a6 6 0 0 1-10 4.47L14 22.73V29a5 5 0 1 1-10 0"/>
+          <path fill="var(--paper)" d="M19 9.5Q20.3 18.2 28.5 19.5 20.3 20.8 19 29.5 17.7 20.8 9.5 19.5 17.7 18.2 19 9.5"/>
+        </svg>
+        <b>Nyxuri</b><span>Studio</span>
+      </button>
+      <nav id="nav"></nav>
+      <div id="tools" class="row"></div>
+    </div>
+  </header>
+  <main>
+    <div id="heading" class="line"></div>
+    <section id="home">
+      <div id="visuals">
+        <div id="preview">
+          <img id="landscape" alt="">
+          <div id="desktop"></div>
+          <button class="zoom round" id="zoom" data-action="zoom"></button>
+        </div>
+        <div id="scenes"></div>
+      </div>
+      <aside id="inspector" class="surface"></aside>
+    </section>
+    <section id="library" hidden>
+      <div class="line" id="filters"></div>
+      <div class="split">
+        <div id="plugins" class="surface"></div>
+        <aside id="detail" class="surface"></aside>
+      </div>
+    </section>
+    <section id="keys" hidden>
+      <div id="keyfilters" class="line"></div>
+      <div id="keylist"></div>
+    </section>
+    <footer id="foot" class="line"></footer>
+  </main>
+  <dialog id="dialog" aria-labelledby="dialogtitle"></dialog>
+  <input hidden type="file" accept=".json,.zip,application/json,application/zip" id="openfile">
+  <div id="dropzone" hidden></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <noscript>Nyxuri Studio 需要启用 JavaScript。 / Please enable JavaScript to use Nyxuri Studio.</noscript>
+  <script id="bundle" type="application/json">/* CATALOG */</script>
+  <script>/* SCRIPT */</script>
+</body>
+</html>

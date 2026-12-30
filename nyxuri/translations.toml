@@ -650,12 +650,24 @@ zh = "{Colors.BOLD_RED}[✗] 参数无效。用法: {0}{Colors.RESET}"
 en = "{Colors.BOLD_RED}[✗] Invalid arguments. Usage: {0}{Colors.RESET}"
 
 
+[cli_confirm_profile]
+zh = "按此方案逐项部署吗？可能安装软件包并运行上面列出的启用脚本。若中途失败，会保留已完成的更改。"
+en = "Apply this plan? This may install packages and run the hooks shown above. Completed changes remain if a step fails."
+
+[cli_step_form_applied]
+zh = "{0} 已切换到 {1}"
+en = "{0} switched to {1}"
+
 [cli_help]
 zh = """{0} 桌面插件引擎 ({1})
 用法: {1} [命令] [参数]
 
 插件动词（插件 = 一切可独立开关的桌面能力）:
   list [插件]                        全景清单，或单个插件的详情
+  profile studio [文件]              生成可离线打开的 Nyxuri Studio
+  profile export [文件]              导出启用的插件与形态
+  profile plan <文件> [--json]       核对本机可用性，预览变更
+  profile apply <文件> [--yes]       应用方案，保留未列出的插件
   on <插件> [--form <形态>]          启用插件（含依赖闭包与包披露，等价 enable）
   off <插件> [--cascade]             停用插件（自定义文件收存，实机抹白，等价 disable）
   use <插件> [list|<形态>|save|edit|delete|slots|slot <轴> <变体>]  切换或管理形态
@@ -686,6 +698,10 @@ Usage: {1} [command] [args]
 
 Plugin verbs (a plugin = any independently switchable desktop capability):
   list [plugin]                        Full inventory, or one plugin in detail
+  profile studio [file]                Create an offline copy of Nyxuri Studio
+  profile export [file]                Export enabled plugins and forms
+  profile plan <file> [--json]         Check local availability and preview changes
+  profile apply <file> [--yes]         Apply the plan and keep unlisted plugins
   on <plugin> [--form <name>]          Enable a plugin (dependency closure + package disclosure, same as enable)
   off <plugin> [--cascade]             Disable a plugin (customs archived, living area wiped, same as disable)
   use <plugin> [list|<form>|save <n>|edit <n>|delete <n>|slots|slot <axis> <n>]  Switch or manage forms
@@ -1729,6 +1745,14 @@ en = "{0} details"
 zh = "安装 {0}"
 en = "Install {0}"
 
+[tui_pkg_install_confirm]
+zh = "用 {2} 从 {1} 安装 {0}？"
+en = "Install {0} from {1} with {2}?"
+
+[tui_pkg_read_failed]
+zh = "{0} 查询失败"
+en = "Could not query {0}"
+
 [tui_pkg_remove_step]
 zh = "卸载 {0}"
 en = "Remove {0}"
@@ -2273,6 +2297,34 @@ en = "Forms"
 zh = "系统"
 en = "System"
 
+[tui_jump_title]
+zh = "快速跳转"
+en = "Quick jump"
+
+[tui_jump_placeholder]
+zh = "搜页面、插件、形态或槽位"
+en = "Find a page, plugin, form or slot"
+
+[tui_jump_empty]
+zh = "没有匹配项，试试更短的词"
+en = "No matches. Try a shorter name."
+
+[tui_jump_hint]
+zh = "↑↓|移动   ↵|定位   esc|返回"
+en = "↑↓|move   ↵|go   esc|back"
+
+[tui_foot_overview]
+zh = "ctrl+p 跳转   ?"
+en = "ctrl+p jump   ?"
+
+[tui_overview_all_issues]
+zh = "查看全部 {0} 个待处理插件"
+en = "Review all {0} flagged plugins"
+
+[tui_audit_failed]
+zh = "校验失败，在插件页按 r 重试"
+en = "Audit failed. Press r in Plugins to retry."
+
 [tui_foot_plugins]
 zh = "/ 筛选   ?"
 en = "/ filter   ?"
@@ -2298,8 +2350,32 @@ zh = "c 新建   r 回滚   x 删除   ?"
 en = "c new   r restore   x delete   ?"
 
 [tui_foot_sys_snap]
-zh = "c 新建   r 回滚   x 删除   ?"
-en = "c new   r restore   x delete   ?"
+zh = "/ 筛选   c 新建   r 回滚   x 删除   ?"
+en = "/ filter   c new   r restore   x delete   ?"
+
+[tui_snap_filter]
+zh = "按日期或备注筛选"
+en = "Filter by date or note"
+
+[tui_snap_filter_hint]
+zh = "↵ 定位   esc 清除"
+en = "↵ select   esc clear"
+
+[tui_snap_results_hint]
+zh = "esc 清除   r 回滚   x 删除   ?"
+en = "esc clear   r restore   x delete   ?"
+
+[tui_snap_loading]
+zh = "正在读取快照…"
+en = "Reading snapshots…"
+
+[tui_snap_failed]
+zh = "读不到快照，按 R 重试"
+en = "Can't read snapshots. Press R to retry."
+
+[tui_km_snap_filter]
+zh = "筛选快照 / 刷新列表"
+en = "filter snapshots / reload"
 
 [tui_foot_sys_snap_empty]
 zh = "c 新建   ?"
@@ -2453,6 +2529,86 @@ en = "Clean"
 zh = "诊断"
 en = "Doctor"
 
+[tui_sys_profile]
+zh = "方案"
+en = "Profiles"
+
+[tui_foot_sys_profile]
+zh = "↵ 选择   ctrl+p 跳转   ?"
+en = "↵ select   ctrl+p jump   ?"
+
+[tui_profile_header]
+zh = "在不同电脑上复用插件与形态"
+en = "Reuse plugins and forms on another computer"
+
+[tui_profile_studio]
+zh = "生成离线配置器"
+en = "Create offline Studio"
+
+[tui_profile_studio_desc]
+zh = "生成一个 HTML 文件。用浏览器打开 Nyxuri Studio，离线挑选插件和形态。"
+en = "Save Studio as one HTML file to pick plugins and forms offline."
+
+[tui_profile_export]
+zh = "导出当前方案"
+en = "Export current profile"
+
+[tui_profile_export_desc]
+zh = "把已启用的插件和形态选择保存为 JSON。已有文件会保留。"
+en = "Save enabled plugins and forms to a new JSON file."
+
+[tui_profile_plan]
+zh = "预览方案"
+en = "Preview profile"
+
+[tui_profile_plan_desc]
+zh = "选择 JSON 文件，核对本机将启用的插件和要切换的形态。预览不会部署。"
+en = "Open a JSON file to review changes without applying them."
+
+[tui_profile_apply]
+zh = "应用方案"
+en = "Apply profile"
+
+[tui_profile_apply_desc]
+zh = "确认清单后，只启用本机已有的插件、切换形态。保留其他插件和当前桌面会话。"
+en = "Review local plugin and form changes before applying them."
+
+[tui_profile_save_path]
+zh = "另存为"
+en = "Save as"
+
+[tui_profile_read_path]
+zh = "方案文件路径"
+en = "Profile file path"
+
+[tui_profile_checking]
+zh = "正在核对方案…"
+en = "Checking profile…"
+
+[tui_profile_changes]
+zh = "有 {0} 项变更尚未应用"
+en = "Pending changes — {0}"
+
+[tui_profile_current]
+zh = "本机已符合方案，无需修改"
+en = "This setup already matches the profile."
+
+[tui_profile_confirm]
+zh = "应用 {0} 项变更？可能会安装缺失的软件包。"
+en = "Apply changes ({0})? Missing packages may be installed."
+
+[tui_profile_exists]
+zh = "文件已存在，请换个名字"
+en = "File already exists. Choose another name."
+
+[tui_profile_error]
+zh = "无法处理方案文件"
+en = "Could not process the profile"
+
+[tui_profile_saved]
+zh = "已保存 {0}"
+en = "Saved {0}"
+
 [tui_sys_uninstall]
 zh = "卸载"
 en = "Uninstall"
@@ -2478,8 +2634,8 @@ zh = "已装"
 en = "Installed"
 
 [tui_pkg_search_ph]
-zh = "搜索软件包…"
-en = "Search packages…"
+zh = "包名、repo 包名或 aur 包名"
+en = "Name, repo <name> or aur <name>"
 
 [tui_pkg_search_idle]
 zh = "输入关键词回车搜索"
@@ -2556,6 +2712,10 @@ en = "dry run / refresh"
 [tui_km_doctor]
 zh = "复检 / 完整 / 导出报告"
 en = "recheck / full / bug report"
+
+[tui_km_inspect_plugin]
+zh = "定位有问题的插件"
+en = "inspect the flagged plugin"
 
 [tui_km_deps_action]
 zh = "勾选 / 安装选中"

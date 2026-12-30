@@ -1,4 +1,4 @@
-"""System pane: quiet left rail + 6 live dual-spine views (no nested menu tunnels)."""
+"""System pane: quiet left rail and live dual-spine views."""
 
 from pathlib import Path
 import re
@@ -11,6 +11,7 @@ from textual.widgets import ContentSwitcher, Input, OptionList, Static
 
 from nyxuri.system.i18n import msg
 from nyxuri.system.width import display_width, truncate_display
+from nyxuri.tui.flows.profiles import PROFILE_ACTIONS, PROFILE_LABELS
 from nyxuri.tui.screens import CANCEL
 from nyxuri.tui.widgets import SpineList
 
@@ -26,7 +27,10 @@ def _format_snap_row(path: Path) -> Tuple[str, str, int]:
         ts = f"{y}-{mo}-{d} {h}:{mi}"
     else:
         ts = truncate_display(path.name, 16)
-    note = _read_snapshot_note(path)
+    try:
+        note = _read_snapshot_note(path)
+    except UnicodeError:
+        note = ""
     try:
         count = sum(
             1 for p in path.iterdir()
@@ -38,9 +42,18 @@ def _format_snap_row(path: Path) -> Tuple[str, str, int]:
 
 
 class SystemPane(Vertical):
-    """Dual vertical-spine system workspace hosting 6 live tools."""
+    """Dual vertical-spine system workspace."""
 
-    SUBS = ("snap", "deps", "pkg", "clean", "doctor", "uninstall")
+    LABELS = {
+        "snap": "tui_sys_snap",
+        "deps": "tui_sys_deps",
+        "pkg": "tui_sys_pkg",
+        "clean": "tui_sys_clean",
+        "doctor": "tui_sys_doctor",
+        "profile": "tui_sys_profile",
+        "uninstall": "tui_sys_uninstall",
+    }
+    SUBS = tuple(LABELS)
 
     def __init__(
         self,
@@ -48,6 +61,8 @@ class SystemPane(Vertical):
         *,
         on_status: Optional[Callable[[str, str], None]] = None,
         on_changed: Optional[Callable[[], None]] = None,
+        on_recheck: Optional[Callable[[], None]] = None,
+        on_inspect: Optional[Callable[[str], None]] = None,
         on_sub_change: Optional[Callable[[str], None]] = None,
         **kwargs,
     ):
@@ -55,12 +70,21 @@ class SystemPane(Vertical):
         self.session = session
         self.on_status = on_status
         self.on_changed = on_changed
+        self.on_recheck = on_recheck
+        self.on_inspect = on_inspect
         self.on_sub_change = on_sub_change
         self._active_sub = "snap"
         self._pane_focus = "rail"  # "rail" or "content"
         self._load_timer = None
         # Snapshot state
         self._snaps: List[Path] = []
+        self._snap_rows: dict[Path, Tuple[str, str, int]] = {}
+        self._snap_visible: List[Path] = []
+        self._snap_filtering = False
+        self._snap_query = ""
+        self._snap_revision = 0
+        self._snap_loading = False
+        self._snap_failed = False
         # Deps state
         self._deps_loaded = False
         self._deps_loading = False
@@ -74,7 +98,10 @@ class SystemPane(Vertical):
         self._pkg_installed_filter = ""
         self._pkg_filtering_installed = False
         self._pkg_loaded_installed = False
-        self._pkg_loading = False
+        self._pkg_active: Optional[Tuple[str, str]] = None
+        self._pkg_pending: Optional[Tuple[str, str]] = None
+        self._pkg_failed: dict[str, str] = {}
+        self._pkg_filter_timer = None
         self._pkg_query = ""
         # Clean state
         self._clean_loaded = False
@@ -82,22 +109,19 @@ class SystemPane(Vertical):
         self._clean_tasks: List[dict] = []
         self._clean_checked: set[str] = set()
         # Doctor state
-        self._doc_loaded = False
-        self._doc_loading = False
-        self._doc_summary: Content = Content("")
+        self._doc_audit: Optional[dict[str, str]] = None
+        self._doc_failed = False
+        self._doc_shell = ""
         self._doc_rows: List[Tuple[str, str, str]] = []  # (kind, label, detail)
+        self._last_profile: Optional[Path] = None
+        self._profile_path: Optional[Path] = None
         self._busy = False
 
     def _rail_rows(self) -> List[Content]:
-        labels = [
-            msg("tui_sys_snap"),
-            msg("tui_sys_deps"),
-            msg("tui_sys_pkg"),
-            msg("tui_sys_clean"),
-            msg("tui_sys_doctor"),
-            msg("tui_sys_uninstall"),
-        ]
-        return [Content(label) for label in labels]
+        return [Content(msg(label)) for label in self.LABELS.values()]
+
+    def _profile_rows(self) -> List[Content]:
+        return [Content(msg(label)) for label, _ in PROFILE_LABELS.values()]
 
     def compose(self) -> ComposeResult:
         yield Static("", classes="optical-top")
@@ -109,6 +133,9 @@ class SystemPane(Vertical):
                     # 1. Snapshots
                     with Vertical(id="sys-view-snap"):
                         yield Static("", id="sys-snap-head", classes="pane-head", markup=False)
+                        with Horizontal(classes="sys-search-row", id="snap-search-row"):
+                            yield Static("/ ", classes="input-prefix")
+                            yield Input("", placeholder=msg("tui_snap_filter"), compact=True, id="sys-snap-input")
                         yield SpineList([], inspect_on_click=True, id="sys-snap-list", classes="sys-list")
                         yield Static(msg("tui_snapshot_none"), id="sys-snap-empty", classes="sys-empty", markup=False)
                     # 2. Core dependencies
@@ -149,7 +176,13 @@ class SystemPane(Vertical):
                         yield Static("", id="sys-doc-head", classes="pane-head")
                         yield SpineList([], inspect_on_click=True, id="sys-doc-list", classes="sys-list")
                         yield Static(msg("tui_auditing"), id="sys-doc-empty", classes="sys-empty", markup=False)
-                    # 6. Uninstall
+                    # 6. Profiles
+                    with Vertical(id="sys-view-profile"):
+                        yield Static(msg("tui_profile_header"), id="sys-profile-head", classes="pane-head", markup=False)
+                        yield SpineList(self._profile_rows(), inspect_on_click=True, id="sys-profile-list")
+                        yield Static(msg("tui_profile_studio_desc"), id="sys-profile-meta", markup=False)
+                        yield Static("", id="sys-profile-path", markup=False)
+                    # 7. Uninstall
                     with Vertical(id="sys-view-uninstall"):
                         yield Static(msg("tui_uninstall_note"), id="sys-uninstall-head", classes="pane-head", markup=False)
                         yield SpineList([
@@ -165,23 +198,17 @@ class SystemPane(Vertical):
         "pkg": "tui_foot_sys_pkg",
         "clean": "tui_foot_sys_clean",
         "doctor": "tui_foot_sys_doctor",
+        "profile": "tui_foot_sys_profile",
         "uninstall": "tui_foot_sys_uninstall",
     }
 
     def footer_hint(self) -> str:
-        narrow = bool(self.is_attached and self.app.size.width and self.app.size.width < 60)
+        if self._active_sub == "snap" and self._snap_filtering:
+            if self._snap_visible and getattr(self.screen.focused, "id", None) == "sys-snap-list":
+                return msg("tui_snap_results_hint")
+            return msg("tui_snap_filter_hint")
         if self._active_sub == "snap" and not self._snaps:
             return msg("tui_foot_sys_snap_empty")
-        if narrow:
-            narrow_hints = {
-                "snap": "c/r/x   ?",
-                "deps": "space/↵   ?",
-                "pkg": "v / i U   ?",
-                "clean": "space/↵ n   ?",
-                "doctor": "r ↵ b   ?",
-                "uninstall": "↵   ?",
-            }
-            return narrow_hints.get(self._active_sub, "?")
         return msg(self._FOOTER_HINT_KEYS.get(self._active_sub, "tui_foot_system"))
 
     def _toast(self, kind: str, text: str) -> None:
@@ -200,7 +227,7 @@ class SystemPane(Vertical):
 
     def on_mount(self) -> None:
         self.query_one("#sys-nav", SpineList).set_active_index(self.SUBS.index(self._active_sub))
-        self._load_snaps()
+        self._render_snaps()
         self._sync_focus_styles()
 
     def on_resize(self) -> None:
@@ -214,12 +241,14 @@ class SystemPane(Vertical):
             self._render_pkg_list()
         elif self._active_sub == "clean" and self._clean_loaded:
             self._render_clean()
-        elif self._active_sub == "doctor" and self._doc_loaded:
+        elif self._active_sub == "doctor":
             self._render_doctor()
 
     def focus_primary(self, sub: Optional[str] = None) -> None:
         if sub and sub in self.SUBS:
             self._switch_sub(sub, immediate=True)
+        elif self._active_sub == "snap" and not self._snap_loading:
+            self._load_snaps()
         if not self.is_mounted:
             return
         if self._pane_focus == "content":
@@ -267,7 +296,7 @@ class SystemPane(Vertical):
             self.query_one("#sys-view-deps").add_class("is-empty")
             self.run_worker(self._load_deps_worker, thread=True, exit_on_error=False)
         elif sub == "pkg":
-            if self._pkg_mode == "installed" and not self._pkg_loaded_installed and not self._pkg_loading:
+            if self._pkg_mode == "installed" and not self._pkg_loaded_installed:
                 self._start_load_installed()
             else:
                 self._render_pkg_list()
@@ -275,8 +304,8 @@ class SystemPane(Vertical):
             self._clean_loading = True
             self.query_one("#sys-view-clean").add_class("is-empty")
             self.run_worker(self._load_clean_worker, thread=True, exit_on_error=False)
-        elif sub == "doctor" and not self._doc_loaded and not self._doc_loading:
-            self._start_load_doctor()
+        elif sub == "doctor":
+            self._render_doctor()
 
     def _focus_content(self) -> None:
         self._pane_focus = "content"
@@ -290,6 +319,7 @@ class SystemPane(Vertical):
             "pkg": "#sys-pkg-list",
             "clean": "#sys-clean-list",
             "doctor": "#sys-doc-list",
+            "profile": "#sys-profile-list",
             "uninstall": "#sys-uninstall-list",
         }[self._active_sub]
         self.query_one(list_id, SpineList).focus()
@@ -303,13 +333,17 @@ class SystemPane(Vertical):
         if event.widget.id == "sys-nav":
             self._pane_focus = "rail"
         elif event.widget.id in (
-            "sys-snap-list", "sys-deps-list", "sys-pkg-list",
-            "sys-pkg-input", "sys-clean-list", "sys-doc-list", "sys-uninstall-list",
+            "sys-snap-list", "sys-snap-input", "sys-deps-list", "sys-pkg-list",
+            "sys-pkg-input", "sys-clean-list", "sys-doc-list", "sys-profile-list", "sys-uninstall-list",
         ):
             self._pane_focus = "content"
         self._sync_focus_styles()
+        if self._snap_filtering and self.on_sub_change is not None:
+            self.on_sub_change(self._active_sub)
 
     def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
+        if event.option_index != event.option_list.highlighted:
+            return
         if event.option_list.id == "sys-nav":
             if 0 <= event.option_index < len(self.SUBS):
                 sub = self.SUBS[event.option_index]
@@ -317,6 +351,8 @@ class SystemPane(Vertical):
                     self._switch_sub(sub)
         elif event.option_list.id == "sys-snap-list":
             self._update_snap_meta(event.option_index)
+        elif event.option_list.id == "sys-profile-list":
+            self._update_profile_meta(event.option_index)
         elif event.option_list.id == "sys-uninstall-list":
             desc_key = "tui_uninstall_purge_desc" if event.option_index == 1 else "tui_uninstall_pick_desc"
             self.query_one("#sys-uninstall-meta", Static).update(msg(desc_key))
@@ -337,24 +373,62 @@ class SystemPane(Vertical):
             self.clean_run(dry=False)
         elif lid == "sys-doc-list":
             self.doctor_full()
+        elif lid == "sys-profile-list":
+            self.run_profile(event.option_index)
         elif lid == "sys-uninstall-list":
             self.run_uninstall(event.option_index)
 
     # --- 1. Snapshots ---------------------------------------------------------
 
     def _load_snaps(self) -> None:
+        self._snap_revision += 1
+        revision = self._snap_revision
+        self._snap_loading = True
+        self._snap_failed = False
+        if not self._snaps:
+            self._render_snaps()
+        self.run_worker(lambda: self._read_snaps(revision), thread=True, exit_on_error=False)
+
+    def _read_snaps(self, revision: int) -> None:
         from nyxuri.host.backup import get_all_backups
 
         try:
-            self._snaps = list(reversed(get_all_backups()))
+            rows = {path: _format_snap_row(path) for path in reversed(get_all_backups())}
         except Exception:
-            self._snaps = []
+            rows = None
+        try:
+            self.app.call_from_thread(self._apply_snaps, revision, rows)
+        except RuntimeError:
+            pass
+
+    def _apply_snaps(self, revision: int, rows: Optional[dict[Path, Tuple[str, str, int]]]) -> None:
+        if not self.is_attached or revision != self._snap_revision:
+            return
+        self._snap_loading = False
+        self._snap_failed = rows is None
+        self._snap_rows = rows or {}
+        self._snaps = list(self._snap_rows)
         self._render_snaps()
 
     def _render_snaps(self) -> None:
         view = self.query_one("#sys-view-snap")
         lst = self.query_one("#sys-snap-list", SpineList)
-        if not self._snaps:
+        selected = self._selected_snap()
+        terms = self._snap_query.casefold().split()
+        self._snap_visible = []
+        for path in self._snaps:
+            ts, note, _ = self._snap_rows[path]
+            fields = f"{ts} {note} {path.name}".casefold()
+            if all(term in fields for term in terms):
+                self._snap_visible.append(path)
+        if not self._snap_visible:
+            if self._snap_loading:
+                hint = msg("tui_snap_loading")
+            elif self._snap_failed:
+                hint = msg("tui_snap_failed")
+            else:
+                hint = msg("tui_pkg_none_filtered") if terms else msg("tui_snapshot_none")
+            self.query_one("#sys-snap-empty", Static).update(hint)
             view.add_class("is-empty")
             lst.set_items([], (), None)
             self.query_one("#sys-snap-head", Static).update("")
@@ -362,11 +436,11 @@ class SystemPane(Vertical):
                 self.on_sub_change(self._active_sub)
             return
         view.remove_class("is-empty")
-        cur = lst.highlighted or 0
+        cur = self._snap_visible.index(selected) if selected in self._snap_visible else 0
         cw = self._content_width()
         rows: List[Content] = []
-        for path in self._snaps:
-            ts, note, count = _format_snap_row(path)
+        for path in self._snap_visible:
+            ts, note, count = self._snap_rows[path]
             cnt_col = msg("tui_snap_count", count)
             cnt_w = display_width(cnt_col)
             note_budget = cw - 16 - 4 - cnt_w
@@ -387,21 +461,37 @@ class SystemPane(Vertical):
         from nyxuri.system.env import get_env
 
         head = self.query_one("#sys-snap-head", Static)
-        if idx is None or not (0 <= idx < len(self._snaps)):
+        if idx is None or not (0 <= idx < len(self._snap_visible)):
             head.update("")
             return
         home = str(get_env().home)
-        p = str(self._snaps[idx])
+        p = str(self._snap_visible[idx])
         head.update("~" + p[len(home):] if p.startswith(home) else p)
 
-    def _selected_snap_cli_index(self) -> Optional[str]:
-        if not self._snaps:
-            return None
+    def _selected_snap(self) -> Optional[Path]:
         idx = self.query_one("#sys-snap-list", SpineList).highlighted
-        if idx is None or not (0 <= idx < len(self._snaps)):
+        if idx is None or not (0 <= idx < len(self._snap_visible)):
             return None
-        # get_all_backups() is ascending; _snaps is reversed for newest-first display.
-        return str(len(self._snaps) - idx)
+        # The host revalidates the path against managed snapshots. A numeric
+        # index could move while the user is filtering or confirming.
+        return self._snap_visible[idx]
+
+    def is_snap_filtering(self) -> bool:
+        return self._active_sub == "snap" and self._snap_filtering
+
+    def _set_snap_filter(self, active: bool) -> None:
+        self._snap_filtering = active
+        self.query_one("#snap-search-row").display = active
+        field = self.query_one("#sys-snap-input", Input)
+        if active:
+            field.focus()
+        else:
+            field.value = self._snap_query = ""
+            if self._snaps:
+                self.query_one("#sys-snap-list", SpineList).focus()
+            else:
+                self.focus_rail()
+        self._render_snaps()
 
     def snap_create(self) -> None:
         if self._busy:
@@ -425,20 +515,20 @@ class SystemPane(Vertical):
     def snap_rollback(self, *, keep_custom: Optional[bool] = None) -> None:
         if self._busy:
             return
-        cli_idx = self._selected_snap_cli_index()
-        if not cli_idx:
+        path = self._selected_snap()
+        if not path:
             return
-        snap_idx = self.query_one("#sys-snap-list", SpineList).highlighted
-        label = _format_snap_row(self._snaps[snap_idx])[0] if (snap_idx is not None and 0 <= snap_idx < len(self._snaps)) else cli_idx
-        self.run_bg(lambda: self._do_snap_rollback(cli_idx, keep_custom, label))
+        ts, note, _ = self._snap_rows[path]
+        label = f"{ts}  {note}" if note else ts
+        self.run_bg(lambda: self._do_snap_rollback(str(path), keep_custom, label))
 
-    def _do_snap_rollback(self, cli_idx: str, keep_custom: Optional[bool], label: str = "") -> None:
+    def _do_snap_rollback(self, target: str, keep_custom: Optional[bool], label: str = "") -> None:
         from nyxuri.host import rollback_configs
         from nyxuri.tui.flows.core import run_outcome_task
 
         if keep_custom is None:
             choice = self.session.confirm(
-                [msg("tui_snap_rollback_confirm", label or cli_idx)],
+                [msg("tui_snap_rollback_confirm", label or target)],
                 [msg("tui_choice_cancel"), msg("tui_choice_restore"), msg("tui_choice_restore_keep")],
                 default=0,
             )
@@ -446,7 +536,7 @@ class SystemPane(Vertical):
                 return
             keep_custom = choice == 2
         key = "tui_snapshot_rollback_keep" if keep_custom else "snapshot_sub_rollback"
-        run_outcome_task(self.session, msg(key), rollback_configs, cli_idx, keep_custom=keep_custom)
+        run_outcome_task(self.session, msg(key), rollback_configs, target, keep_custom=keep_custom)
         self.session.invalidate_workshop()
         self.post_refresh(self._load_snaps)
         if self.on_changed:
@@ -458,16 +548,16 @@ class SystemPane(Vertical):
     def snap_delete(self) -> None:
         if self._busy:
             return
-        cli_idx = self._selected_snap_cli_index()
-        if not cli_idx:
+        path = self._selected_snap()
+        if not path:
             return
-        self.run_bg(lambda: self._do_snap_delete(cli_idx))
+        self.run_bg(lambda: self._do_snap_delete(str(path)))
 
-    def _do_snap_delete(self, cli_idx: str) -> None:
+    def _do_snap_delete(self, target: str) -> None:
         from nyxuri.host import delete_backup
         from nyxuri.tui.flows.core import run_outcome_task
 
-        run_outcome_task(self.session, msg("snapshot_sub_delete"), delete_backup, cli_idx)
+        run_outcome_task(self.session, msg("snapshot_sub_delete"), delete_backup, target)
         self.post_refresh(self._load_snaps)
 
     # --- 2. Core Dependencies -------------------------------------------------
@@ -562,6 +652,8 @@ class SystemPane(Vertical):
     # --- 3. Packages ----------------------------------------------------------
 
     def toggle_pkg_mode(self) -> None:
+        self._cancel_pkg_filter_timer()
+        self._pkg_pending = None
         self._pkg_mode = "installed" if self._pkg_mode == "search" else "search"
         self.query_one("#pkg-tab-search").set_class(self._pkg_mode == "search", "is-active")
         self.query_one("#pkg-tab-installed").set_class(self._pkg_mode == "installed", "is-active")
@@ -581,9 +673,10 @@ class SystemPane(Vertical):
             self._render_pkg_list()
 
     def is_pkg_filtering(self) -> bool:
-        return self._pkg_mode == "installed" and self._pkg_filtering_installed
+        return self._active_sub == "pkg" and self._pkg_mode == "installed" and self._pkg_filtering_installed
 
     def stop_pkg_filter(self) -> None:
+        self._cancel_pkg_filter_timer()
         self._pkg_filtering_installed = False
         self._pkg_installed_filter = ""
         inp = self.query_one("#sys-pkg-input", Input)
@@ -593,77 +686,111 @@ class SystemPane(Vertical):
         self.query_one("#sys-pkg-list", SpineList).focus()
 
     def _start_load_installed(self) -> None:
-        self._pkg_loading = True
-        self.query_one("#sys-pkg-empty", Static).update(msg("tui_loading_installed"))
-        self.query_one("#sys-view-pkg").add_class("is-empty")
-        self.run_worker(self._load_installed_worker, thread=True, exit_on_error=False)
-
-    def _load_installed_worker(self) -> None:
-        from nyxuri.system import pkg
-        from nyxuri.tui.flows.core import _captured
-
-        _, names, _ = _captured(pkg.main, ["installed"])
-        try:
-            self.app.call_from_thread(self._apply_installed_pkgs, names)
-        except RuntimeError:
-            pass
-
-    def _apply_installed_pkgs(self, names: List[str]) -> None:
-        if not self.is_attached:
-            return
-        self._pkg_loading = False
-        self._pkg_loaded_installed = True
-        self._pkg_installed_names = names
-        self._render_pkg_list()
+        self._request_packages(("installed", ""))
 
     def _search_pkgs(self, query: str) -> None:
         query = query.strip()
-        if self._pkg_loading:
-            return
         if not query:
             self._toast("warn", msg("tui_pkg_empty_query"))
             return
         self._pkg_query = query
-        self._pkg_loading = True
-        self.query_one("#sys-pkg-empty", Static).update(msg("tui_loading_pkg"))
-        self.query_one("#sys-view-pkg").add_class("is-empty")
-        self.run_worker(lambda: self._search_pkgs_worker(query), thread=True, exit_on_error=False)
+        self._pkg_search_hits = []
+        self._request_packages(("search", query))
 
-    def _search_pkgs_worker(self, query: str) -> None:
+    def _request_packages(self, request: Tuple[str, str]) -> None:
+        # The CLI adapter captures stdout. Serialize requests and keep only
+        # the most recent submission while a previous search finishes.
+        self._pkg_failed.pop(request[0], None)
+        if self._pkg_active is None:
+            self._pkg_active = request
+            self.run_worker(lambda: self._read_packages(request), thread=True, exit_on_error=False)
+        else:
+            self._pkg_pending = request if request != self._pkg_active else None
+        self._render_pkg_list()
+
+    def _read_packages(self, request: Tuple[str, str]) -> None:
         from nyxuri.system import pkg
         from nyxuri.tui.flows.core import _captured
 
-        _, repo_lines, _ = _captured(pkg.search, f"repo {query}")
-        _, aur_lines, _ = _captured(pkg.search, f"aur {query}")
+        mode, query = request
+        scope, _, tail = query.partition(" ")
+        scoped = scope in ("repo", "aur") and tail.strip()
+        keyword = tail.strip() if scoped else query
+        sources = (scope,) if scoped else ("repo", "aur")
         found: List[Tuple[str, str]] = []
-        for source, lines in (("repo", repo_lines), ("aur", aur_lines)):
+        failures = []
+        for source in ("installed",) if mode == "installed" else sources:
+            try:
+                if source == "installed":
+                    code, lines, _ = _captured(pkg.main, ["installed"])
+                else:
+                    code, lines, _ = _captured(pkg.search, f"{source} {keyword}")
+            except Exception:
+                code, lines = 1, []
+            if code:
+                failures.append("pacman" if source == "installed" else source)
+                continue
+            prefix = {"repo": "[PAC] ", "aur": "[AUR] "}.get(source, "")
             for line in lines:
-                _, _, name = line.partition(" ")
-                if name:
+                if not line.startswith(prefix):
+                    continue
+                name = line.removeprefix(prefix)
+                if name and not name.startswith("-") and name.isprintable() and not any(c.isspace() for c in name):
                     found.append((source, name))
+        if mode == "search":
+            needle = keyword.casefold()
+            found.sort(key=lambda pair: (pair[1].casefold() != needle, not pair[1].casefold().startswith(needle)))
         try:
-            self.app.call_from_thread(self._apply_pkg_search, found)
+            self.app.call_from_thread(self._apply_packages, request, found, ", ".join(failures))
         except RuntimeError:
             pass
 
-    def _apply_pkg_search(self, hits: List[Tuple[str, str]]) -> None:
+    def _apply_packages(self, request: Tuple[str, str], hits: List[Tuple[str, str]], failed: str) -> None:
         if not self.is_attached:
             return
-        self._pkg_loading = False
-        self._pkg_search_hits = hits
+        self._pkg_active = None
+        mode, query = request
+        if mode == "installed":
+            self._pkg_loaded_installed = not failed
+            self._pkg_installed_names = [name for _, name in hits]
+        elif query == self._pkg_query:
+            self._pkg_search_hits = hits
+        if failed:
+            self._pkg_failed[mode] = failed
+        if self._pkg_pending is not None:
+            pending, self._pkg_pending = self._pkg_pending, None
+            self._request_packages(pending)
+            return
+        if self._pkg_mode != mode:
+            return
         self._render_pkg_list()
-        if hits:
+        field = self.query_one("#sys-pkg-input", Input)
+        if self._active_sub != "pkg" or self.screen.focused is not field or field.value.strip() != query:
+            return
+        if hits and mode == "search":
             self.query_one("#sys-pkg-list", SpineList).focus()
+            if failed:
+                self._toast("warn", msg("tui_pkg_read_failed", failed))
 
     def _render_pkg_list(self) -> None:
+        self._cancel_pkg_filter_timer()
         view = self.query_one("#sys-view-pkg")
         lst = self.query_one("#sys-pkg-list", SpineList)
         empty = self.query_one("#sys-pkg-empty", Static)
         count_w = self.query_one("#sys-pkg-count", Static)
         cw = self._content_width()
+        request = self._pkg_pending or self._pkg_active
+        if request and request[0] == self._pkg_mode:
+            view.add_class("is-empty")
+            empty.update(msg("tui_loading_pkg" if self._pkg_mode == "search" else "tui_loading_installed"))
+            count_w.update("")
+            lst.set_items([])
+            return
+        failed = self._pkg_failed.get(self._pkg_mode)
         if self._pkg_mode == "search":
             if not self._pkg_search_hits:
-                empty.update(msg("tui_pkg_none") if self._pkg_query else msg("tui_pkg_search_idle"))
+                empty.update(msg("tui_pkg_read_failed", failed) if failed else
+                             msg("tui_pkg_none") if self._pkg_query else msg("tui_pkg_search_idle"))
                 view.add_class("is-empty")
                 lst.set_items([], (), None)
                 count_w.update("")
@@ -675,33 +802,55 @@ class SystemPane(Vertical):
                 name_str = truncate_display(name, max(8, cw - src_w - 2))
                 gap = max(2, cw - display_width(name_str) - src_w)
                 rows.append(Content.assemble(name_str, " " * gap, (src, "$nyx-dim")))
-            lst.set_items(rows, (), 0)
+            lst.set_items(rows, (), lst.highlighted)
             count_w.update(msg("tui_pkg_count_meta", len(self._pkg_search_hits)))
         else:
-            needle = self._pkg_installed_filter.strip().casefold()
+            needle = self._pkg_installed_filter.casefold().split()
+            selected = self._current_pkg_target()
             self._pkg_visible_installed = [
-                n for n in self._pkg_installed_names if not needle or needle in n.casefold()
+                n for n in self._pkg_installed_names if all(t in n.casefold() for t in needle)
             ]
             if not self._pkg_visible_installed:
-                empty.update(msg("tui_pkg_none_filtered") if needle else msg("tui_pkg_none"))
+                empty.update(msg("tui_pkg_read_failed", failed) if failed else
+                             msg("tui_pkg_none_filtered") if needle else msg("tui_pkg_none"))
                 view.add_class("is-empty")
                 lst.set_items([], (), None)
                 count_w.update("")
                 return
             view.remove_class("is-empty")
             rows = [Content(truncate_display(name, cw)) for name in self._pkg_visible_installed]
-            lst.set_items(rows, (), 0)
+            cur = self._pkg_visible_installed.index(selected[1]) if selected and selected[1] in self._pkg_visible_installed else 0
+            lst.set_items(rows, (), cur)
             count_w.update(msg("tui_pkg_count_meta", len(self._pkg_visible_installed)))
 
+    def _cancel_pkg_filter_timer(self) -> None:
+        if self._pkg_filter_timer is not None:
+            self._pkg_filter_timer.stop()
+            self._pkg_filter_timer = None
+
     def on_input_changed(self, event: Input.Changed) -> None:
-        if event.input.id == "sys-pkg-input" and self._pkg_mode == "installed":
+        if event.input.id == "sys-snap-input" and self._snap_filtering:
+            self._snap_query = event.value
+            self._render_snaps()
+            return
+        if event.input.id == "sys-pkg-input" and self._pkg_mode == "installed" and self._pkg_filtering_installed:
             self._pkg_installed_filter = event.value
-            self._render_pkg_list()
+            self._cancel_pkg_filter_timer()
+            if len(self._pkg_installed_names) > 250:
+                self._pkg_filter_timer = self.set_timer(0.08, self._render_pkg_list)
+            else:
+                self._render_pkg_list()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.input.id == "sys-snap-input" and self._snap_visible:
+            self.query_one("#sys-snap-list", SpineList).focus()
+            return
         if event.input.id == "sys-pkg-input":
             if self._pkg_mode == "installed":
-                self.query_one("#sys-pkg-list", SpineList).focus()
+                if self._pkg_filter_timer is not None:
+                    self._render_pkg_list()
+                if self._pkg_visible_installed:
+                    self.query_one("#sys-pkg-list", SpineList).focus()
             else:
                 self._search_pkgs(event.value)
 
@@ -780,7 +929,13 @@ class SystemPane(Vertical):
                     if self.on_status:
                         self.app.call_from_thread(self.on_status, "warn", msg("tui_pkg_no_aur"))
                     return
-                run_outcome_task(
+                if self.session.confirm(
+                    [msg("tui_pkg_install_confirm", name, src, manager)],
+                    [msg("tui_choice_cancel"), msg("tui_ws_act_install")],
+                    default=0,
+                ) != 1:
+                    return
+                result = run_outcome_task(
                     self.session,
                     msg("tui_pkg_install_step", name),
                     pkg.install,
@@ -788,6 +943,8 @@ class SystemPane(Vertical):
                     source=src,
                     manager=manager,
                 )
+                if is_ok(result):
+                    self._pkg_loaded_installed = False
 
         self.run_bg(_work)
 
@@ -890,21 +1047,28 @@ class SystemPane(Vertical):
 
     # --- 5. Diagnostics -------------------------------------------------------
 
-    def _start_load_doctor(self) -> None:
-        self._doc_loading = True
-        self.query_one("#sys-doc-empty", Static).update(msg("tui_auditing"))
-        self.query_one("#sys-view-doctor").add_class("is-empty")
-        self.run_worker(self._load_doctor_worker, thread=True, exit_on_error=False)
+    def set_audit(self, audit: Optional[dict[str, str]]) -> None:
+        self._doc_audit = audit
+        self._doc_failed = audit is None
+        self._doc_shell = ""
+        if self._active_sub == "doctor":
+            self._render_doctor()
 
-    def _load_doctor_worker(self) -> None:
-        from nyxuri.deploy import engine
+    def _render_doctor(self) -> None:
         from nyxuri.state import store
 
+        view = self.query_one("#sys-view-doctor")
+        lst = self.query_one("#sys-doc-list", SpineList)
+        audit = self._doc_audit
+        if audit is None:
+            self._doc_rows = []
+            self.query_one("#sys-doc-head", Static).update("")
+            self.query_one("#sys-doc-empty", Static).update(msg("tui_audit_failed" if self._doc_failed else "tui_auditing"))
+            view.add_class("is-empty")
+            lst.set_items([])
+            return
+        view.remove_class("is-empty")
         rows: List[Tuple[str, str, str]] = []
-        try:
-            audit = engine.audit_plugins()
-        except Exception:
-            audit = {}
         synced = sum(1 for v in audit.values() if v == "Synced")
         drifted = [k for k, v in sorted(audit.items()) if v == "Drifted"]
         ghosts = [k for k, v in sorted(audit.items()) if v == "Ghost"]
@@ -921,27 +1085,11 @@ class SystemPane(Vertical):
                 rows.append(("warn", uid, msg("tui_ws_audit_ghost")))
         else:
             rows.append(("ok", msg("tui_doc_plugins"), f"{synced} {msg('tui_ws_audit_synced')}"))
-        rows.append(("ok", msg("tui_ov_shell"), store.active_shell()))
-        try:
-            self.app.call_from_thread(self._apply_doctor, rows, summary)
-        except RuntimeError:
-            pass
-
-    def _apply_doctor(self, rows: List[Tuple[str, str, str]], summary: Optional[Content] = None) -> None:
-        if not self.is_attached:
-            return
-        self._doc_loading = False
-        self._doc_loaded = True
+        if not self._doc_shell:
+            self._doc_shell = store.active_shell()
+        rows.append(("ok", msg("tui_ov_shell"), self._doc_shell))
         self._doc_rows = rows
-        if summary is not None:
-            self._doc_summary = summary
-        self._render_doctor()
-
-    def _render_doctor(self) -> None:
-        view = self.query_one("#sys-view-doctor")
-        lst = self.query_one("#sys-doc-list", SpineList)
-        view.remove_class("is-empty")
-        self.query_one("#sys-doc-head", Static).update(self._doc_summary)
+        self.query_one("#sys-doc-head", Static).update(summary)
         cw = self._content_width()
         rendered: List[Content] = []
         for k, lbl, det in self._doc_rows:
@@ -951,9 +1099,7 @@ class SystemPane(Vertical):
             gap = max(2, cw - 2 - display_width(lbl_str) - det_w)
             det_style = "$warning" if k == "warn" else "$nyx-dim"
             rendered.append(Content.assemble(mark, lbl_str, " " * gap, (det, det_style)))
-        lst.set_items(rendered, (), 0)
-        if self._active_sub == "doctor" and self._pane_focus == "content":
-            lst.focus()
+        lst.set_items(rendered, (), lst.highlighted)
 
     def doctor_full(self) -> None:
         if self._busy:
@@ -969,7 +1115,45 @@ class SystemPane(Vertical):
 
         self.run_bg(lambda: bug(self.session))
 
-    # --- 6. Uninstall ---------------------------------------------------------
+    # --- 6. Profiles ----------------------------------------------------------
+
+    def focus_profile_action(self, action: str) -> None:
+        if self._active_sub == "profile" and action in PROFILE_ACTIONS:
+            self.query_one("#sys-profile-list", SpineList).highlighted = PROFILE_ACTIONS.index(action)
+            self._focus_content()
+
+    def _update_profile_meta(self, index: int) -> None:
+        action = PROFILE_ACTIONS[index]
+        self.query_one("#sys-profile-meta", Static).update(msg(PROFILE_LABELS[action][1]))
+        last = self._profile_path if action == "studio" else self._last_profile
+        self.query_one("#sys-profile-path", Static).update(str(last) if last else "")
+
+    def run_profile(self, index: int) -> None:
+        if self._busy or not 0 <= index < len(PROFILE_ACTIONS):
+            return
+        action = PROFILE_ACTIONS[index]
+
+        def _work() -> None:
+            from nyxuri.tui.flows.profiles import profile_action
+
+            path, changed = profile_action(self.session, action, self._last_profile)
+            if path:
+                self.post_refresh(lambda: self._profile_done(action, path, changed))
+
+        self.run_bg(_work)
+
+    def _profile_done(self, action: str, path: Path, changed: bool) -> None:
+        if action == "studio":
+            self._profile_path = path
+        else:
+            self._last_profile = path
+        self._update_profile_meta(self.query_one("#sys-profile-list", SpineList).highlighted or 0)
+        if action in ("studio", "export"):
+            self._toast("ok", msg("tui_profile_saved", path.name))
+        if changed and self.on_changed is not None:
+            self.on_changed()
+
+    # --- 7. Uninstall ---------------------------------------------------------
 
     def run_uninstall(self, index: int) -> None:
         if self._busy or index not in (0, 1):
@@ -1034,6 +1218,7 @@ class SystemPane(Vertical):
             "pkg": "#sys-pkg-list",
             "clean": "#sys-clean-list",
             "doctor": "#sys-doc-list",
+            "profile": "#sys-profile-list",
             "uninstall": "#sys-uninstall-list",
         }[self._active_sub]
         getattr(self.query_one(lid, SpineList), f"action_cursor_{direction}")()
@@ -1054,6 +1239,8 @@ class SystemPane(Vertical):
             self.pkg_activate()
         elif self._active_sub == "doctor":
             self.doctor_full()
+        elif self._active_sub == "profile":
+            self.run_profile(self.query_one("#sys-profile-list", SpineList).highlighted or 0)
         elif self._active_sub == "uninstall":
             idx = self.query_one("#sys-uninstall-list", SpineList).highlighted
             if idx is not None:
@@ -1070,6 +1257,12 @@ class SystemPane(Vertical):
                 self.focus_rail()
             return True
         if self._active_sub == "snap":
+            if key == "slash":
+                self._set_snap_filter(True)
+                return True
+            if key == "R":
+                self._load_snaps()
+                return True
             if key == "c":
                 self.snap_create()
                 return True
@@ -1107,9 +1300,15 @@ class SystemPane(Vertical):
                 self.pkg_upgrade()
                 return True
         elif self._active_sub == "doctor":
-            if key == "r":
-                self._doc_loaded = False
-                self._start_load_doctor()
+            if key == "r" and self.on_recheck is not None:
+                self.on_recheck()
+                return True
+            if key == "d" and self.on_inspect is not None:
+                idx = self.query_one("#sys-doc-list", SpineList).highlighted
+                if idx is not None and 0 <= idx < len(self._doc_rows):
+                    kind, label, _ = self._doc_rows[idx]
+                    if kind == "warn":
+                        self.on_inspect(label)
                 return True
             if key == "b":
                 self.doctor_bug()
@@ -1124,7 +1323,7 @@ class SystemPane(Vertical):
         self.run_worker(lambda: self._bg_wrap(fn), thread=True, exit_on_error=False)
 
     def _bg_wrap(self, fn: Callable[[], None]) -> None:
-        from nyxuri.tui.flows.core import Cancelled, LoadingAborted
+        from nyxuri.tui.flows.core import Cancelled, LoadingAborted, report_worker_error
 
         try:
             fn()
@@ -1135,6 +1334,8 @@ class SystemPane(Vertical):
                 self.app.call_from_thread(self.app.exit, CANCEL)
             except RuntimeError:
                 pass
+        except Exception as exc:
+            report_worker_error(self, exc)
         finally:
             self._busy = False
 
@@ -1155,18 +1356,17 @@ class SystemPane(Vertical):
             "tui_pkg_filter_ph" if self._pkg_mode == "installed" else "tui_pkg_search_ph"
         )
         self.query_one("#sys-snap-empty", Static).update(msg("tui_snapshot_none"))
+        self.query_one("#sys-snap-input", Input).placeholder = msg("tui_snap_filter")
+        profile_list = self.query_one("#sys-profile-list", SpineList)
+        profile_list.set_items(self._profile_rows(), focus=profile_list.highlighted)
+        self.query_one("#sys-profile-head", Static).update(msg("tui_profile_header"))
+        self._update_profile_meta(profile_list.highlighted or 0)
         if not self._deps_loaded:
             self.query_one("#sys-deps-empty", Static).update(msg("tui_loading_deps"))
         if not self._clean_loaded:
             self.query_one("#sys-clean-empty", Static).update(msg("tui_loading_components"))
         else:
             self.query_one("#sys-clean-empty", Static).update(msg("tui_clean_empty"))
-        if not self._doc_loaded:
-            self.query_one("#sys-doc-empty", Static).update(msg("tui_auditing"))
-        if not self._pkg_search_hits and self._pkg_mode == "search":
-            self.query_one("#sys-pkg-empty", Static).update(
-                msg("tui_pkg_none") if self._pkg_query else msg("tui_pkg_search_idle")
-            )
         uninstall_list = self.query_one("#sys-uninstall-list", SpineList)
         u_idx = uninstall_list.highlighted if uninstall_list.highlighted in (0, 1) else 0
         uninstall_list.set_items([
@@ -1176,15 +1376,12 @@ class SystemPane(Vertical):
         self.query_one("#sys-uninstall-head", Static).update(msg("tui_uninstall_note"))
         desc_key = "tui_uninstall_purge_desc" if u_idx == 1 else "tui_uninstall_pick_desc"
         self.query_one("#sys-uninstall-meta", Static).update(msg(desc_key))
-        if self._active_sub == "snap":
-            self._load_snaps()
-        elif self._snaps:
+        if self._active_sub == "snap" or self._snaps:
             self._render_snaps()
         if self._deps_loaded:
             self._render_deps()
-        if self._pkg_search_hits or self._pkg_installed_names:
-            self._render_pkg_list()
+        self._render_pkg_list()
         if self._clean_loaded:
             self._render_clean()
-        if self._doc_loaded:
+        if self._active_sub == "doctor":
             self._render_doctor()

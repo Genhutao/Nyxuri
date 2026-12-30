@@ -13,6 +13,8 @@ from nyxuri.system.i18n import msg
 from nyxuri.system.width import pad_display, truncate_display
 from nyxuri.tui.screens import CANCEL, KeymapScreen, Wordmark
 from nyxuri.tui.forms import FormsPane
+from nyxuri.tui.flows.profiles import PROFILE_LABELS
+from nyxuri.tui.jump import Destination, JumpEntry, JumpScreen
 from nyxuri.tui.system_pane import SystemPane
 from nyxuri.tui.widgets import NavStrip, SpineList, ToastFooter
 from nyxuri.tui.workshop import PluginsPane
@@ -36,6 +38,7 @@ WORKSPACE_VERBS = {
     "clean": "system",
     "snapshot": "system",
     "rollback": "system",
+    "profile": "system",
     "uninstall": "system",
     "doctor": "system",
     "bug": "system",
@@ -54,6 +57,7 @@ class OverviewPane(Vertical):
         on_status: Callable[[str, str], None],
         on_busy: Callable[[str], None],
         on_lang: Callable[[], None],
+        on_changed: Callable[[], None],
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -62,6 +66,7 @@ class OverviewPane(Vertical):
         self.on_status = on_status
         self.on_busy = on_busy
         self.on_lang = on_lang
+        self.on_changed = on_changed
         self._theme_mode = ""
         self._shell_name = "noctalia"
         self._shell_running = False
@@ -69,6 +74,7 @@ class OverviewPane(Vertical):
         self._actions: List[Optional[Tuple[str, str]]] = []
         self._spacers: List[int] = []
         self._busy = False
+        self._probe_revision = 0
 
     def _content_width(self) -> int:
         if self.is_attached and self.app.size.width:
@@ -142,6 +148,9 @@ class OverviewPane(Vertical):
                 gap = max(2, total_w - used - tag_w)
                 rows.append(Content.assemble(("! ", "$warning"), uid_disp, " " * gap, (tag, "$warning")))
                 self._actions.append(("issue", uid))
+            if len(self._issues) > 6:
+                rows.append(Content.styled(msg("tui_overview_all_issues", len(self._issues)), "$accent"))
+                self._actions.append(("attention", ""))
 
         return rows, self._spacers
 
@@ -160,30 +169,40 @@ class OverviewPane(Vertical):
     def on_resize(self) -> None:
         self._rerender()
 
-    def focus_primary(self) -> None:
+    def focus_primary(self, section: Optional[str] = None) -> None:
         if self.is_mounted:
-            self.query_one("#overview-list", SpineList).focus()
+            options = self.query_one("#overview-list", SpineList)
+            if section and (section, "") in self._actions:
+                options.highlighted = self._actions.index((section, ""))
+            options.focus()
 
     def refresh_async(self) -> None:
-        self.run_worker(self._probe_worker, thread=True, exit_on_error=False)
+        self._probe_revision += 1
+        revision = self._probe_revision
+        self.run_worker(lambda: self._probe_worker(revision), thread=True, exit_on_error=False)
 
-    def _probe_worker(self) -> None:
+    def _probe_worker(self, revision: int) -> None:
         from nyxuri.tui.flows.install import probe_overview_state
 
         data = probe_overview_state()
         try:
-            self.app.call_from_thread(self._apply_probe, data)
+            self.app.call_from_thread(self._apply_probe, data, revision)
         except RuntimeError:
             pass
 
-    def _apply_probe(self, data: dict) -> None:
-        if not self.is_attached:
+    def _apply_probe(self, data: dict, revision: int) -> None:
+        if not self.is_attached or revision != self._probe_revision:
             return
         self._theme_mode = data.get("theme", "")
         self._shell_name = data.get("shell", "noctalia")
         self._shell_running = bool(data.get("shell_running"))
-        self._issues = list(data.get("issues") or [])
         self._rerender()
+
+    def set_audit(self, audit: dict) -> None:
+        issues = sorted((uid, state) for uid, state in audit.items() if state in ("Drifted", "Ghost"))
+        if issues != self._issues:
+            self._issues = issues
+            self._rerender()
 
     def _rerender(self) -> None:
         if not self.is_mounted:
@@ -230,6 +249,8 @@ class OverviewPane(Vertical):
             self.on_lang()
         elif kind == "issue":
             self.on_navigate("plugins", focus_uid=payload)
+        elif kind == "attention":
+            self.on_navigate("plugins", sub="attention")
         elif kind == "shell":
             from nyxuri.tui.flows.ops import shell
 
@@ -262,7 +283,10 @@ class OverviewPane(Vertical):
         def _work() -> None:
             from nyxuri.tui.flows.install import toggle_theme_inline
 
-            ok, new_mode = toggle_theme_inline()
+            try:
+                ok, new_mode = toggle_theme_inline()
+            except Exception:
+                ok, new_mode = False, ""
             try:
                 self.app.call_from_thread(self._on_theme_done, ok, new_mode)
             except RuntimeError:
@@ -273,6 +297,7 @@ class OverviewPane(Vertical):
     def _on_theme_done(self, ok: bool, new_mode: str) -> None:
         self._busy = False
         if ok and new_mode in ("dark", "light"):
+            self._probe_revision += 1
             self._theme_mode = new_mode
             self._rerender()
             label = msg("tui_theme_val_dark") if new_mode == "dark" else msg("tui_theme_val_light")
@@ -284,7 +309,7 @@ class OverviewPane(Vertical):
         self._busy = True
 
         def _wrap() -> None:
-            from nyxuri.tui.flows.core import Cancelled, LoadingAborted
+            from nyxuri.tui.flows.core import Cancelled, LoadingAborted, report_worker_error
 
             try:
                 fn()
@@ -296,9 +321,14 @@ class OverviewPane(Vertical):
                 except RuntimeError:
                     pass
                 return
+            except Exception as exc:
+                report_worker_error(self, exc)
             finally:
                 self._busy = False
-            self.refresh_async()
+            try:
+                self.app.call_from_thread(self.on_changed)
+            except RuntimeError:
+                pass
 
         self.run_worker(_wrap, thread=True, exit_on_error=False)
 
@@ -318,6 +348,7 @@ class WorkspaceScreen(Screen):
         Binding("4", "goto_ws('system')", show=False),
         Binding("L", "toggle_lang", show=False),
         Binding("question_mark", "keys", show=False),
+        Binding("ctrl+p", "jump", show=False, priority=True),
         # Navigation / contextual keys routed to active pane
         Binding("j,down", "cursor('down')", show=False),
         Binding("k,up", "cursor('up')", show=False),
@@ -351,7 +382,7 @@ class WorkspaceScreen(Screen):
         self.session = session
         self.active_tab = "overview"
         self.busy = False
-        self._plugins_stale = False
+        self._recent_jumps: list[Destination] = []
 
     def _nav_items(self) -> List[Tuple[str, str]]:
         return [
@@ -383,7 +414,7 @@ class WorkspaceScreen(Screen):
                 except Exception:
                     pass
             return msg("tui_foot_system")
-        return "?"
+        return msg("tui_foot_overview")
 
     def _sync_footer_hint(self, text: Optional[str] = None) -> None:
         if self.is_attached:
@@ -400,10 +431,13 @@ class WorkspaceScreen(Screen):
                     on_status=self.notify_toast,
                     on_busy=self.begin_inline,
                     on_lang=self.action_toggle_lang,
+                    on_changed=self.refresh_all,
                     id="tab-overview",
                 )
                 yield PluginsPane(
                     cache=self.session.workshop_cache,
+                    on_audit=self._audit_changed,
+                    on_changed=self._plugins_changed,
                     on_action=self.plugin_action,
                     on_open_forms=lambda uid: self.switch_to("forms", initial_app=uid),
                     on_status=self.notify_toast,
@@ -422,6 +456,8 @@ class WorkspaceScreen(Screen):
                     self.session,
                     on_status=self.notify_toast,
                     on_changed=self.refresh_all,
+                    on_recheck=lambda: self.query_one(PluginsPane).recheck_plugins(),
+                    on_inspect=lambda uid: self.switch_to("plugins", focus_uid=uid),
                     on_sub_change=lambda _sub: self._sync_footer_hint() if self.active_tab == "system" else None,
                     id="tab-system",
                 )
@@ -445,7 +481,10 @@ class WorkspaceScreen(Screen):
         if self.is_attached:
             self.query_one("#toast-footer", ToastFooter).cancel_inline()
 
-    def switch_to(self, tab: str, *, focus_uid: Optional[str] = None, initial_app: Optional[str] = None, sub: Optional[str] = None) -> None:
+    def switch_to(
+        self, tab: str, *, focus_uid: Optional[str] = None, initial_app: Optional[str] = None,
+        sub: Optional[str] = None, form: str = "", slot: str = "",
+    ) -> None:
         if tab not in TABS:
             return
         self.active_tab = tab
@@ -454,28 +493,37 @@ class WorkspaceScreen(Screen):
         self.query_one("#toast-footer", ToastFooter).set_hint(self._footer_hint_for(tab))
         if tab == "overview":
             pane = self.query_one("#tab-overview", OverviewPane)
-            pane.focus_primary()
+            pane.focus_primary(sub)
         elif tab == "plugins":
             pane = self.query_one("#tab-plugins", PluginsPane)
-            if self._plugins_stale:
-                self._plugins_stale = False
-                pane.reload_in_place(focus_uid, re_audit=False)
-            pane.focus_primary(focus_uid)
+            pane.focus_primary(focus_uid, tab=sub)
         elif tab == "forms":
             pane = self.query_one("#tab-forms", FormsPane)
-            pane.focus_primary(initial_app)
+            pane.focus_primary(initial_app, form=form, slot=slot)
         elif tab == "system":
             pane = self.query_one("#tab-system", SystemPane)
             pane.focus_primary(sub)
 
-    def refresh_all(self) -> None:
+    def _plugins_changed(self) -> None:
+        self.query_one("#tab-forms", FormsPane).reload_apps()
+        self.query_one("#tab-overview", OverviewPane).refresh_async()
+
+    def _audit_changed(self, audit: Optional[dict[str, str]]) -> None:
+        if audit is not None:
+            self.query_one(OverviewPane).set_audit(audit)
+        self.query_one(SystemPane).set_audit(audit)
+
+    def refresh_all(self, *, labels_only: bool = False) -> None:
         if not self.is_attached:
             return
+        if not labels_only:
+            self._plugins_changed()
+            self.query_one("#tab-plugins", PluginsPane).reload_in_place()
+        else:
+            self.query_one("#tab-plugins", PluginsPane).refresh_labels()
         self.query_one("#top-nav", NavStrip).set_labels(self._nav_items())
         self.query_one("#toast-footer", ToastFooter).set_hint(self._footer_hint_for(self.active_tab))
         self.query_one("#tab-overview", OverviewPane).refresh_labels()
-        self.query_one("#tab-overview", OverviewPane).refresh_async()
-        self.query_one("#tab-plugins", PluginsPane).refresh_labels()
         self.query_one("#tab-forms", FormsPane).refresh_labels()
         self.query_one("#tab-system", SystemPane).refresh_labels()
 
@@ -504,21 +552,17 @@ class WorkspaceScreen(Screen):
             inline_done, ok, toast = try_quick_plugin_on(self.session, uid)
             if inline_done:
                 self.app.call_from_thread(self.notify_toast, "ok" if ok else "fail", toast)
-                self.app.call_from_thread(self.query_one("#tab-overview", OverviewPane).refresh_async)
                 return
             self.app.call_from_thread(self.cancel_inline)
             _switch_on(self.session, uid)
-            self.app.call_from_thread(self.query_one("#tab-overview", OverviewPane).refresh_async)
         elif verb == "off":
             _switch_off(self.session, uid)
-            self.app.call_from_thread(self.query_one("#tab-overview", OverviewPane).refresh_async)
         elif verb == "use":
             self.app.call_from_thread(self.switch_to, "forms", initial_app=uid)
         elif verb == "doctor":
             _plugin_doctor(self.session, uid)
         elif verb == "add":
             add_plugin(self.session)
-            self.app.call_from_thread(self.query_one("#tab-overview", OverviewPane).refresh_async)
         elif verb == "add_entry" and isinstance(payload, dict):
             add_plugin(
                 self.session,
@@ -527,14 +571,12 @@ class WorkspaceScreen(Screen):
                 ref=str(payload.get("ref") or ""),
                 repo_label=str(payload.get("repo_slug") or ""),
             )
-            self.app.call_from_thread(self.query_one("#tab-overview", OverviewPane).refresh_async)
         elif verb == "update_plugin":
             update_plugin(self.session, uid=uid or None)
         elif verb == "update_all":
             update_all_plugins(self.session)
         elif verb == "remove_plugin":
             remove_plugin(self.session, uid=uid or None)
-            self.app.call_from_thread(self.query_one("#tab-overview", OverviewPane).refresh_async)
         elif verb == "repo_add":
             add_repo(self.session)
         elif verb == "repo_edit":
@@ -559,7 +601,7 @@ class WorkspaceScreen(Screen):
             ok = quick_form_apply(app_name, target)
             self.session.invalidate_workshop()
             if ok:
-                self._plugins_stale = True
+                self.app.call_from_thread(self._form_changed, app_name)
             self.app.call_from_thread(
                 self.notify_toast,
                 "ok" if ok else "fail",
@@ -571,7 +613,7 @@ class WorkspaceScreen(Screen):
             ok = quick_slot_apply(app_name, target, value)
             self.session.invalidate_workshop()
             if ok:
-                self._plugins_stale = True
+                self.app.call_from_thread(self._form_changed, app_name)
             self.app.call_from_thread(
                 self.notify_toast,
                 "ok" if ok else "fail",
@@ -579,10 +621,19 @@ class WorkspaceScreen(Screen):
             )
             return
         _form_action(self.session, verb, app_name, target, value)
-        self._plugins_stale = True
+        self.app.call_from_thread(self._form_changed, app_name)
+
+    def _form_changed(self, app_name: str) -> None:
+        self.query_one("#tab-plugins", PluginsPane).refresh_form(app_name)
 
     def on_nav_strip_changed(self, event: NavStrip.Changed) -> None:
         self.switch_to(event.key)
+
+    def on_toast_footer_shortcut(self, event: ToastFooter.Shortcut) -> None:
+        if event.key == "ctrl+p":
+            self.action_jump()
+        elif event.key == "?":
+            self._show_keys()
 
     def action_goto_ws(self, tab: str) -> None:
         if self._input_focused():
@@ -595,6 +646,73 @@ class WorkspaceScreen(Screen):
         idx = (TABS.index(self.active_tab) + delta) % len(TABS)
         self.switch_to(TABS[idx])
 
+    def _jump_entries(self) -> list[JumpEntry]:
+        from nyxuri.system.i18n import TRANSLATIONS
+
+        labels = dict(self._nav_items())
+        entries = [
+            JumpEntry.translated(Destination(tab), f"tui_nav_{tab}", str(i), tab)
+            for i, tab in enumerate(TABS, start=1)
+        ]
+        for section in ("theme", "shell", "lang", "update", "install"):
+            entries.append(JumpEntry.translated(
+                Destination("overview", section), f"tui_ov_{section}", labels["overview"],
+                "language" if section == "lang" else section,
+            ))
+        for section, key in (
+            ("all", "tui_flt_all"), ("enabled", "tui_flt_on"), ("attention", "tui_flt_attention"),
+            ("browse", "tui_flt_browse"), ("repos", "tui_flt_repos"),
+        ):
+            entries.append(JumpEntry.translated(Destination("plugins", section), key, labels["plugins"], section))
+        aliases = {"snap": "snapshot rollback 回滚", "deps": "dependencies", "doctor": "bug"}
+        for section, key in SystemPane.LABELS.items():
+            entries.append(JumpEntry.translated(
+                Destination("system", section), key, labels["system"],
+                section, aliases.get(section, ""),
+            ))
+        for action, (key, _) in PROFILE_LABELS.items():
+            entries.append(JumpEntry.translated(
+                Destination("system", section="profile", uid=action),
+                key, msg("tui_sys_profile"), "profile", action,
+            ))
+
+        plugins = self.query_one(PluginsPane)
+        for uid in plugins.ids:
+            entries.append(JumpEntry(
+                Destination("plugins", uid=uid), uid, labels["plugins"],
+                *TRANSLATIONS["tui_nav_plugins"].values(), plugins.origins.get(uid, ""), plugins.audit.get(uid, ""),
+            ))
+        for uid, name, slot in self.query_one(FormsPane).jump_choices():
+            title = " / ".join(filter(None, (uid, slot, name)))
+            entries.append(JumpEntry(
+                Destination("forms", uid=uid, form=name, slot=slot), title, labels["forms"],
+                *TRANSLATIONS["tui_nav_forms"].values(),
+            ))
+
+        recent = {target: i for i, target in enumerate(self._recent_jumps)}
+        entries.sort(key=lambda entry: recent.get(entry.target, len(recent)))
+        return entries
+
+    def action_jump(self) -> None:
+        if not self.busy:
+            self.app.push_screen(JumpScreen(self._jump_entries()), self._jump_to)
+
+    def _jump_to(self, target: Optional[Destination]) -> None:
+        if not target:
+            return
+        if target in self._recent_jumps:
+            self._recent_jumps.remove(target)
+        self._recent_jumps.insert(0, target)
+        del self._recent_jumps[4:]
+        self.switch_to(
+            target.tab, sub=target.section,
+            focus_uid=target.uid if target.tab == "plugins" else None,
+            initial_app=target.uid if target.tab == "forms" else None,
+            form=target.form, slot=target.slot,
+        )
+        if target.tab == "system" and target.section == "profile":
+            self.query_one(SystemPane).focus_profile_action(target.uid)
+
     def action_toggle_lang(self) -> None:
         if self._input_focused():
             return
@@ -604,7 +722,7 @@ class WorkspaceScreen(Screen):
         nxt = "en" if get_lang() == "zh" else "zh"
         set_lang(nxt)
         set_saved_lang(nxt)
-        self.refresh_all()
+        self.refresh_all(labels_only=True)
         self.notify_toast("ok", "中文" if nxt == "zh" else "English")
 
     def action_cursor(self, direction: str) -> None:
@@ -662,7 +780,9 @@ class WorkspaceScreen(Screen):
     def action_pane_slash(self) -> None:
         if self._input_focused():
             return
-        if self.active_tab == "plugins":
+        if self.active_tab == "overview":
+            self.action_jump()
+        elif self.active_tab == "plugins":
             self.query_one("#tab-plugins", PluginsPane).start_filter()
         elif self.active_tab == "forms":
             self.query_one("#tab-forms", FormsPane).start_filter()
@@ -720,6 +840,9 @@ class WorkspaceScreen(Screen):
                 return
         if self.active_tab == "system":
             sp = self.query_one("#tab-system", SystemPane)
+            if sp.is_snap_filtering():
+                sp._set_snap_filter(False)
+                return
             if sp.is_pkg_filtering():
                 sp.stop_pkg_filter()
                 return
@@ -732,10 +855,13 @@ class WorkspaceScreen(Screen):
         self.app.exit(0)
 
     def action_keys(self) -> None:
-        if self._input_focused():
-            return
+        if not self._input_focused():
+            self._show_keys()
+
+    def _show_keys(self) -> None:
         rows = [
             ("1-4 / [ ]", msg("tui_km_pages")),
+            ("ctrl+p", msg("tui_jump_title")),
             ("↑↓ / jk", msg("tui_km_move")),
             ("←→ / hl", msg("tui_km_tabs")),
             ("L", msg("tui_km_lang")),
@@ -773,6 +899,7 @@ class WorkspaceScreen(Screen):
             rows.append(("tab / ←→", msg("tui_km_panes")))
             if sub == "snap":
                 rows.append(("c / r / x", msg("tui_km_snap")))
+                rows.append(("/ / R", msg("tui_km_snap_filter")))
             elif sub == "deps":
                 rows.append(("space / ↵", msg("tui_km_deps_action")))
             elif sub == "pkg":
@@ -782,7 +909,8 @@ class WorkspaceScreen(Screen):
                 rows.append(("n / r", msg("tui_km_clean")))
             elif sub == "doctor":
                 rows.append(("r / ↵,f / b", msg("tui_km_doctor")))
-            elif sub == "uninstall":
+                rows.append(("d", msg("tui_km_inspect_plugin")))
+            elif sub in ("profile", "uninstall"):
                 rows.append(("↵", msg("tui_km_confirm")))
         rows.append(("q", msg("tui_km_quit")))
         self.app.push_screen(KeymapScreen(msg("tui_keymap_title"), rows))

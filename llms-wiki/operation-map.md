@@ -4,6 +4,7 @@
 > KM3.5 起 `COMMANDS` 收敛为 20 键；S1 起新增 `add` / `remove`、`update` 参数分派；
 > 仓库管理阶段新增分组动词 `repo`（= 23 键 = 20 活动词 + enable/disable 长动词 + help）；
 > 工具通道新增 `tool`（= 24 键；共享 resolver 声明化后保留的 CLI 入口）；
+> 桌面方案增加 `profile`（共 25 键），支持本机预览与跨机部署。
 > 旧命令别名 ×12 与倒计时表已处决——旧名就是普通 unknown command。
 > KM5：`install.sh` 退役为一次性引导（无参数透传，常驻入口 = `nyxuri/launcher.sh`）；
 > `migrations/` 与 nyxniri 兼容层（别名 / `NYXNIRI_*`）处决。
@@ -16,6 +17,10 @@
 | 命令 | 干啥 |
 |---|---|
 | `list [plugin] [--json]` | 插件全景（开关状态 × 当前形态），或单个插件详情（manifest 声明 × 账本记录 × 对账态）；`--json` 输出含第三方来源元数据 |
+| `profile studio [file]` | 生成离线单页 `Nyxuri-Studio.html`，内嵌官方插件元数据、默认 Niri 键位、壁纸和取色结果。浏览器只读写草稿与用户选取的文件。可拖入 JSON 或 Studio 原始桌面 ZIP 对比后继续编辑。ZIP 上限 2 MiB，仅接受固定五项、无压缩、目录与校验一致的桌面包。JSON 上限 512 KiB |
+| `profile export [file]` | 导出已启用的插件 ID、非默认整体形态和已记录的槽位选择。默认文件 `nyxuri-profile.json`，不包含配置内容、路径、第三方来源或会话状态 |
+| `profile plan <file> [--json]` | 一次检查所有本地蓝图、依赖、形态和槽位，列出新增与调整项、声明的包、脚本及管理员权限。只读，缺蓝图或形态即失败。`replay` 列出启用时仍需恢复的本机槽位，方案明确指定的同一轴跳过旧值。发现未知的本机修改、挂载点或无效记录时，先处理提示再预览 |
+| `profile apply <file> [--yes]` | 预览确认后重新核对，逐项复用启用和形态切换流程。部署失败停在当前项，已完成项保留，再次预览可继续。安装后钩子的警告遵循现有启用语义。未选插件及依赖之外的项目保持原状，不拉取第三方源码，不切换会话 |
 | `on <plugin> [--form <name>]`（等价 `enable`） | 启用插件：依赖闭包披露 → 缺失包披露确认（repo/AUR/Flatpak 按 manifest 三方分流）→ 事务落账 + `plugin-changed` 事件 |
 | `off <plugin> [--cascade]`（等价 `disable`） | 停用插件：反向依赖强阻断（显式 `--cascade` 才级联）→ 自定义入 Vault → 实机抹白；报告列明幸存外部文件与保留的包 |
 | `use <plugin> [list\|<name>\|save <name>\|edit <name>\|delete <name>\|slots\|slot <axis> <name>]` | 形态动词（R0-2 杀词并轨）：整型形态轴裸值直切，`slot` 子动作切槽位轴，`save`/`edit`/`delete` 管用户私有形态 |

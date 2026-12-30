@@ -4,7 +4,6 @@ Reads and updates ~/.local/state/nyxuri/state.json with atomic flock protection.
 Manages enabled plugin records, form slots, active shell choice, and third-party origins.
 """
 
-import fcntl
 import json
 import os
 import sys
@@ -29,7 +28,7 @@ def store_path() -> Path:
     return get_env().state_dir / "state.json"
 
 
-def _read_raw() -> dict[str, Any]:
+def _read_raw(*, strict: bool = False) -> dict[str, Any]:
     path = store_path()
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -38,7 +37,11 @@ def _read_raw() -> dict[str, Any]:
         return data
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError, TypeError) as exc:
+    except (OSError, ValueError, TypeError, RecursionError) as exc:
+        # A preview/export must never create recovery files or turn unreadable
+        # state into an empty desktop. Normal startup keeps its recovery path.
+        if strict:
+            raise ValueError(f"state.json unreadable ({exc})") from exc
         try:
             if path.is_file():
                 raw = path.read_bytes()
@@ -65,6 +68,8 @@ def _read_raw() -> dict[str, Any]:
 @contextmanager
 def _store_lock(path: Path):
     """Hold the advisory flock; degrades to no-op when unopenable."""
+    import fcntl
+
     lock_handle = None
     try:
         lock_handle = open(path.with_name(f".{path.name}.lock"), "a+")
@@ -103,12 +108,14 @@ def _write_locked(path: Path, data: dict[str, Any]) -> None:
         raise
 
 
-def read_state() -> dict[str, Any]:
-    """Read state.json (single truth for runtime state)."""
-    return _read_raw()
+def read_state(*, strict: bool = False) -> dict[str, Any]:
+    """Read state.json. Strict reads fail without writing a recovery copy."""
+    return _read_raw(strict=strict)
 
 
 def _mutate_state(mutator) -> tuple[bool, dict[str, Any]]:
+    if os.name != "posix":
+        raise OSError("State changes require POSIX file locking")
     path = store_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     with _store_lock(path):
@@ -216,7 +223,9 @@ def all_plugins() -> dict[str, dict[str, Any]]:
 
 
 def get_plugin(plugin_id: str) -> dict[str, Any] | None:
-    return all_plugins().get(plugin_id)
+    plugins = read_state().get(PLUGINS_KEY)
+    rec = plugins.get(plugin_id) if isinstance(plugins, dict) else None
+    return dict(rec) if isinstance(rec, dict) else None
 
 
 def set_plugin(
@@ -267,13 +276,23 @@ def get_form_slots(plugin_id: str) -> dict[str, str]:
 
 
 def set_form_slot(plugin_id: str, slot: str, value: str) -> None:
+    """Merge under the lock so simultaneous changes to other slots survive."""
     if not slot or not isinstance(slot, str):
         raise ValueError("slot must be a non-empty string")
     if not value or not isinstance(value, str):
         raise ValueError("value must be a non-empty string")
-    slot_map = get_form_slots(plugin_id)
-    slot_map[slot] = value
-    update_state(**{FORMS_KEY: {plugin_id: slot_map}})
+
+    def apply(data: dict[str, Any]) -> bool:
+        forms = data.setdefault(FORMS_KEY, {})
+        if not isinstance(forms, dict) or not isinstance(forms.get(plugin_id, {}), dict):
+            raise ValueError("invalid form slots")
+        choices = forms.setdefault(plugin_id, {})
+        if choices.get(slot) == value:
+            return False
+        choices[slot] = value
+        return True
+
+    _mutate_state(apply)
 
 
 # --- Third-Party Plugin Sources ---

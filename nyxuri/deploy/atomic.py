@@ -666,7 +666,7 @@ def atomic_replace_item(
                     rel_display = str(dest / rel)
                 print(msg(
                     "log_keep_modified_file" if kind == "modified"
-                    else "log_keep_unresolved_file" if kind == "unknown"
+                    else "log_keep_unresolved_file" if kind == "unknown" and carry_baseline is None
                     else "log_keep_user_file",
                     rel_display,
                 ))

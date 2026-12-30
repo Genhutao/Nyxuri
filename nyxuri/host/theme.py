@@ -15,7 +15,6 @@ final summary line states the channel that received the change.
 import configparser
 import concurrent.futures
 import datetime
-import fcntl
 import json
 import os
 import shutil
@@ -399,6 +398,8 @@ def status(json_output: bool = False) -> int:
 
 
 def sync(mode: str = "sync") -> int:
+    import fcntl
+
     env = get_env()
     lock = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / f"nyxuri-{os.getuid()}-theme-sync.lock"
     try:

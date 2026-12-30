@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import datetime
+from pathlib import Path
 from typing import List
 
 from nyxuri.system.env import (
@@ -44,13 +45,14 @@ def _load_deploy_modules() -> None:
     global _DEPLOY_MODULES_LOADED
     if _DEPLOY_MODULES_LOADED:
         return
-    from nyxuri.deploy import atomic, catalog, engine, forms, manifest, repos, sources
+    from nyxuri.deploy import atomic, catalog, engine, forms, manifest, profiles, repos, sources
     globals().update(
         atomic=atomic,
         catalog=catalog,
         engine=engine,
         forms=forms,
         manifest=manifest,
+        profiles=profiles,
         repos=repos,
         sources=sources,
     )
@@ -218,6 +220,9 @@ def _cmd_on(sub_args: List[str]) -> int:
     except KeyError:
         print(msg("cli_unknown_plugin", plugin), file=sys.stderr)
         return 2
+    except (OSError, ValueError) as exc:
+        print(f"[!] {exc}", file=sys.stderr)
+        return 2
     enabled = {u for u, rec in store.all_plugins().items() if rec.get("state") == "enabled"}
     incoming = [u for u in plan if u not in enabled]
     if incoming:
@@ -241,9 +246,13 @@ def _cmd_on(sub_args: List[str]) -> int:
     if need_install and not prompt_confirm("cli_confirm_install", "y", context=pkg_lines):
         print(msg("cli_aborted"), file=sys.stderr)
         return 1
-    return _report_steps(
-        engine.plugin_on(plugin, form=form, install_packages=_package_installer)
-    )
+    try:
+        return _report_steps(
+            engine.plugin_on(plugin, form=form, install_packages=_package_installer)
+        )
+    except (OSError, ValueError) as exc:
+        print(f"[!] {exc}", file=sys.stderr)
+        return 1
 
 
 def _cmd_off(sub_args: List[str]) -> int:
@@ -266,13 +275,20 @@ def _cmd_off(sub_args: List[str]) -> int:
     except KeyError:
         print(msg("cli_unknown_plugin", plugin), file=sys.stderr)
         return 2
+    except (OSError, ValueError) as exc:
+        print(f"[!] {exc}", file=sys.stderr)
+        return 2
     dependents = [u for u in plan if u != plugin]
     if dependents and not cascade:
         print(msg("cli_off_blocked", plugin, ", ".join(dependents)), file=sys.stderr)
         return 1
     if dependents:
         print(msg("cli_plan_off_cascade", ", ".join(dependents)))
-    return _report_steps(engine.plugin_off(plugin, cascade=cascade))
+    try:
+        return _report_steps(engine.plugin_off(plugin, cascade=cascade))
+    except (OSError, ValueError) as exc:
+        print(f"[!] {exc}", file=sys.stderr)
+        return 1
 
 
 def _cmd_add(sub_args: List[str]) -> int:
@@ -369,6 +385,46 @@ def _state_cell(state: str, width: int) -> str:
     else:
         text, color = "-", Colors.DIM
     return f"{color}{text.ljust(width)}{Colors.RESET}"
+
+
+def _cmd_profile(sub_args: List[str]) -> int:
+    """Share a desktop selection or review it against the local machine."""
+    usage = COMMANDS["profile"][1]
+    if not sub_args:
+        exit_usage(usage)
+    action, *args = sub_args
+    _load_deploy_modules()
+    try:
+        if action in ("studio", "export"):
+            if len(args) > 1 or (args and args[0].startswith("-")):
+                exit_usage(usage)
+            default = profiles.STUDIO_FILENAME if action == "studio" else profiles.PROFILE_FILENAME
+            path = Path(args[0] if args else default).expanduser()
+            if action == "studio":
+                profiles.write_studio(path)
+            else:
+                profiles.write_profile(path, profiles.export_profile())
+            print(path.absolute())
+            return 0
+        if action not in ("plan", "apply") or not args or args[0].startswith("-"):
+            exit_usage(usage)
+        if args[1:] and args[1:] != (["--json"] if action == "plan" else ["--yes"]):
+            exit_usage(usage)
+        preview = profiles.plan(profiles.load_profile(Path(args[0]).expanduser()))
+        if action == "plan" and "--json" in args:
+            print(json.dumps(preview, ensure_ascii=False, indent=2))
+            return 0
+        lines = profiles.plan_lines(preview)
+        print("\n".join(lines))
+        if action == "plan" or not preview["changes"]:
+            return 0
+        if "--yes" not in args and not prompt_confirm("cli_confirm_profile", "n", destructive=True):
+            print(msg("cli_aborted"), file=sys.stderr)
+            return 1
+        return _report_steps(profiles.apply(preview, install_packages=_package_installer))
+    except (KeyError, ValueError, OSError) as exc:
+        print(f"[!] {exc}", file=sys.stderr)
+        return 2
 
 
 def _cmd_list(sub_args: List[str]) -> int:
@@ -1376,6 +1432,7 @@ COMMANDS = {
     "remove":    (_cmd_remove,    f"{CLI_CMD} remove <plugin> [-y]"),
     "repo":      (_cmd_repo,      f"{CLI_CMD} repo <list|add|edit|remove|enable|disable|refresh|browse>"),
     "list":      (_cmd_list,      f"{CLI_CMD} list [plugin] [--json]"),
+    "profile":   (_cmd_profile,   f"{CLI_CMD} profile studio [file] | export [file] | plan <file> [--json] | apply <file> [--yes]"),
     "pkg":       (_cmd_pkg,       f"{CLI_CMD} pkg <install|upgrade|remove|search|info|installed>"),
     "clean":     (_cmd_clean,     f"{CLI_CMD} clean [-n] [--only <tasks>]"),
     "install":   (_cmd_install,   f"{CLI_CMD} install [full|config]"),
@@ -1396,14 +1453,26 @@ COMMANDS = {
 
 def main() -> None:
     """Main CLI entrypoint."""
-    if os.geteuid() == 0 or os.getuid() == 0:
+    if os.name == "posix" and (os.geteuid() == 0 or os.getuid() == 0):
         print(_plain_for_stream(msg("err_root_denied"), sys.stderr), file=sys.stderr)
         sys.exit(1)
 
     args = sys.argv[1:]
-    if args and args[0].lower() not in COMMANDS:
+    if args:
+        args[0] = args[0].lower()
+    if args and args[0] not in COMMANDS:
         print(_plain_for_stream(msg("err_unknown_command", args[0]), sys.stderr), file=sys.stderr)
         print_help(file=sys.stderr)
+        sys.exit(2)
+
+    if os.name != "posix" and not (
+        args and (args[0] in ("help", "list") or
+                  (args[0] == "profile" and args[1:2] != ["apply"]))
+    ):
+        print(text(
+            "部署桌面需要 Linux。在这里可以运行 nyxuri list 或 nyxuri profile studio。",
+            "Desktop deployment requires Linux. Use nyxuri list or nyxuri profile studio here.",
+        ), file=sys.stderr)
         sys.exit(2)
 
     # These tools own no deployment state; fzf probes, clean previews, and
@@ -1414,7 +1483,8 @@ def main() -> None:
         or args[0] == "tool"
         or (args[0] == "theme" and len(args) >= 2 and args[1] == "status")
         or (args[0] == "shell" and len(args) >= 2 and args[1] in ("status", "get"))
-        or (args[0] == "list" and "--json" in args[1:])
+        or args[0] == "list"
+        or (args[0] == "profile" and args[1:2] != ["apply"])
         or (args[0] == "update" and "--check" in args[1:])
         or (
             args[0] == "repo"
@@ -1435,7 +1505,7 @@ def main() -> None:
     get_env()
     runtime_commands = {
         "on", "enable", "off", "disable", "use", "add", "remove",
-        "install", "snapshot", "rollback", "uninstall", "test", "update",
+        "install", "snapshot", "rollback", "uninstall", "test", "update", "profile",
     }
     needs_runtime = bool(args) and args[0].lower() in runtime_commands
     if needs_runtime:

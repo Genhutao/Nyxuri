@@ -2,6 +2,7 @@
 
 import os
 import tomllib
+from functools import cache
 from pathlib import Path
 from typing import Any, Dict
 
@@ -49,6 +50,7 @@ def text(zh: str, en: str) -> str:
     return zh if get_lang() == "zh" else en
 
 
+@cache
 def _load_translations() -> Dict[str, Dict[str, str]]:
     trans_file = Path(__file__).resolve().parent.parent / "translations.toml"
     with trans_file.open("rb") as source:
@@ -71,8 +73,15 @@ def _load_translations() -> Dict[str, Dict[str, str]]:
     return translations
 
 
-TRANSLATIONS = _load_translations()
 _MSG_CACHE: Dict[str, str] = {}
+
+
+def __getattr__(name: str):
+    # Keep the public dictionary for search/indexing clients. JSON-only
+    # commands and manifest readers have no reason to parse the UI catalog.
+    if name == "TRANSLATIONS":
+        return _load_translations()
+    raise AttributeError(name)
 
 
 def msg(key: str, *args: Any) -> str:
@@ -81,7 +90,7 @@ def msg(key: str, *args: Any) -> str:
         if cached is not None:
             return cached
     lang = get_lang()
-    entry = TRANSLATIONS.get(key)
+    entry = _load_translations().get(key)
     if not entry:
         result = key if not args else f"{key} ({', '.join(str(a) for a in args)})"
         if not args:

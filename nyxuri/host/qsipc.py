@@ -1,4 +1,3 @@
-import fcntl
 import hashlib
 import math
 import os
@@ -15,7 +14,10 @@ DEFAULT_TIMEOUT = 10.0
 MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 STRING_CALL_COMMAND = 3
 COMPLETED_RESPONSE = 5
-_FLOCK_QUERY = struct.pack("@hhqqi", fcntl.F_WRLCK, os.SEEK_SET, 0, 0, 0).ljust(32, b"\x00")
+if os.name == "posix":
+    import fcntl
+
+    _FLOCK_QUERY = struct.pack("@hhqqi", fcntl.F_WRLCK, os.SEEK_SET, 0, 0, 0).ljust(32, b"\x00")
 
 
 class Fallback(Exception):
@@ -124,6 +126,8 @@ def _parse_instance_info(data):
 
 
 def _lock_held(fd):
+    if os.name != "posix":
+        raise OSError("Quickshell IPC requires POSIX file locking")
     reply = fcntl.fcntl(fd, fcntl.F_GETLK, _FLOCK_QUERY)
     if not isinstance(reply, (bytes, bytearray)) or len(reply) < 2:
         raise OSError("invalid flock reply")

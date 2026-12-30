@@ -181,8 +181,13 @@ OverviewPane {
     scrollbar-size: 0 0;
 }
 
+Screen.-short #overview-list-center {
+    max-height: 80%;
+}
+
+Screen.-short #overview-list-wrap,
 Screen.-short #overview-list {
-    max-height: 14;
+    max-height: 100%;
 }
 
 /* --- Lightweight Filter Strip (Plugins) --- */
@@ -622,20 +627,45 @@ Screen.-short .sys-sub-bar {
     margin-bottom: 1;
 }
 
+#snap-search-row {
+    display: none;
+}
+
+#filter-row Input,
+.sys-search-row Input {
+    width: 1fr;
+}
+
 Screen.-short .sys-search-row {
     margin-bottom: 0;
 }
 
+#sys-profile-list,
 #sys-uninstall-list {
     height: auto;
     max-height: 6;
 }
 
+#sys-profile-meta,
 #sys-uninstall-meta {
     height: auto;
     margin-top: 1;
     color: $nyx-dim;
     text-wrap: wrap;
+}
+
+#sys-profile-path {
+    height: auto;
+    max-height: 3;
+    margin-top: 1;
+    color: $foreground;
+    text-wrap: wrap;
+    text-overflow: ellipsis;
+}
+
+Screen.-short #sys-profile-meta,
+Screen.-short #sys-profile-path {
+    margin-top: 0;
 }
 
 Screen.-narrow #sys-panes {
@@ -657,6 +687,32 @@ Screen.-narrow #sys-content {
     padding-top: 0;
 }
 
+/* On short portrait terminals leave room for the selected item's detail. */
+Screen.-narrow.-short #forms-left {
+    height: 40%;
+    min-height: 3;
+}
+
+Screen.-narrow.-short #sys-rail {
+    height: 30%;
+    min-height: 2;
+}
+
+Screen.-narrow.-short #sys-nav {
+    height: 1fr;
+    max-height: 100%;
+}
+
+Screen.-narrow.-short #sys-profile-head {
+    display: none;
+}
+
+Screen.-narrow.-short #sys-profile-meta {
+    height: 1fr;
+    max-height: 4;
+    text-overflow: ellipsis;
+}
+
 /* --- Inline Filter Input Row --- */
 
 #filter-row {
@@ -664,6 +720,10 @@ Screen.-narrow #sys-content {
     width: 100%;
     display: none;
     margin-top: 1;
+}
+
+Screen.-short #filter-row {
+    margin-top: 0;
 }
 
 .filtering #filter-row {
@@ -831,6 +891,10 @@ ToastFooter {
     text-wrap: nowrap;
 }
 
+#footer-hint:hover {
+    color: $foreground;
+}
+
 /* --- Modal Floating Cards (ONLY modals draw rounded borders) --- */
 
 #modal-column {
@@ -867,8 +931,63 @@ ToastFooter {
     padding: 1 2;
 }
 
+/* Quick jump keeps the input in place as results change. */
+JumpScreen #modal-column {
+    width: 64;
+    height: 18;
+}
+
+JumpScreen #box {
+    height: 1fr;
+}
+
+JumpScreen .input-row {
+    margin-bottom: 1;
+}
+
+#jump-results,
+#jump-empty {
+    height: 1fr;
+    width: 100%;
+}
+
+#jump-empty {
+    display: none;
+    color: $nyx-dim;
+    content-align: center middle;
+}
+
+JumpScreen .is-empty #jump-empty {
+    display: block;
+}
+
+JumpScreen .is-empty #jump-results {
+    display: none;
+}
+
+JumpScreen.-short #box {
+    padding: 0 1;
+}
+
+JumpScreen.-short .hint {
+    margin-top: 0;
+}
+
 ModalScreen.-narrow #box {
     padding: 1 1;
+}
+
+ConfirmScreen.-short #box {
+    padding: 0 1;
+}
+
+ConfirmScreen.-short #confirm-context {
+    height: 28vh;
+}
+
+ConfirmScreen.-short #confirm-actions,
+ConfirmScreen.-short .hint {
+    margin-top: 0;
 }
 
 .body {
@@ -1206,5 +1325,12 @@ ModalScreen.-narrow .hint {
     height: auto;
     width: 100%;
     color: $nyx-dim;
-    text-wrap: nowrap;
+    text-wrap: wrap;
+}
+
+KeymapScreen #box {
+    overflow-x: hidden;
+    scrollbar-size: 0 1;
+    scrollbar-background: $background;
+    scrollbar-color: $nyx-dim;
 }

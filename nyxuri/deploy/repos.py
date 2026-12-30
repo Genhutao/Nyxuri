@@ -14,7 +14,6 @@ cache — already-installed plugins stay intact under ``data_dir/plugins/``.
 
 from __future__ import annotations
 
-import fcntl
 import os
 import re
 import shutil
@@ -87,6 +86,8 @@ def _safe_rmtree(path: Path | None) -> None:
 
 @contextmanager
 def _repos_lock():
+    import fcntl
+
     root = repos_root()
     root.mkdir(parents=True, exist_ok=True)
     handle = None

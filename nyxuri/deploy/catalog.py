@@ -1,6 +1,8 @@
 """Plugin Catalog: discovery, blueprint loading, and dependency ordering."""
 
-from nyxuri.system.env import get_env, safe_child
+from collections import deque
+
+from nyxuri.system.env import get_env, log_msg, safe_child
 from nyxuri.deploy.roots import (
     METADATA_NAMES,
     RESERVED_PREFIXES,
@@ -34,17 +36,52 @@ def plugin_ids() -> list[str]:
 
 def load_plugin(plugin_id: str) -> ModuleManifest:
     for root, prefix in decisive_roots(plugin_id):
-        src = safe_child(root, plugin_id[len(prefix):])
+        name = plugin_id[len(prefix):]
+        if name in METADATA_NAMES:
+            continue
+        third_party = root == get_env().data_dir / "plugins"
+        if third_party and name.startswith(RESERVED_PREFIXES):
+            continue
+        src = safe_child(root, name)
         if src is not None and src.is_dir():
-            origin = "third-party" if root == get_env().data_dir / "plugins" else "official"
+            origin = "third-party" if third_party else "official"
             m = load_manifest(src, namespace=prefix, origin=origin)
-            if root == get_env().data_dir / "plugins" and (m.post_install or m.post_remove):
+            if third_party and (m.post_install or m.post_remove):
                 raise ValueError(
                     f"third-party plugin '{plugin_id}' declares lifecycle hooks "
                     "(post_install / post_remove) — not accepted in v1"
                 )
             return m
     raise KeyError(f"unknown plugin: {plugin_id}")
+
+
+def enable_manifests(requested: list[str], *, strict: bool = False) -> dict[str, ModuleManifest]:
+    """Resolve only reachable blueprints, once per plan, in stable enable order.
+
+    Keep the single-plugin verb's treatment of foreign dependencies. Portable
+    plans are strict so an incomplete import fails before any writes.
+    """
+    pending = deque((uid, None) for uid in requested)
+    seen: set[str] = set()
+    found: dict[str, ModuleManifest] = {}
+    while pending:
+        uid, parent = pending.popleft()
+        if uid in seen:
+            continue
+        seen.add(uid)
+        try:
+            item = load_plugin(uid)
+        except (KeyError, ValueError, OSError) as exc:
+            if strict:
+                raise
+            if parent is None:
+                raise KeyError(f"unknown plugin: {uid}") from exc
+            log_msg("WARN", f"'{parent}' declares undeclared dependency '{uid}' — ignored")
+            continue
+        found[uid] = item
+        pending.extend((dep, uid) for dep in item.dependencies)
+    order = resolve_order({uid: item.dependencies for uid, item in found.items()})
+    return {uid: found[uid] for uid in order}
 
 
 def dependency_graph() -> dict[str, list[str]]:
@@ -58,23 +95,24 @@ def dependency_graph() -> dict[str, list[str]]:
 
 
 def resolve_order(graph: dict[str, list[str]]) -> list[str]:
-    """Return plugin ids in dependency-safe enable order (Kahn's algorithm)."""
-    in_degree = {u: 0 for u in graph}
-    for u, deps in graph.items():
-        for d in dict.fromkeys(deps):
-            if d in in_degree:
-                in_degree[u] += 1
+    """Stable Kahn traversal in O(vertices + edges), ignoring external ids."""
+    in_degree = dict.fromkeys(graph, 0)
+    dependents: dict[str, list[str]] = {}
+    for uid, deps in graph.items():
+        for dep in dict.fromkeys(deps):
+            if dep in graph:
+                dependents.setdefault(dep, []).append(uid)
+                in_degree[uid] += 1
 
-    queue = [u for u, deg in in_degree.items() if deg == 0]
+    queue = deque(uid for uid, degree in in_degree.items() if not degree)
     order: list[str] = []
     while queue:
-        curr = queue.pop(0)
+        curr = queue.popleft()
         order.append(curr)
-        for u, deps in graph.items():
-            if curr in deps:
-                in_degree[u] -= 1
-                if in_degree[u] == 0:
-                    queue.append(u)
+        for uid in dependents.get(curr, ()):
+            in_degree[uid] -= 1
+            if in_degree[uid] == 0:
+                queue.append(uid)
 
     if len(order) != len(graph):
         raise ValueError("Cyclic dependency detected in plugins")

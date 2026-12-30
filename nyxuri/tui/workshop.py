@@ -1,6 +1,6 @@
 """Plugin workshop: dual vertical-spine list + live inspector + inline filter."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from textual.app import ComposeResult
@@ -67,7 +67,7 @@ def _origin_label(origin: str) -> Tuple[str, str]:
     return "—", "$nyx-dim"
 
 
-def detail_info(uid: str, known_ids: Optional[set] = None, audit: str = "") -> DetailInfo:
+def detail_info(uid: str, known_ids: Optional[set] = None, audit: str = "", *, origin: Optional[str] = None) -> DetailInfo:
     from nyxuri.deploy import catalog, forms
     from nyxuri.deploy.manifest import living_path_display
 
@@ -80,13 +80,13 @@ def detail_info(uid: str, known_ids: Optional[set] = None, audit: str = "") -> D
     privilege = False
     search_bits = [uid]
 
-    ids = known_ids if known_ids is not None else set(catalog.plugin_ids())
-    origin = catalog.plugin_origin(uid) if uid in ids else ""
+    if origin is None:
+        origin = catalog.plugin_origin(uid) if known_ids is None or uid in known_ids else ""
     if origin:
         o_text, _ = _origin_label(origin)
         search_bits.append(o_text)
 
-    if uid in ids:
+    if origin:
         try:
             m = catalog.load_plugin(uid)
         except Exception:
@@ -139,6 +139,8 @@ class PluginsPane(Vertical):
         cache: Optional[dict] = None,
         initial_tab: str = "all",
         on_action: Optional[Callable[[str, Any], None]] = None,
+        on_audit: Optional[Callable[[Optional[Dict[str, str]]], None]] = None,
+        on_changed: Optional[Callable[[], None]] = None,
         on_open_forms: Optional[Callable[[str], None]] = None,
         on_status: Optional[Callable[[str, str], None]] = None,
         on_busy: Optional[Callable[[str], None]] = None,
@@ -149,6 +151,8 @@ class PluginsPane(Vertical):
         super().__init__(**kwargs)
         self.cache = cache if cache is not None else {}
         self.on_action = on_action
+        self.on_audit = on_audit
+        self.on_changed = on_changed
         self.on_open_forms = on_open_forms
         self.on_status = on_status
         self.on_busy = on_busy
@@ -168,6 +172,8 @@ class PluginsPane(Vertical):
         self._catalog_entries: List[Dict[str, Any]] = []
         self._has_audit = "audit" in self.cache
         self._audit_revision = 0
+        self._manual_audit = False
+        self._audit_failed = False
         self._active_tab = initial_tab if initial_tab in PLUGIN_TABS else "all"
         self._filtering = False
         self._filter_query = ""
@@ -187,8 +193,7 @@ class PluginsPane(Vertical):
     def _load_origins(ids: List[str]) -> Dict[str, str]:
         from nyxuri.deploy import catalog
 
-        known = set(catalog.plugin_ids())
-        return {uid: catalog.plugin_origin(uid) if uid in known else "" for uid in ids}
+        return {uid: catalog.plugin_origin(uid) for uid in ids}
 
     def _is_shell(self, uid: str) -> bool:
         return self.origins.get(uid) == "shell" or uid.startswith("shell.")
@@ -334,8 +339,11 @@ class PluginsPane(Vertical):
 
     def on_mount(self) -> None:
         self._populate_list(self._focus_uid)
-        if not self._has_audit:
-            self.run_worker(self._load_async, thread=True, exit_on_error=False)
+        if self._has_audit:
+            if self.on_audit is not None:
+                self.on_audit(self.audit)
+        else:
+            self._start_audit()
 
     def on_resize(self) -> None:
         if not self.is_mounted:
@@ -354,13 +362,14 @@ class PluginsPane(Vertical):
                     lst.set_row(idx, self._row_content(uid))
         self._emit_hint()
 
-    def focus_primary(self, target_uid: Optional[str] = None) -> None:
-        if target_uid and target_uid in self.ids:
-            self._active_tab = "all"
+    def focus_primary(self, target_uid: Optional[str] = None, *, tab: Optional[str] = None) -> None:
+        if target_uid in self.ids or tab in PLUGIN_TABS:
+            self._active_tab = tab if tab in PLUGIN_TABS else "all"
+            self._filtering = False
             self._filter_query = ""
-            self._focus_uid = target_uid
-            self.query_one("#plugins-filter", FilterStrip).update_items(self._filter_items(), "all")
-            self._populate_list(target_uid)
+            self.query_one("#plugins-left").remove_class("filtering")
+            self.query_one("#plugins-filter", FilterStrip).update_items(self._filter_items(), self._active_tab)
+            self._populate_list(target_uid or self._focus_uid)
         if self.is_mounted:
             self.query_one("#plugins-list", SpineList).focus()
             self._emit_hint()
@@ -465,7 +474,10 @@ class PluginsPane(Vertical):
         self._repo_items = []
         filtered = self._filtered_ids()
         if self._active_tab == "attention" and not self._filter_query.strip():
-            self.query_one("#plugins-empty", Static).update(msg("tui_attention_empty"))
+            key = "tui_attention_empty" if self._has_audit else (
+                "tui_audit_failed" if self._audit_failed else "tui_auditing"
+            )
+            self.query_one("#plugins-empty", Static).update(msg(key))
         else:
             self.query_one("#plugins-empty", Static).update(msg("tui_ws_empty"))
         apps = [u for u in filtered if not self._is_shell(u) and self.origins.get(u) != "third-party"]
@@ -515,10 +527,14 @@ class PluginsPane(Vertical):
     def _get_detail_info(self, uid: str) -> DetailInfo:
         audit = self.audit.get(uid, "")
         cached = self.details.get(uid)
-        if cached is None or cached.audit != audit:
-            cached = detail_info(uid, audit=audit)
-            self.details[uid] = cached
-            self.cache.setdefault("details", {})[uid] = cached
+        if cached is None:
+            cached = detail_info(uid, audit=audit, origin=self.origins.get(uid))
+        elif cached.audit != audit:
+            cached = replace(cached, audit=audit)
+        else:
+            return cached
+        self.details[uid] = cached
+        self.cache.setdefault("details", {})[uid] = cached
         return cached
 
     def _can_use_forms(self, uid: str) -> bool:
@@ -529,11 +545,8 @@ class PluginsPane(Vertical):
     def footer_hint(self) -> str:
         if not self.is_mounted:
             return msg("tui_foot_plugins")
-        narrow = bool(self.is_attached and self.app.size.width and self.app.size.width < 60)
         if self._active_tab == "browse":
             entry = self._selected_entry()
-            if narrow:
-                return f"space {msg('tui_ws_act_install')}   ?" if entry else msg("tui_foot_browse")
             parts: List[str] = []
             if entry and entry.get("compatible", True) and not is_entry_installed(entry, self._sources):
                 parts.append(f"space {msg('tui_ws_act_install')}")
@@ -543,10 +556,6 @@ class PluginsPane(Vertical):
             return "   ".join(parts)
         if self._active_tab == "repos":
             repo = self._selected_repo()
-            if narrow:
-                if not repo:
-                    return f"a {msg('tui_ws_act_install')}   ?"
-                return f"space {msg('tui_ws_act_off' if repo.get('enabled') else 'tui_ws_act_on')}   ?"
             if not repo:
                 parts = [f"a {msg('tui_ws_act_install')}"]
                 if self._official_available:
@@ -564,8 +573,6 @@ class PluginsPane(Vertical):
         rec = self.recs.get(uid) or {}
         on = rec.get("state") == "enabled"
         toggle_verb = msg("tui_ws_act_off" if on else "tui_ws_act_on")
-        if narrow:
-            return f"space {toggle_verb}   ?"
         parts = [f"space {toggle_verb}"]
         if self._can_use_forms(uid):
             parts.append(f"u {msg('tui_bind_form')}")
@@ -812,41 +819,63 @@ class PluginsPane(Vertical):
         compact_w.update("   ".join(b for b in compact_bits if b))
         self._emit_hint()
 
-    def _load_async(self) -> None:
+    def _start_audit(self, *, manual: bool = False) -> None:
+        self._audit_revision += 1
+        revision = self._audit_revision
+        self._has_audit = False
+        self._audit_failed = False
+        self.cache.pop("audit", None)
+        if manual and self.on_busy is not None:
+            self._manual_audit = True
+            self.on_busy(msg("tui_auditing"))
+        self.run_worker(lambda: self._load_async(revision), thread=True, exit_on_error=False)
+
+    def _load_async(self, revision: int) -> None:
         from nyxuri.deploy import engine
 
-        revision = self._audit_revision
-        if self._has_audit:
-            audit = dict(self.audit)
-        else:
-            try:
-                audit = engine.audit_plugins()
-            except Exception:
-                audit = {}
+        try:
+            audit = engine.audit_plugins()
+        except Exception:
+            audit = None
         try:
             self.app.call_from_thread(self._apply_loaded, audit, revision)
         except RuntimeError:
             pass
 
-    def _apply_loaded(self, audit: Dict[str, str], revision: int) -> None:
+    def _apply_loaded(self, audit: Optional[Dict[str, str]], revision: int) -> None:
         if not self.is_attached or revision != self._audit_revision:
             return
-        if self.on_clear_busy is not None:
+        if self._manual_audit and self.on_clear_busy is not None:
             self.on_clear_busy()
-        if self._has_audit and self.audit != audit:
+        self._manual_audit = False
+        if audit is None:
+            self._audit_failed = True
+            if self.on_audit is not None:
+                self.on_audit(None)
+            if self._active_tab == "attention":
+                self._populate_list(self._focus_uid)
+            if self.on_status is not None:
+                self.on_status("warn", msg("tui_audit_failed"))
             return
+        previous = self.audit
         self.audit = audit
         self._has_audit = True
         self.cache["audit"] = dict(audit)
+        if self.on_audit is not None:
+            self.on_audit(audit)
+        if previous == audit and self._active_tab != "attention":
+            return
         self.query_one("#plugins-filter", FilterStrip).update_items(self._filter_items())
         if self._active_tab == "attention":
             self._populate_list(self._focus_uid)
-        else:
+        elif self._is_installed_tab():
             lst = self.query_one("#plugins-list", SpineList)
             for idx, uid in enumerate(self._row_uids):
-                if uid is not None:
+                if uid is not None and previous.get(uid) != audit.get(uid):
                     lst.set_row(idx, self._row_content(uid))
-            self._update_detail(self._selected_uid())
+            uid = self._selected_uid()
+            if uid and previous.get(uid) != audit.get(uid):
+                self._update_detail(uid)
 
     def reload_in_place(self, focus_uid: Optional[str] = None, *, re_audit: bool = True) -> None:
         self._busy = False
@@ -857,16 +886,23 @@ class PluginsPane(Vertical):
         self._updates = dict(self.cache.get("updates") or {})
         self._refresh_repo_data()
         self._forms_ok.clear()
-        if re_audit:
-            self._audit_revision += 1
-            self._has_audit = False
-            self.cache.pop("audit", None)
+        self.details.clear()
+        self.cache.pop("details", None)
         self.query_one("#plugins-filter", FilterStrip).update_items(self._filter_items())
         self._populate_list(focus_uid or self._focus_uid)
-        if self.is_attached:
-            self.query_one("#plugins-list", SpineList).focus()
-        if re_audit and self._is_installed_tab():
-            self.run_worker(self._load_async, thread=True, exit_on_error=False)
+        if re_audit:
+            self._start_audit()
+
+    def refresh_form(self, uid: str) -> None:
+        from nyxuri.state import store
+
+        self.recs = store.all_plugins()
+        self.details.pop(uid, None)
+        self.cache.get("details", {}).pop(uid, None)
+        self.query_one("#plugins-filter", FilterStrip).update_items(self._filter_items())
+        if self._is_installed_tab():
+            self._populate_list(self._focus_uid)
+        self._start_audit()
 
     def _selected_uid(self) -> Optional[str]:
         if not self._is_installed_tab() or not self._row_uids:
@@ -896,8 +932,6 @@ class PluginsPane(Vertical):
         return self._filtering
 
     def start_filter(self) -> None:
-        if self._filtering:
-            return
         self._filtering = True
         self.query_one("#plugins-left").add_class("filtering")
         inp = self.query_one("#filter-input", Input)
@@ -916,7 +950,6 @@ class PluginsPane(Vertical):
             return
         idx = (PLUGIN_TABS.index(self._active_tab) + delta) % len(PLUGIN_TABS)
         self._active_tab = PLUGIN_TABS[idx]
-        self._refresh_repo_data()
         self.query_one("#plugins-left").set_class(bool(self._filtering or self._filter_query), "filtering")
         self.query_one("#plugins-filter", FilterStrip).update_items(self._filter_items(), self._active_tab)
         self._populate_list(self._focus_uid)
@@ -939,12 +972,12 @@ class PluginsPane(Vertical):
             else:
                 self._dispatch("repo_refresh_all", "")
             return
-        self._audit_revision += 1
-        self._has_audit = False
-        self.cache.pop("audit", None)
-        if self.on_busy:
-            self.on_busy(msg("tui_auditing"))
-        self.run_worker(self._load_async, thread=True, exit_on_error=False)
+        self.recheck_plugins()
+
+    def recheck_plugins(self) -> None:
+        """Run a local audit even if the workshop is browsing repositories."""
+        if not self._manual_audit:
+            self._start_audit(manual=True)
 
     def check_updates_inline(self) -> None:
         if self._busy or not self._is_installed_tab():
@@ -1027,14 +1060,13 @@ class PluginsPane(Vertical):
         if event.control is not None and event.control.id != "plugins-filter":
             return
         self._active_tab = event.key
-        self._refresh_repo_data()
         self.query_one("#plugins-filter", FilterStrip).update_items(self._filter_items(), event.key)
         self._populate_list(self._focus_uid)
         if not self._filtering:
             self.query_one("#plugins-list", SpineList).focus()
 
     def on_input_changed(self, event: Input.Changed) -> None:
-        if event.input.id != "filter-input":
+        if event.input.id != "filter-input" or not self._filtering:
             return
         self._filter_query = event.value
         self._populate_list(self._focus_uid)
@@ -1042,10 +1074,12 @@ class PluginsPane(Vertical):
     def on_input_submitted(self, event: Input.Submitted) -> None:
         if event.input.id != "filter-input":
             return
-        self.query_one("#plugins-list", SpineList).focus()
+        options = self.query_one("#plugins-list", SpineList)
+        if options.option_count:
+            options.focus()
 
     def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
-        if event.option_list.id != "plugins-list":
+        if event.option_list.id != "plugins-list" or event.option_index != event.option_list.highlighted:
             return
         self._warn_text = ""
         if self._active_tab == "browse":
@@ -1202,7 +1236,7 @@ class PluginsPane(Vertical):
         self.run_worker(lambda: self._run_action(verb, payload), thread=True, exit_on_error=False)
 
     def _run_action(self, verb: str, payload: Any) -> None:
-        from nyxuri.tui.flows.core import Cancelled, LoadingAborted
+        from nyxuri.tui.flows.core import Cancelled, LoadingAborted, report_worker_error
 
         try:
             self.on_action(verb, payload)
@@ -1218,9 +1252,14 @@ class PluginsPane(Vertical):
             except RuntimeError:
                 pass
             return
+        except Exception as exc:
+            report_worker_error(self, exc)
         focus_uid = payload if isinstance(payload, str) and verb in ("on", "off", "use", "doctor") else None
+        changed = verb in ("on", "off", "add", "add_entry", "update_plugin", "update_all", "remove_plugin")
         try:
-            self.app.call_from_thread(self.reload_in_place, focus_uid, re_audit=verb in ("on", "off", "add", "add_entry", "update_plugin", "update_all", "remove_plugin"))
+            self.app.call_from_thread(self.reload_in_place, focus_uid, re_audit=changed)
+            if changed and self.on_changed is not None:
+                self.app.call_from_thread(self.on_changed)
         except RuntimeError:
             pass
 
@@ -1228,7 +1267,8 @@ class PluginsPane(Vertical):
         return self._active_tab
 
     def refresh_labels(self) -> None:
-        self._refresh_repo_data()
+        self.details.clear()
+        self.cache.pop("details", None)
         self.query_one("#plugins-filter", FilterStrip).update_items(self._filter_items())
         self.query_one("#filter-input", Input).placeholder = msg("tui_filter_placeholder")
         self._populate_list(self._focus_uid)

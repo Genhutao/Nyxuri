@@ -6,10 +6,8 @@ import select
 import shutil
 import subprocess
 import sys
-import termios
 import tempfile
 import time
-import tty
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, List, Optional, Tuple
@@ -32,7 +30,7 @@ def run_cancellable_process(
     command: List[str], capture_stdout: bool = False, show_output: bool = False, **kwargs: Any
 ) -> ProcessAttempt:
     """Run a process while allowing Esc/Ctrl+C to cancel only this attempt."""
-    if not sys.stdin.isatty() or not owns_tty():
+    if os.name != "posix" or not sys.stdin.isatty() or not owns_tty():
         redirect_output = show_output and not owns_tty() and not capture_stdout
         process = subprocess.Popen(
             command,
@@ -51,6 +49,9 @@ def run_cancellable_process(
             sys.stdout.write(stdout)
             sys.stdout.flush()
         return ProcessAttempt(process.returncode, stdout or "")
+
+    import termios
+    import tty
 
     process = subprocess.Popen(
         command,

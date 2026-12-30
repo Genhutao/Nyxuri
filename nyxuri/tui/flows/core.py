@@ -26,6 +26,20 @@ class LoadingAborted(Exception):
     """Esc in LoadingScreen: abort only the current probe and stay in the TUI."""
 
 
+def report_worker_error(pane, error: Exception) -> None:
+    """End an inline status even when an operation failed before posting its result."""
+    from nyxuri.system.env import log_msg
+
+    # Exceptions from providers can contain credentials or path data.
+    name = type(error).__name__
+    log_msg("ERROR", f"TUI {type(pane).__name__}: {name}")
+    if pane.on_status is not None:
+        try:
+            pane.app.call_from_thread(pane.on_status, "fail", f"{msg('tui_failed')} ({name})")
+        except RuntimeError:
+            pass
+
+
 def quiet_call(fn, *args):
     out, err = io.StringIO(), io.StringIO()
     with redirect_stdout(out), redirect_stderr(err):
