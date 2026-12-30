@@ -1,0 +1,116 @@
+[
+  {
+    "id": "atelier",
+    "name": "Atelier",
+    "zh": "原生",
+    "theme": { "matugenScheme": "scheme-content" },
+    "effects": {
+      "shellDensityScale": 1,
+      "shellFontScale": 1,
+      "shellStrongText": false,
+      "shellCornerRadiusScale": 1,
+      "shellBackgroundOpacity": 1,
+      "shellContentTransparency": 0.9,
+      "shellGlobalBorderEnabled": false,
+      "shellGlobalBorderOpacity": 0.35,
+      "shellBlurEnabled": true,
+      "shellMotionScheme": "expressive",
+      "shellMotionSpeedScale": 1
+    }
+  },
+  {
+    "id": "bloom",
+    "name": "Bloom",
+    "zh": "花漾",
+    "theme": { "matugenScheme": "scheme-vibrant" },
+    "effects": {
+      "shellDensityScale": 1.08,
+      "shellFontScale": 1.04,
+      "shellStrongText": false,
+      "shellCornerRadiusScale": 1.55,
+      "shellBackgroundOpacity": 0.96,
+      "shellContentTransparency": 0.72,
+      "shellGlobalBorderEnabled": false,
+      "shellGlobalBorderOpacity": 0.35,
+      "shellBlurEnabled": true,
+      "shellMotionScheme": "expressive",
+      "shellMotionSpeedScale": 0.9
+    }
+  },
+  {
+    "id": "mist",
+    "name": "Mist",
+    "zh": "薄雾",
+    "theme": { "matugenScheme": "scheme-tonal-spot" },
+    "effects": {
+      "shellDensityScale": 1.03,
+      "shellFontScale": 1,
+      "shellStrongText": false,
+      "shellCornerRadiusScale": 1.2,
+      "shellBackgroundOpacity": 0.78,
+      "shellContentTransparency": 0.94,
+      "shellGlobalBorderEnabled": true,
+      "shellGlobalBorderOpacity": 0.22,
+      "shellBlurEnabled": true,
+      "shellMotionScheme": "standard",
+      "shellMotionSpeedScale": 0.85
+    }
+  },
+  {
+    "id": "grid",
+    "name": "Grid",
+    "zh": "方格",
+    "theme": { "matugenScheme": "scheme-expressive" },
+    "effects": {
+      "shellDensityScale": 0.85,
+      "shellFontScale": 0.95,
+      "shellStrongText": false,
+      "shellCornerRadiusScale": 0.25,
+      "shellBackgroundOpacity": 1,
+      "shellContentTransparency": 0.42,
+      "shellGlobalBorderEnabled": true,
+      "shellGlobalBorderOpacity": 0.44,
+      "shellBlurEnabled": false,
+      "shellMotionScheme": "standard",
+      "shellMotionSpeedScale": 1.45
+    }
+  },
+  {
+    "id": "paper",
+    "name": "Paper",
+    "zh": "纸页",
+    "theme": { "matugenScheme": "scheme-neutral" },
+    "effects": {
+      "shellDensityScale": 1.12,
+      "shellFontScale": 1.15,
+      "shellStrongText": false,
+      "shellCornerRadiusScale": 0.58,
+      "shellBackgroundOpacity": 1,
+      "shellContentTransparency": 0,
+      "shellGlobalBorderEnabled": false,
+      "shellGlobalBorderOpacity": 0.35,
+      "shellBlurEnabled": false,
+      "shellMotionScheme": "standard",
+      "shellMotionSpeedScale": 1.1
+    }
+  },
+  {
+    "id": "ink",
+    "name": "Ink",
+    "zh": "墨线",
+    "theme": { "matugenScheme": "scheme-monochrome" },
+    "effects": {
+      "shellDensityScale": 1.05,
+      "shellFontScale": 1.08,
+      "shellStrongText": true,
+      "shellCornerRadiusScale": 0.35,
+      "shellBackgroundOpacity": 1,
+      "shellContentTransparency": 0,
+      "shellGlobalBorderEnabled": true,
+      "shellGlobalBorderOpacity": 0.88,
+      "shellBlurEnabled": false,
+      "shellMotionScheme": "standard",
+      "shellMotionSpeedScale": 1.25
+    }
+  }
+]

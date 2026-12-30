@@ -17,7 +17,8 @@ Item {
 
     property var model: []
     property var currentValue: ""
-    property int buttonHeight: M3Tokens.dp(40)
+    property string accessibleName: ""
+    property int buttonHeight: Math.max(M3Tokens.dp(40), M3Tokens.scaledSize(28))
     property int minimumWidth: M3Tokens.dp(112)
     property int maximumWidth: M3Tokens.dp(200)
     property string fallbackText: ""
@@ -67,14 +68,19 @@ Item {
             return label.indexOf(q) !== -1 || val.indexOf(q) !== -1;
         });
     }
-    readonly property real searchHeaderHeight: root.searchable ? M3Tokens.dp(48) : 0
-    readonly property real rowItemHeight: M3Tokens.dp(48)
+    readonly property real searchHeaderHeight: root.searchable ? Math.max(M3Tokens.dp(48), M3Tokens.scaledSize(32)) : 0
+    readonly property real rowItemHeight: Math.max(M3Tokens.dp(48), M3Tokens.scaledSize(32))
+    readonly property real rowGap: M3Tokens.dp(2)
+    readonly property real menuChromeWidth: root.menuPadding * 2 + M3Tokens.padding.medium * 2
+        + M3Tokens.size.iconS + M3Tokens.spacing.medium + M3Tokens.spacing.small
     readonly property real menuPreferredWidth: Math.min(
+        root.popupParentItem ? Math.max(1, root.popupParentItem.width - root.menuMargin * 2) : Infinity,
         root.searchable ? Math.max(root.menuMaximumWidth, M3Tokens.dp(320)) : root.menuMaximumWidth,
-        Math.max(root.searchable ? M3Tokens.dp(260) : root.menuMinimumWidth, menuLabelMetrics.advanceWidth + M3Tokens.dp(68))
+        Math.max(root.searchable ? M3Tokens.dp(260) : root.menuMinimumWidth, menuLabelMetrics.advanceWidth + root.menuChromeWidth)
     )
     readonly property real menuPreferredHeight: {
-        const rowsHeight = Math.max(root.searchable ? root.rowItemHeight : 0, root.filteredModel.length * root.rowItemHeight);
+        const rowsHeight = Math.max(root.searchable ? root.rowItemHeight : 0, root.filteredModel.length * root.rowItemHeight)
+            + Math.max(0, root.filteredModel.length - 1) * root.rowGap;
         const spacer = root.filteredModel.length > 0 ? root.menuListSpacer : 0;
         return Math.max(root.menuPadding * 2 + root.searchHeaderHeight, rowsHeight + root.searchHeaderHeight + root.menuPadding * 2 + spacer);
     }
@@ -141,6 +147,8 @@ Item {
     }
 
     function openMenu() {
+        if (!root.enabled || !root.visible)
+            return;
         root.ensureLongestLabel();
         root._menuActive = true;
         const popup = optionsPopupLoader.item;
@@ -188,6 +196,27 @@ Item {
         Math.max(root.minimumWidth, labelMetrics.advanceWidth + root.leadingLeftPadding + root.leadingRightPadding + (root.leadingIcon !== "" ? M3Tokens.dp(24) : 0) + root.gap + root.trailingWidth)
     )
     implicitHeight: root.buttonHeight
+    activeFocusOnTab: enabled
+    Accessible.role: Accessible.ComboBox
+    Accessible.name: root.accessibleName || root.currentLabelText
+    Accessible.description: root.accessibleName ? root.currentLabelText : ""
+    Accessible.focusable: root.enabled
+    Accessible.onPressAction: root.toggleMenu()
+    Keys.onPressed: event => {
+        if (event.modifiers !== Qt.NoModifier && event.modifiers !== Qt.KeypadModifier)
+            return;
+        if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space, Qt.Key_Down, Qt.Key_Up].includes(event.key)) {
+            event.accepted = true;
+            if (!event.isAutoRepeat)
+                root.openMenu();
+        }
+    }
+    onVisibleChanged: if (!root.visible) root.closeMenu()
+    onEnabledChanged: if (!root.enabled) root.closeMenu()
+    onFilteredModelChanged: {
+        if (root.menuVisible)
+            Qt.callLater(optionsPopupLoader.item.syncPosition);
+    }
     Component.onDestruction: root.updateWindowInputRegion(false)
     onModelChanged: {
         root._cachedLongestModel = null;
@@ -290,6 +319,8 @@ Item {
                 color: root.buttonTextColor
                 hovered: leadingButton.hovered
                 pressed: leadingButton.pressed
+                focused: root.activeFocus
+                focusInset: true
             }
 
             RowLayout {
@@ -310,7 +341,9 @@ Item {
 
                 StyledText {
                     Layout.fillWidth: true
+                    id: selectedText
                     text: root.currentLabelText
+                    textFormat: Text.PlainText
                     color: root.buttonTextColor
                     font.family: M3Tokens.font.ui
                     font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.labelLarge.size)
@@ -319,6 +352,12 @@ Item {
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                 }
+            }
+
+            PopupToolTip {
+                text: root.currentLabelText
+                textFormat: Text.PlainText
+                extraVisibleCondition: selectedText.truncated && leadingMouse.containsMouse && !root.menuVisible
             }
 
             MouseArea {
@@ -412,6 +451,68 @@ Item {
             Popup {
                 id: optionsPopup
 
+                property bool keyboardNavigation: false
+                property bool restoreFocus: false
+
+                function moveTo(row) {
+                    const count = root.filteredModel.length;
+                    menuList.currentIndex = count ? root.clamp(row, 0, count - 1) : -1;
+                    if (menuList.currentIndex >= 0)
+                        menuList.positionViewAtIndex(menuList.currentIndex, ListView.Contain);
+                }
+
+                function syncPosition() {
+                    if (!optionsPopup.visible)
+                        return;
+                    const selected = root._searchQuery.length > 0 ? 0
+                        : root.filteredModel.findIndex(row => String(row.value) === String(root.currentValue));
+                    optionsPopup.moveTo(Math.max(0, selected));
+                    root.updatePopupGeometry();
+                }
+
+                function choose(index) {
+                    const choice = root.filteredModel[index];
+                    if (!choice || !root.enabled)
+                        return;
+                    const value = choice.value;
+                    // The consumer may be rebuilt as soon as its value changes.
+                    optionsPopup.close();
+                    root.valueSelected(value);
+                }
+
+                function handleKey(event, editing) {
+                    if (event.modifiers !== Qt.NoModifier && event.modifiers !== Qt.KeypadModifier)
+                        return;
+                    const key = event.key;
+                    const page = Math.max(1, Math.floor(menuList.height / (root.rowItemHeight + root.rowGap)));
+                    if (key === Qt.Key_Escape) {
+                        event.accepted = true;
+                        optionsPopup.restoreFocus = true;
+                        optionsPopup.close();
+                        return;
+                    }
+                    if (key === Qt.Key_Enter || key === Qt.Key_Return || (!editing && key === Qt.Key_Space)) {
+                        event.accepted = true;
+                        if (!event.isAutoRepeat && menuList.currentIndex >= 0) {
+                            optionsPopup.restoreFocus = true;
+                            optionsPopup.choose(menuList.currentIndex);
+                        }
+                        return;
+                    }
+                    let next = menuList.currentIndex;
+                    if (key === Qt.Key_Down || key === Qt.Key_Up)
+                        next += key === Qt.Key_Down ? 1 : -1;
+                    else if (key === Qt.Key_PageDown || key === Qt.Key_PageUp)
+                        next += key === Qt.Key_PageDown ? page : -page;
+                    else if (!editing && (key === Qt.Key_Home || key === Qt.Key_End))
+                        next = key === Qt.Key_Home ? 0 : root.filteredModel.length - 1;
+                    else
+                        return;
+                    event.accepted = true;
+                    optionsPopup.keyboardNavigation = true;
+                    optionsPopup.moveTo(next);
+                }
+
                 parent: root.popupParentItem
                 x: root.popupX
                 y: root.popupY
@@ -424,20 +525,27 @@ Item {
                 clip: true
                 closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
                 onAboutToShow: {
+                    optionsPopup.keyboardNavigation = root.activeFocus;
+                    optionsPopup.restoreFocus = false;
                     root._searchQuery = "";
                     root.updatePopupGeometry();
                 }
                 onOpened: {
-                    Qt.callLater(root.updatePopupGeometry);
+                    Qt.callLater(optionsPopup.syncPosition);
                     if (root.searchable && searchInputLoader.item)
-                        Qt.callLater(() => searchInputLoader.item.focusInput());
+                        searchInputLoader.item.focusInput();
+                    else
+                        menuList.forceActiveFocus(Qt.PopupFocusReason);
                 }
                 onVisibleChanged: root.updateWindowInputRegion(visible)
                 onClosed: {
                     root._searchQuery = "";
                     root.updateWindowInputRegion(false);
+                    if (optionsPopup.restoreFocus && root.visible && root.enabled)
+                        root.forceActiveFocus(Qt.PopupFocusReason);
                     Qt.callLater(() => {
-                        root._menuActive = false;
+                        if (root && !root.menuVisible)
+                            root._menuActive = false;
                     });
                 }
 
@@ -456,7 +564,7 @@ Item {
                         active: root.searchable
                         visible: active
                         Layout.fillWidth: true
-                        Layout.preferredHeight: active ? M3Tokens.dp(42) : 0
+                        Layout.preferredHeight: active ? root.searchHeaderHeight - M3Tokens.spacing.extraSmall : 0
                         sourceComponent: M3.Surface {
                             function focusInput() {
                                 searchField.forceActiveFocus();
@@ -497,10 +605,14 @@ Item {
                                     onTextChanged: {
                                         if (root._searchQuery !== text) {
                                             root._searchQuery = text;
-                                            Qt.callLater(root.updatePopupGeometry);
+                                            optionsPopup.keyboardNavigation = true;
                                         }
                                     }
-                                    Keys.onEscapePressed: optionsPopup.close()
+                                    Accessible.name: root.searchPlaceholder || I18n.tr("Search")
+                                    Keys.onPressed: event => {
+                                        if (!searchField.inputMethodComposing)
+                                            optionsPopup.handleKey(event, true);
+                                    }
 
                                     M3.Label {
                                         anchors.fill: parent
@@ -538,7 +650,7 @@ Item {
                             anchors.fill: parent
                             clip: true
                             readonly property real maskRadius: Math.min(root.menuListMaskRadius, width / 2, height / 2)
-                            layer.enabled: true
+                            layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software && menuList.maskRadius > 0
                             layer.effect: OpacityMask {
                                 maskSource: Rectangle {
                                     width: menuList.width
@@ -555,7 +667,9 @@ Item {
                                 width: menuList.width
                                 height: root.filteredModel.length > 0 ? root.menuListSpacer : 0
                             }
-                            spacing: M3Tokens.dp(2)
+                            spacing: root.rowGap
+                            keyNavigationEnabled: false
+                            Keys.onPressed: event => optionsPopup.handleKey(event, false)
                             boundsBehavior: Flickable.StopAtBounds
                             model: root.filteredModel
                             interactive: contentHeight > height
@@ -567,6 +681,12 @@ Item {
                                 id: option
 
                                 required property var modelData
+                                required property int index
+                                Accessible.role: Accessible.ListItem
+                                Accessible.name: String(option.modelData.label)
+                                Accessible.selectable: true
+                                Accessible.selected: option.selected
+                                Accessible.onPressAction: optionsPopup.choose(option.index)
                                 readonly property bool selected: String(root.currentValue) === String(modelData.value)
 
                                 width: ListView.view.width
@@ -584,6 +704,8 @@ Item {
                                         color: option.selected ? M3Tokens.color.m3onSecondaryContainer : M3Tokens.color.m3onSurface
                                         hovered: optionMouse.containsMouse
                                         pressed: optionMouse.pressed
+                                        focused: optionsPopup.keyboardNavigation && menuList.currentIndex === option.index
+                                        focusInset: true
                                     }
 
                                     RowLayout {
@@ -603,6 +725,7 @@ Item {
                                         StyledText {
                                             Layout.fillWidth: true
                                             text: option.modelData.label
+                                            textFormat: Text.PlainText
                                             color: option.selected ? M3Tokens.color.m3onSecondaryContainer : M3Tokens.color.m3onSurface
                                             font.family: M3Tokens.font.ui
                                             font.pixelSize: M3Tokens.scaledSize(option.selected ? M3Tokens.type.emphasized.bodyMedium.size : M3Tokens.type.baseline.bodyMedium.size)
@@ -622,10 +745,7 @@ Item {
                                     onPressed: mouse => optionState.startRipple(mouse.x, mouse.y)
                                     onReleased: optionState.finishRipple()
                                     onCanceled: optionState.clearRipple()
-                                    onClicked: {
-                                        root.valueSelected(option.modelData.value);
-                                        optionsPopup.close();
-                                    }
+                                    onClicked: optionsPopup.choose(option.index)
                                 }
                             }
                         }

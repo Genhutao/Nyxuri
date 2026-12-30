@@ -13,6 +13,7 @@
 | `gen-deps.py` | 依赖数组自动汇聚：加插件只动 `plugins/*/manifest.toml`，跑 `python3 packaging/gen-deps.py --update` 重写生成块。`ENGINE_OPTDEPENDS` 准入标准：仓库代码直接 spawn 它，或无条件引用它（QML 模块、图标字体） |
 | `nyxuri-git.install` | libalpm 提示钩子：升级只换 `/usr/share/nyxuri` 蓝图，永不自动重部署用户配置 |
 | `portable.py` | 在本地生成跨平台传输包，独立于 AUR 发布流程 |
+| `windows.py` | 在 Windows 上用本机 .NET Framework 编译器和固定版本的 WebView2 SDK 构建伴侣 |
 
 ## 本地传输包
 
@@ -41,6 +42,24 @@ Open `Nyxuri-Studio.html` locally or transfer `Nyxuri-Portable.zip` and the chec
 Extract the inner `Nyxuri-Linux.tar.gz` on Arch Linux in a new directory. The archive
 contains the source tree without history, personal settings or preinstalled dependencies.
 See the project README for installation and rollback guidance.
+
+## Windows 伴侣 · Windows companion
+
+在 Windows 10/11 的 PowerShell 中，用 Python 3.11+ 和 .NET Framework 4.8 编译器构建。首次联网构建需明确允许获取 Microsoft.Web.WebView2 1.0.3537.50。下载后先核对脚本中固定的 SHA-256，再提取运行所需文件。已有同名产物时会停止，请为下一次构建选择新目录。
+
+```powershell
+python packaging/windows.py build/windows --download-sdk
+Get-FileHash build/windows/Nyxuri-Windows.zip -Algorithm SHA256
+Get-Content build/windows/Windows-SHA256SUMS
+```
+
+缓存位于 `build/windows-sdk`。同一电脑再次构建可省略 `--download-sdk`。离线使用 `python packaging/windows.py build/windows-offline --sdk C:\path\to\microsoft.web.webview2.1.0.3537.50.nupkg`。
+
+将 `Nyxuri-Windows.zip` 完整解压到可写目录。双击 `Nyxuri.exe`，也可在解压目录执行 `.\Nyxuri.exe --portable --apps`。默认数据与便携数据彼此分开。勿分享 `Nyxuri-Data`、`programs.json` 或 WebView2 用户数据。无需管理员权限。源码构建的程序未签名，请核对来源与校验值，保留系统保护。该脚本不会安装运行时。若缺少 WebView2，可打开同目录的 HTML，或从 [微软官网](https://developer.microsoft.com/microsoft-edge/webview2/) 获取运行时。
+
+Build on Windows with Python 3.11+, the .NET Framework 4.8 compiler and the pinned [WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3537.50). The first command above explicitly allows a download. Later builds can use the verified cache or a local `--sdk` package. Use a new output directory. Compare the ZIP hash with `Windows-SHA256SUMS` before transfer.
+
+Extract all files and launch `Nyxuri.exe` on a computer with the WebView2 Runtime. No Python or SDK is needed on the destination. Keep the DLLs and `runtimes` folder in place. This build is unsigned. For portable storage use `.\Nyxuri.exe --portable --apps`. Keep `Nyxuri-Data` private. The local HTML remains available without WebView2. See the [Windows contract](../llms-wiki/windows.md) for data paths and permissions.
 
 ## 发布流程（nyxuri-git 已上架；以下是元数据同步与复验流程）
 

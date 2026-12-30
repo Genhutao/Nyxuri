@@ -46,14 +46,6 @@ def quiet_call(fn, *args):
         return fn(*args)
 
 
-def _captured(fn, *args) -> tuple[int, List[str], List[str]]:
-    out, err = io.StringIO(), io.StringIO()
-    with redirect_stdout(out), redirect_stderr(err):
-        rc = fn(*args)
-    code = rc if isinstance(rc, int) else 0
-    return code, out.getvalue().splitlines(), err.getvalue().splitlines()
-
-
 class _TaskStream:
     """Line-buffered stdout/stderr stand-in streaming into an active TaskScreen."""
 

@@ -218,6 +218,8 @@ class ConfirmScreen(ModalScreen):
 
     def compose(self) -> ComposeResult:
         box_classes = "is-destructive" if self._destructive else ""
+        if len(self.choices) == 1:
+            box_classes = "is-notice"
         with Vertical(id="modal-column", classes="is-dialog"):
             box = Vertical(id="box", classes=box_classes)
             with box:
@@ -239,7 +241,8 @@ class ConfirmScreen(ModalScreen):
                     for i in range(len(self.choices)):
                         cls = "confirm-choice is-focused" if i == self.selected else "confirm-choice"
                         yield Static(self._render_choice(i), id=f"confirm-choice-{i}", classes=cls)
-            yield make_hint(msg("tui_confirm_scroll_hint" if len(self.context) > 3 else "tui_confirm_hint"))
+            hint = "tui_choose_hint" if len(self.choices) == 1 else "tui_confirm_hint"
+            yield make_hint(msg("tui_confirm_scroll_hint" if len(self.context) > 3 else hint))
 
     def on_mount(self) -> None:
         if len(self.context) > 3:

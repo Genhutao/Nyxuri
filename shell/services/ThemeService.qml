@@ -11,6 +11,9 @@ import qs.services
 Singleton {
     id: root
 
+    // One session-only restore point; the settings page itself is disposable.
+    property var previousInterfaceStyle: null
+
     Binding {
         target: Appearance
         property: "backgroundOpacity"
@@ -37,6 +40,21 @@ Singleton {
         target: Appearance
         property: "densityScale"
         value: PersonalizationConfig.shellDensityScale
+    }
+    Binding {
+        target: Appearance
+        property: "uiFontScale"
+        value: PersonalizationConfig.shellFontScale
+    }
+    Binding {
+        target: Appearance
+        property: "strongText"
+        value: PersonalizationConfig.shellStrongText
+    }
+    Binding {
+        target: Appearance
+        property: "motionSpeedScale"
+        value: PersonalizationConfig.shellMotionSpeedScale
     }
     Binding {
         target: Appearance

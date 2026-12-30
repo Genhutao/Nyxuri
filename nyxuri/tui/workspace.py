@@ -675,6 +675,14 @@ class WorkspaceScreen(Screen):
                 Destination("system", section="profile", uid=action),
                 key, msg("tui_sys_profile"), "profile", action,
             ))
+        for mode, key, names in (
+            ("featured", "tui_pkg_mode_featured", "apps store 软件商店 应用"),
+            ("search", "tui_pkg_mode_search", "pacman repo aur 仓库 包名"),
+            ("installed", "tui_pkg_mode_installed", "已安装"),
+        ):
+            entries.append(JumpEntry.translated(
+                Destination("system", "pkg", uid=mode), key, msg("tui_sys_pkg"), names,
+            ))
 
         plugins = self.query_one(PluginsPane)
         for uid in plugins.ids:
@@ -687,6 +695,11 @@ class WorkspaceScreen(Screen):
             entries.append(JumpEntry(
                 Destination("forms", uid=uid, form=name, slot=slot), title, labels["forms"],
                 *TRANSLATIONS["tui_nav_forms"].values(),
+            ))
+        for app in self.query_one(SystemPane).featured_apps():
+            entries.append(JumpEntry(
+                Destination("system", "pkg", uid="featured", package=app["arch"]),
+                app["name"], msg("tui_sys_pkg"), app["id"], app["arch"], *app["tags"],
             ))
 
         recent = {target: i for i, target in enumerate(self._recent_jumps)}
@@ -712,6 +725,8 @@ class WorkspaceScreen(Screen):
         )
         if target.tab == "system" and target.section == "profile":
             self.query_one(SystemPane).focus_profile_action(target.uid)
+        if target.tab == "system" and target.section == "pkg" and target.uid:
+            self.query_one(SystemPane).focus_package(target.uid, target.package)
 
     def action_toggle_lang(self) -> None:
         if self._input_focused():
@@ -895,7 +910,8 @@ class WorkspaceScreen(Screen):
                 ("/", msg("tui_km_filter")),
             ])
         elif self.active_tab == "system":
-            sub = self.query_one("#tab-system", SystemPane)._active_sub
+            system = self.query_one("#tab-system", SystemPane)
+            sub = system._active_sub
             rows.append(("tab / ←→", msg("tui_km_panes")))
             if sub == "snap":
                 rows.append(("c / r / x", msg("tui_km_snap")))
@@ -903,7 +919,11 @@ class WorkspaceScreen(Screen):
             elif sub == "deps":
                 rows.append(("space / ↵", msg("tui_km_deps_action")))
             elif sub == "pkg":
-                rows.append(("v / / / i / U", msg("tui_km_pkg")))
+                rows.append(("v   /   i   U", msg("tui_km_pkg")))
+                if system._pkg_mode == "featured":
+                    rows.append(("c / R", msg("tui_km_store")))
+                elif system._pkg_mode == "installed":
+                    rows.append(("R", msg("tui_km_refresh")))
             elif sub == "clean":
                 rows.append(("space / ↵", msg("tui_km_clean_action")))
                 rows.append(("n / r", msg("tui_km_clean")))

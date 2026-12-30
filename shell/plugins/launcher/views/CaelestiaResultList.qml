@@ -61,7 +61,7 @@ Item {
                 contextMenu.active = false;
             }
             MenuItem {
-                text: I18n.tr("Open")
+                text: contextMenu.row >= 0 && root.results[contextMenu.row].program ? I18n.tr("Wine or default app…") : I18n.tr("Open")
                 enabled: contextMenu.row >= 0
                 onTriggered: root.activationRequested(contextMenu.row)
             }

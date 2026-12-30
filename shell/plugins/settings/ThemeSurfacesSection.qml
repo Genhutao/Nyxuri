@@ -12,9 +12,9 @@ ColumnLayout {
     id: root
 
     readonly property bool anyModified: Math.abs(PersonalizationConfig.shellContentTransparency - 0.9) > 0.005
-        || Math.abs(PersonalizationConfig.shellCornerRadiusScale - 1.0) > 0.01
+        || Math.abs(PersonalizationConfig.shellCornerRadiusScale - 1.0) > 0.005
         || PersonalizationConfig.shellGlobalBorderEnabled
-        || Math.abs(PersonalizationConfig.shellGlobalBorderOpacity - 0.35) > 0.01
+        || Math.abs(PersonalizationConfig.shellGlobalBorderOpacity - 0.35) > 0.005
 
     Layout.fillWidth: true
     spacing: M3Tokens.dp(2)
@@ -24,10 +24,10 @@ ColumnLayout {
         showReset: root.anyModified
         resetText: I18n.tr("Reset to default")
         onResetRequested: {
-            PersonalizationConfig.setShellContentTransparency(0.9, true);
-            PersonalizationConfig.setShellCornerRadiusScale(1.0, true);
+            PersonalizationConfig.setShellContentTransparency(0.9, false);
+            PersonalizationConfig.setShellCornerRadiusScale(1.0, false);
+            PersonalizationConfig.setShellGlobalBorderOpacity(0.35, false);
             PersonalizationConfig.setShellGlobalBorderEnabled(false);
-            PersonalizationConfig.setShellGlobalBorderOpacity(0.35, true);
         }
     }
 
@@ -41,7 +41,7 @@ ColumnLayout {
             value: Math.round((1 - PersonalizationConfig.shellContentTransparency) * 100)
             from: 5
             to: 100
-            stepSize: 5
+            stepSize: 1
             modified: Math.abs(PersonalizationConfig.shellContentTransparency - 0.9) > 0.005
             onMoved: value => PersonalizationConfig.setShellContentTransparency(1 - Math.round(value) / 100, false)
             onCommitted: value => PersonalizationConfig.setShellContentTransparency(1 - Math.round(value) / 100, true)
@@ -60,19 +60,20 @@ ColumnLayout {
             value: Math.round(PersonalizationConfig.shellCornerRadiusScale * 100)
             from: 0
             to: 200
-            stepSize: 10
-            modified: Math.abs(PersonalizationConfig.shellCornerRadiusScale - 1.0) > 0.01
+            stepSize: 1
+            modified: Math.abs(PersonalizationConfig.shellCornerRadiusScale - 1.0) > 0.005
             onMoved: value => PersonalizationConfig.setShellCornerRadiusScale(Math.round(value) / 100, false)
             onCommitted: value => PersonalizationConfig.setShellCornerRadiusScale(Math.round(value) / 100, true)
             onResetRequested: PersonalizationConfig.setShellCornerRadiusScale(1.0, true)
         }
 
         PreferenceToggle {
+            autoToggle: false
             icon: "border_style"
             text: I18n.tr("Surface borders")
             checked: PersonalizationConfig.shellGlobalBorderEnabled
             modified: PersonalizationConfig.shellGlobalBorderEnabled
-            onToggled: PersonalizationConfig.setShellGlobalBorderEnabled(checked)
+            onToggled: checked => PersonalizationConfig.setShellGlobalBorderEnabled(checked)
             onResetRequested: PersonalizationConfig.setShellGlobalBorderEnabled(false)
         }
 
@@ -84,8 +85,8 @@ ColumnLayout {
             value: Math.round(PersonalizationConfig.shellGlobalBorderOpacity * 100)
             from: 0
             to: 100
-            stepSize: 5
-            modified: Math.abs(PersonalizationConfig.shellGlobalBorderOpacity - 0.35) > 0.01
+            stepSize: 1
+            modified: Math.abs(PersonalizationConfig.shellGlobalBorderOpacity - 0.35) > 0.005
             onMoved: value => PersonalizationConfig.setShellGlobalBorderOpacity(Math.round(value) / 100, false)
             onCommitted: value => PersonalizationConfig.setShellGlobalBorderOpacity(Math.round(value) / 100, true)
             onResetRequested: PersonalizationConfig.setShellGlobalBorderOpacity(0.35, true)

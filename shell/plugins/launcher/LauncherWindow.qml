@@ -83,7 +83,7 @@ PanelWindow {
         if (mode === "files") return fileProvider.results;
         return [];
     }
-    readonly property bool spotlightModalActive: (resultsPanel ? resultsPanel.modalActive : false)
+    readonly property bool spotlightModalActive: fileProvider.reviewOpen || (resultsPanel ? resultsPanel.modalActive : false)
     readonly property bool wallpaperMode: mode === "wallpapers"
     readonly property bool appGridMode: mode === "apps" && session.appsLayout === "grid"
     readonly property bool showing: windowPhase !== "hidden" && root.visible
@@ -199,6 +199,8 @@ PanelWindow {
 
     SpotlightFileProvider {
         id: fileProvider
+        onReviewOpenChanged: if (reviewOpen) root.quickKeys = false
+        onReviewClosed: root.focusSpotlight()
         active: root.showing && root.windowPhase !== "closing" && !session.slashDraft && root.mode === "files"
         query: active ? root.contentQuery : ""
         onActivated: root.requestClose()

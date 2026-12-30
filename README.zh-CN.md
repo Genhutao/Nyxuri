@@ -165,6 +165,21 @@ nyxuri doctor                  # 看看哪里不对
 
 ## 在另一台电脑上配置桌面
 
+### Windows 程序库和商店
+
+![Windows 版程序商店](.github/previews/store.webp)
+
+完整解压 `Nyxuri-Windows.zip`，双击 `Nyxuri.exe`。推荐 Windows 10/11、.NET Framework 4.8 和 WebView2。只有源码时可参考[构建说明](packaging/README.md)。也可直接用下方的离线 HTML 浏览商店、制作桌面和导出清单。
+
+- 按 `Ctrl+K` 搜本机程序、商店、插件或快捷键。程序库读取开始菜单和系统登记的应用，也能手动添加可信的本地 EXE。按 `F2` 设置别名、分组与固定顺序。移除入口会保留原文件。
+- 商店收录 75 款软件，提供 12 组可选工具组合。可按用途、系统、安装状态筛选。收藏清单可以导出，在另一台电脑上合并。检查安装状态和扩展搜索需 WinGet，联网前会提示。每次安装和更新都要单独确认。
+- 用 `.\Nyxuri.exe --portable --apps` 将数据单独放在可写目录下的 `Nyxuri-Data`。请勿分享此目录。换电脑或盘符时重新选择本地 EXE。默认数据在 `%LOCALAPPDATA%\Nyxuri\Windows`。
+- 在 Linux 的 Nyxuri Shell 中用 `/files` 找到 `.exe`，核对命令后选择已有 Wine 前缀或系统关联。仅运行可信文件。未配置 Wine 时也可取消或定位文件。
+
+### 外观与迁移
+
+窗口和 Linux 桌面各有六套可调风格。点顶部调节按钮切换导航、主题、字体、间距、对比度和动效，最多收藏八套。桌面设计可独立设置九种取色方案。Linux 桌面里选择「主题 → 样式 → 复制样式 TOML」，在 Studio 的「桌面风格 → 交换样式」粘贴并检查变化。应用后按 `Ctrl+Z` 可撤销。
+
 在源码目录用 Python 3.11 或更新版本运行下面的命令，生成一个能直接双击打开的离线文件。Windows 可把 `python3` 换成 `py`。
 
 ```bash

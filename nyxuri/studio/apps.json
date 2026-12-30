@@ -1,0 +1,527 @@
+[
+  {
+    "id":"firefox","name":"Firefox","category":"browser",
+    "zh":"把工作和私人账号放进不同的容器标签页。",
+    "en":"Keep work and personal logins apart with container tabs.",
+    "tags":["容器标签页","Container tabs","浏览器","火狐","网页","mozilla","web","containers"],
+    "website":"https://www.firefox.com/","winget":"Mozilla.Firefox","arch":"firefox"
+  },
+  {
+    "id":"vivaldi","name":"Vivaldi","category":"browser",
+    "zh":"把多个网页并排放在同一窗口里，对照阅读。",
+    "en":"Tile several pages in one window for side-by-side reading.",
+    "tags":["网页分屏","Tab tiling","浏览器","网页","分屏","web"],
+    "website":"https://vivaldi.com/","winget":"Vivaldi.Vivaldi","arch":"vivaldi"
+  },
+  {
+    "id":"librewolf","name":"LibreWolf","category":"browser",
+    "zh":"使用更严格的隐私默认设置浏览网页。",
+    "en":"Browse with a Firefox-based browser that tightens privacy defaults.",
+    "tags":["隐私浏览","Private browsing","浏览器","隐私","火狐","firefox","privacy"],
+    "website":"https://librewolf.net/","winget":"LibreWolf.LibreWolf","arch":"librewolf"
+  },
+  {
+    "id":"qutebrowser","name":"qutebrowser","category":"browser",
+    "zh":"按提示字母跳转链接，尽量让双手留在键盘上。",
+    "en":"Follow links with letter hints and navigate without reaching for a mouse.",
+    "tags":["键盘浏览","Keyboard browsing","浏览器","键盘","快捷键","网页","vim","web","hints"],
+    "website":"https://www.qutebrowser.org/","winget":"qutebrowser.qutebrowser","arch":"qutebrowser"
+  },
+  {
+    "id":"chrome","name":"Google Chrome","category":"browser",
+    "zh":"在用同一账号登录的设备间同步书签和标签页。",
+    "en":"Sync bookmarks and tabs between devices signed into the same Google account.",
+    "tags":["跨设备浏览","Synced browsing","浏览器","谷歌","网页","书签","google","web","browser"],
+    "website":"https://www.google.com/chrome/","winget":"Google.Chrome","arch":""
+  },
+  {
+    "id":"chromium","name":"Chromium","category":"browser",
+    "zh":"用开源浏览器测试网页和扩展在 Chromium 内核上的表现。",
+    "en":"Test web pages and extensions in the open-source Chromium browser.",
+    "tags":["开源浏览器","Open-source browser","浏览器","网页","扩展","开源","web","browser","blink"],
+    "website":"https://www.chromium.org/","winget":"","arch":"chromium"
+  },
+  {
+    "id":"brave","name":"Brave","category":"browser",
+    "zh":"逐个网站控制广告、追踪器和脚本的加载。",
+    "en":"Adjust ad, tracker and script blocking for each site you visit.",
+    "tags":["拦截广告与跟踪","Tracker blocking","浏览器","隐私","广告拦截","网页","privacy","shields","web"],
+    "website":"https://brave.com/","winget":"Brave.Brave","arch":""
+  },
+  {
+    "id":"blender","name":"Blender","category":"creative",
+    "zh":"从建模、绑定到渲染，做出完整的三维动画。",
+    "en":"Model, rig and render a 3D animation in one workspace.",
+    "tags":["三维动画","3D animation","三维","建模","动画","渲染","3d","animation","render"],
+    "website":"https://www.blender.org/","winget":"BlenderFoundation.Blender","arch":"blender"
+  },
+  {
+    "id":"krita","name":"Krita","category":"creative",
+    "zh":"用压感笔刷画插图，也能逐帧绘制动画。",
+    "en":"Sketch with pressure-sensitive brushes or animate frame by frame.",
+    "tags":["数字绘画","Digital painting","绘画","插画","数位板","画笔","painting","drawing"],
+    "website":"https://krita.org/","winget":"KDE.Krita","arch":"krita"
+  },
+  {
+    "id":"inkscape","name":"Inkscape","category":"creative",
+    "zh":"用贝塞尔曲线绘制图标，导出可缩放的 SVG。",
+    "en":"Draw icons with Bézier curves and export them as SVG files.",
+    "tags":["矢量插画","Vector illustration","矢量","插画","图标","路径","svg","vector","icons"],
+    "website":"https://inkscape.org/","winget":"Inkscape.Inkscape","arch":"inkscape"
+  },
+  {
+    "id":"gimp","name":"GIMP","category":"creative",
+    "zh":"给照片调色，用图层和蒙版合成画面。",
+    "en":"Retouch photos and combine images with layers and masks.",
+    "tags":["图像合成","Image editing","修图","图片","调色","合成","photo editor","layers"],
+    "website":"https://www.gimp.org/","winget":"GIMP.GIMP.3","arch":"gimp"
+  },
+  {
+    "id":"kdenlive","name":"Kdenlive","category":"creative",
+    "zh":"在多轨时间线上剪视频，给对白配字幕。",
+    "en":"Cut footage on a multitrack timeline and add subtitles.",
+    "tags":["多轨剪辑","Multitrack video","视频","剪辑","字幕","多轨","video editor","subtitles"],
+    "website":"https://kdenlive.org/","winget":"KDE.Kdenlive","arch":"kdenlive"
+  },
+  {
+    "id":"darktable","name":"darktable","category":"creative",
+    "zh":"按拍摄批次整理底片，调整 RAW 照片的曝光与色彩。",
+    "en":"Organize a shoot and adjust exposure and color in RAW photos.",
+    "tags":["照片调色","Photo grading","摄影","修图","调色","照片","raw","photography","lighttable"],
+    "website":"https://www.darktable.org/","winget":"darktable.darktable","arch":"darktable"
+  },
+  {
+    "id":"freecad","name":"FreeCAD","category":"creative",
+    "zh":"用尺寸和约束画零件，修改参数后重新生成模型。",
+    "en":"Design parts with constraints and rebuild a model by changing its dimensions.",
+    "tags":["参数化建模","Parametric CAD","建模","机械","零件","设计","cad","3d","parametric"],
+    "website":"https://www.freecad.org/","winget":"FreeCAD.FreeCAD","arch":"freecad"
+  },
+  {
+    "id":"godot","name":"Godot Engine","category":"creative",
+    "zh":"搭建二维或三维场景，运行脚本测试游戏交互。",
+    "en":"Build 2D or 3D scenes and test gameplay scripts in the editor.",
+    "tags":["游戏开发","Game development","引擎","场景","脚本","game engine","gdscript","2d","3d"],
+    "website":"https://godotengine.org/","winget":"GodotEngine.GodotEngine","arch":"godot"
+  },
+  {
+    "id":"scribus","name":"Scribus","category":"creative",
+    "zh":"给杂志和宣传册排版，导出适合印刷的 PDF。",
+    "en":"Lay out magazines and brochures and export print-ready PDFs.",
+    "tags":["桌面出版","Desktop publishing","排版","印刷","出版","杂志","pdf","dtp","publishing"],
+    "website":"https://www.scribus.net/","winget":"Scribus.Scribus","arch":"scribus"
+  },
+  {
+    "id":"kicad","name":"KiCad","category":"creative",
+    "zh":"绘制电路原理图，给电路板布局布线。",
+    "en":"Draw circuit schematics and route printed circuit boards.",
+    "tags":["电路板设计","PCB design","电路","原理图","电子","布线","pcb","eda","schematic"],
+    "website":"https://www.kicad.org/","winget":"KiCad.KiCad","arch":"kicad"
+  },
+  {
+    "id":"rawtherapee","name":"RawTherapee","category":"creative",
+    "zh":"精调 RAW 照片的白平衡、锐度和噪点，再批量导出。",
+    "en":"Fine-tune white balance, sharpening and noise reduction before a batch export.",
+    "tags":["照片显影","RAW processing","摄影","照片","降噪","批处理","raw","photo editor"],
+    "website":"https://www.rawtherapee.com/","winget":"RawTherapee.RawTherapee","arch":"rawtherapee"
+  },
+  {
+    "id":"synfig","name":"Synfig Studio","category":"creative",
+    "zh":"给矢量图形设关键帧，自动补出中间的动作。",
+    "en":"Animate vector artwork by setting keyframes and interpolating the motion.",
+    "tags":["二维动画","2D animation","动画","矢量","关键帧","补间","animation","2d","tweening"],
+    "website":"https://www.synfig.org/","winget":"Synfig.SynfigStudio","arch":"synfigstudio"
+  },
+  {
+    "id":"libreoffice","name":"LibreOffice","category":"office",
+    "zh":"离线写文档、算表格、排演示文稿。",
+    "en":"Write documents, calculate spreadsheets and build presentations offline.",
+    "tags":["文档与表格","Documents and sheets","办公","文档","表格","幻灯片","office","writer","calc","impress"],
+    "website":"https://www.libreoffice.org/","winget":"TheDocumentFoundation.LibreOffice","arch":"libreoffice-fresh"
+  },
+  {
+    "id":"obsidian","name":"Obsidian","category":"office",
+    "zh":"把笔记存成本地 Markdown 文件，用双向链接串起想法。",
+    "en":"Keep notes in local Markdown files and connect them with backlinks.",
+    "tags":["双链笔记","Linked notes","笔记","知识库","双链","markdown","notes","vault"],
+    "website":"https://obsidian.md/","winget":"Obsidian.Obsidian","arch":"obsidian"
+  },
+  {
+    "id":"thunderbird","name":"Thunderbird","category":"office",
+    "zh":"在一个收件箱里查看多个邮箱，安排日历提醒。",
+    "en":"Read several mail accounts in a unified inbox and manage calendars.",
+    "tags":["邮件与日历","Mail and calendar","邮件","邮箱","日历","雷鸟","email","calendar","mozilla"],
+    "website":"https://www.thunderbird.net/","winget":"Mozilla.Thunderbird","arch":"thunderbird"
+  },
+  {
+    "id":"zotero","name":"Zotero","category":"office",
+    "zh":"收集论文和网页资料，写作时插入引用和参考文献。",
+    "en":"Collect papers and web sources, then insert citations as you write.",
+    "tags":["文献管理","Reference manager","文献","论文","引用","科研","参考文献","citations","research"],
+    "website":"https://www.zotero.org/","winget":"DigitalScholar.Zotero","arch":"zotero"
+  },
+  {
+    "id":"okular","name":"Okular","category":"office",
+    "zh":"阅读长文档，给 PDF 加高亮和批注。",
+    "en":"Read long documents and mark up PDFs with highlights and comments.",
+    "tags":["文档批注","Document annotation","阅读","批注","文档","标注","pdf","reader","kde"],
+    "website":"https://okular.kde.org/","winget":"KDE.Okular","arch":"okular"
+  },
+  {
+    "id":"xournalpp","name":"Xournal++","category":"office",
+    "zh":"用手写笔记下课堂要点，直接在课件 PDF 上演算。",
+    "en":"Take handwritten notes and work through exercises on a PDF handout.",
+    "tags":["手写笔记","Handwritten notes","手写","笔记","批注","数位笔","pdf","stylus","xournal"],
+    "website":"https://xournalpp.github.io/","winget":"Xournal++.Xournal++","arch":"xournalpp"
+  },
+  {
+    "id":"calibre","name":"calibre","category":"office",
+    "zh":"整理电子书、转换格式，传到自己的阅读器。",
+    "en":"Organize ebooks, convert formats and transfer books to a reader.",
+    "tags":["电子书管理","E-book library","电子书","阅读","书库","格式转换","ebook","epub","kindle"],
+    "website":"https://calibre-ebook.com/","winget":"calibre.calibre","arch":"calibre"
+  },
+  {
+    "id":"onlyoffice","name":"ONLYOFFICE Desktop Editors","category":"office",
+    "zh":"在桌面上编辑文档、表格和幻灯片。",
+    "en":"Edit documents, spreadsheets and presentations on your desktop.",
+    "tags":["办公套件","Office suite","办公","文档","表格","幻灯片","office","docx","xlsx","pptx"],
+    "website":"https://www.onlyoffice.com/desktop.aspx","winget":"ONLYOFFICE.DesktopEditors","arch":""
+  },
+  {
+    "id":"zed","name":"Zed","category":"development",
+    "zh":"在同一个编辑器里写代码、看差异、协作修改。",
+    "en":"Edit code, review diffs and work with teammates in a shared editor.",
+    "tags":["协作编程","Pair programming","编程","编辑器","协作","代码","editor","ide"],
+    "website":"https://zed.dev/","winget":"ZedIndustries.Zed","arch":"zed"
+  },
+  {
+    "id":"git","name":"Git","category":"development",
+    "zh":"给项目记录版本，在分支上试改，再合并。",
+    "en":"Track revisions, try changes on a branch and merge them when ready.",
+    "tags":["版本控制","Version control","代码","分支","仓库","vcs","repository","git bash"],
+    "website":"https://git-scm.com/","winget":"Git.Git","arch":"git"
+  },
+  {
+    "id":"neovim","name":"Neovim","category":"development",
+    "zh":"在终端用键盘编辑代码，用 Lua 调整工作环境。",
+    "en":"Edit code from the keyboard in a terminal and customize it with Lua.",
+    "tags":["终端编辑器","Terminal editor","编辑器","编程","终端","nvim","vim","lua","terminal"],
+    "website":"https://neovim.io/","winget":"Neovim.Neovim","arch":"neovim"
+  },
+  {
+    "id":"vscode","name":"Visual Studio Code","category":"development",
+    "zh":"用扩展搭配语言工具，在编辑器里调试项目。",
+    "en":"Add language extensions and debug projects inside the editor.",
+    "tags":["代码编辑与调试","Code and debugging","编辑器","开发","微软","vscode","vs code","microsoft","ide"],
+    "website":"https://code.visualstudio.com/","winget":"Microsoft.VisualStudioCode","arch":""
+  },
+  {
+    "id":"code-oss","name":"Code - OSS","category":"development",
+    "zh":"使用 Arch 从 VS Code 开源代码构建的编辑器。",
+    "en":"Use the Arch build of the open-source code behind Visual Studio Code.",
+    "tags":["开源代码编辑器","Open-source editor","开发","编辑器","开源","vscode","vs code","code oss","ide"],
+    "website":"https://github.com/microsoft/vscode","winget":"","arch":"code"
+  },
+  {
+    "id":"github-cli","name":"GitHub CLI","category":"development",
+    "zh":"直接在终端查看议题、拉取请求和自动化任务。",
+    "en":"Review issues, pull requests and workflow runs from the terminal.",
+    "tags":["命令行协作","GitHub in a terminal","代码","仓库","协作","命令行","github","gh","pull requests"],
+    "website":"https://cli.github.com/","winget":"GitHub.cli","arch":"github-cli"
+  },
+  {
+    "id":"go","name":"Go","category":"development",
+    "zh":"编译 Go 程序，运行单元测试并管理项目依赖。",
+    "en":"Build Go programs, run tests and manage project dependencies.",
+    "tags":["编译工具链","Go toolchain","编程","语言","编译器","工具链","golang","compiler","toolchain"],
+    "website":"https://go.dev/","winget":"GoLang.Go","arch":"go"
+  },
+  {
+    "id":"rustup","name":"rustup","category":"development",
+    "zh":"给不同项目选择 Rust 工具链和编译目标。",
+    "en":"Choose Rust toolchains and compilation targets for individual projects.",
+    "tags":["Rust 工具链管理","Rust toolchains","开发","编译器","工具链","rust","cargo","rustc"],
+    "website":"https://rustup.rs/","winget":"Rustlang.Rustup","arch":"rustup"
+  },
+  {
+    "id":"cmake","name":"CMake","category":"development",
+    "zh":"把项目里的构建规则生成本机可用的工程文件。",
+    "en":"Generate build files for native projects from one set of project rules.",
+    "tags":["跨平台构建","Build automation","编译","构建","工程","c++","build","ninja"],
+    "website":"https://cmake.org/","winget":"Kitware.CMake","arch":"cmake"
+  },
+  {
+    "id":"nodejs","name":"Node.js","category":"development",
+    "zh":"在浏览器外运行 JavaScript，搭建服务或开发工具。",
+    "en":"Run JavaScript outside a browser to build services and development tools.",
+    "tags":["脚本运行环境","JavaScript runtime","前端","后端","运行时","javascript","node","js","runtime"],
+    "website":"https://nodejs.org/","winget":"OpenJS.NodeJS","arch":"nodejs"
+  },
+  {
+    "id":"helix","name":"Helix","category":"development",
+    "zh":"先选中文本再执行命令，一次编辑多处代码。",
+    "en":"Select text before acting on it and edit several code ranges at once.",
+    "tags":["多光标编辑","Multicursor editor","终端","编辑器","多光标","编程","hx","editor","multiple selections"],
+    "website":"https://helix-editor.com/","winget":"Helix.Helix","arch":"helix"
+  },
+  {
+    "id":"wezterm","name":"WezTerm","category":"development",
+    "zh":"用 Lua 配置终端，在同一窗口拆分多个会话。",
+    "en":"Split terminal sessions into panes and configure the workspace in Lua.",
+    "tags":["多窗格终端","Terminal panes","终端","分屏","命令行","标签页","lua","terminal","shell"],
+    "website":"https://wezterm.org/","winget":"wez.wezterm","arch":"wezterm"
+  },
+  {
+    "id":"alacritty","name":"Alacritty","category":"development",
+    "zh":"在轻量终端中运行命令，用 TOML 调整字体和配色。",
+    "en":"Run commands in a lightweight terminal with TOML font and color settings.",
+    "tags":["轻量终端","Terminal emulator","终端","命令行","配色","terminal","toml","shell"],
+    "website":"https://alacritty.org/","winget":"Alacritty.Alacritty","arch":"alacritty"
+  },
+  {
+    "id":"geany","name":"Geany","category":"development",
+    "zh":"在一个轻巧的编辑器里编写、编译和运行小项目。",
+    "en":"Write, build and run small projects in a lightweight editor.",
+    "tags":["轻量开发环境","Lightweight IDE","编程","编辑器","开发","轻量","ide","editor"],
+    "website":"https://www.geany.org/","winget":"Geany.Geany","arch":"geany"
+  },
+  {
+    "id":"ripgrep","name":"ripgrep","category":"development",
+    "zh":"用 rg 在项目中检索文本，默认跳过 Git 忽略的文件。",
+    "en":"Search a project with rg while respecting Git ignore rules by default.",
+    "tags":["代码搜索","Code search","搜索","代码","正则","终端","rg","grep","regex"],
+    "website":"https://github.com/BurntSushi/ripgrep","winget":"BurntSushi.ripgrep.MSVC","arch":"ripgrep"
+  },
+  {
+    "id":"fzf","name":"fzf","category":"development",
+    "zh":"给终端里的文件列表和历史命令加上模糊查找。",
+    "en":"Pick files or past commands with an interactive fuzzy finder.",
+    "tags":["模糊搜索","Fuzzy finder","命令行","终端","搜索","terminal","history"],
+    "website":"https://github.com/junegunn/fzf","winget":"junegunn.fzf","arch":"fzf"
+  },
+  {
+    "id":"keepassxc","name":"KeePassXC","category":"utilities",
+    "zh":"把登录信息保存在本地加密的 KDBX 密码库。",
+    "en":"Store logins in an encrypted KDBX database on your device.",
+    "tags":["本地密码库","Local password vault","密码","凭据","本地","密码库","password manager","kdbx"],
+    "website":"https://keepassxc.org/","winget":"KeePassXCTeam.KeePassXC","arch":"keepassxc"
+  },
+  {
+    "id":"7zip","name":"7-Zip","category":"utilities",
+    "zh":"打包和解压 7z、ZIP 等归档，Arch 版使用命令行。",
+    "en":"Pack and unpack 7z and ZIP archives. The Arch package uses the CLI.",
+    "tags":["文件压缩","File archiving","压缩","解压","归档","7z","zip","archive"],
+    "website":"https://www.7-zip.org/","winget":"7zip.7zip","arch":"7zip"
+  },
+  {
+    "id":"syncthing","name":"Syncthing","category":"utilities",
+    "zh":"让指定文件夹在自己的设备之间直接同步。",
+    "en":"Keep selected folders in sync directly between your own devices.",
+    "tags":["文件夹同步","Folder sync","同步","文件","跨设备","sync","folders","p2p"],
+    "website":"https://syncthing.net/","winget":"Syncthing.Syncthing","arch":"syncthing"
+  },
+  {
+    "id":"kdeconnect","name":"KDE Connect","category":"utilities",
+    "zh":"把手机连到桌面，互传文件、共享剪贴板。",
+    "en":"Pair a phone with your desktop to send files and share the clipboard.",
+    "tags":["手机与电脑互联","Phone integration","手机","传输","剪贴板","跨设备","kde","phone","clipboard"],
+    "website":"https://kdeconnect.kde.org/","winget":"KDE.KDEConnect","arch":"kdeconnect"
+  },
+  {
+    "id":"bitwarden","name":"Bitwarden","category":"utilities",
+    "zh":"整理网站登录信息，在自己的设备间同步密码库。",
+    "en":"Organize website logins and sync a password vault across devices.",
+    "tags":["跨设备密码库","Synced password vault","密码","密码库","账号","同步","password manager","vault"],
+    "website":"https://bitwarden.com/","winget":"Bitwarden.Bitwarden","arch":"bitwarden"
+  },
+  {
+    "id":"qbittorrent","name":"qBittorrent","category":"utilities",
+    "zh":"管理种子下载队列，按时段限制传输速度。",
+    "en":"Manage torrent downloads and schedule transfer speed limits.",
+    "tags":["种子下载","Torrent downloads","下载","种子","磁力链接","限速","torrent","magnet","p2p"],
+    "website":"https://www.qbittorrent.org/","winget":"qBittorrent.qBittorrent","arch":"qbittorrent"
+  },
+  {
+    "id":"rclone","name":"rclone","category":"utilities",
+    "zh":"在终端复制文件，对比本地目录和远程存储。",
+    "en":"Copy files and compare local directories with remote storage from a terminal.",
+    "tags":["云盘同步","Cloud storage sync","同步","云盘","文件","命令行","cloud","storage","backup"],
+    "website":"https://rclone.org/","winget":"Rclone.Rclone","arch":"rclone"
+  },
+  {
+    "id":"fd","name":"fd","category":"utilities",
+    "zh":"按名称、类型或扩展名从终端找文件。",
+    "en":"Find files by name, type or extension from the command line.",
+    "tags":["文件查找","File search","搜索","文件","查找","终端","find","search","cli"],
+    "website":"https://github.com/sharkdp/fd","winget":"sharkdp.fd","arch":"fd"
+  },
+  {
+    "id":"bat","name":"bat","category":"utilities",
+    "zh":"在终端查看带行号、语法高亮和 Git 改动标记的文件。",
+    "en":"Read files with line numbers, syntax colors and Git changes in the margin.",
+    "tags":["代码预览","Code viewer","终端","语法高亮","文件","行号","cat","syntax highlighting","cli"],
+    "website":"https://github.com/sharkdp/bat","winget":"sharkdp.bat","arch":"bat"
+  },
+  {
+    "id":"fastfetch","name":"Fastfetch","category":"utilities",
+    "zh":"在终端快速列出系统、硬件和桌面环境信息。",
+    "en":"Show system, hardware and desktop details in the terminal.",
+    "tags":["系统信息","System information","硬件","终端","设备","sysinfo","neofetch","cli"],
+    "website":"https://github.com/fastfetch-cli/fastfetch","winget":"Fastfetch-cli.Fastfetch","arch":"fastfetch"
+  },
+  {
+    "id":"localsend","name":"LocalSend","category":"utilities",
+    "zh":"在同一局域网内，给附近设备发送文件和文字。",
+    "en":"Send files and text to nearby devices on the same local network.",
+    "tags":["局域网传文件","Local file sharing","局域网","文件传输","手机","分享","lan","file sharing"],
+    "website":"https://localsend.org/","winget":"LocalSend.LocalSend","arch":""
+  },
+  {
+    "id":"powertoys","name":"PowerToys","category":"utilities",
+    "zh":"给窗口划分区域，批量重命名文件或吸取屏幕颜色。",
+    "en":"Arrange windows in zones, rename files in batches and pick colors from the screen.",
+    "tags":["桌面工具集","Desktop utilities","微软","窗口","分屏","取色","重命名","microsoft","fancyzones","powerrename"],
+    "website":"https://learn.microsoft.com/windows/powertoys/","winget":"Microsoft.PowerToys","arch":""
+  },
+  {
+    "id":"windows-terminal","name":"Windows Terminal","category":"utilities",
+    "zh":"在标签页和分栏里并排使用 PowerShell、命令提示符与 WSL。",
+    "en":"Use PowerShell, Command Prompt and WSL side by side in tabs and panes.",
+    "tags":["多标签终端","Tabbed terminal","微软","终端","命令行","分屏","powershell","cmd","wsl"],
+    "website":"https://learn.microsoft.com/windows/terminal/","winget":"Microsoft.WindowsTerminal","arch":""
+  },
+  {
+    "id":"telegram","name":"Telegram Desktop","category":"communication",
+    "zh":"在桌面上收发消息、浏览频道和传输文件。",
+    "en":"Chat, follow channels and send files from your desktop.",
+    "tags":["群组与频道","Groups and channels","聊天","通讯","消息","频道","电报","telegram","tg","chat"],
+    "website":"https://desktop.telegram.org/","winget":"Telegram.TelegramDesktop","arch":"telegram-desktop"
+  },
+  {
+    "id":"discord","name":"Discord","category":"communication",
+    "zh":"加入社区频道，和朋友语音聊天或共享屏幕。",
+    "en":"Join community channels, talk over voice and share your screen.",
+    "tags":["社区语音","Community voice chat","聊天","社区","语音","共享屏幕","chat","voice","stream"],
+    "website":"https://discord.com/","winget":"Discord.Discord","arch":"discord"
+  },
+  {
+    "id":"signal","name":"Signal Desktop","category":"communication",
+    "zh":"关联手机上的 Signal，在电脑上收发私密消息。",
+    "en":"Link your phone to send and receive private Signal messages on desktop.",
+    "tags":["加密消息","Encrypted messaging","聊天","私信","消息","通讯","signal","chat","messenger"],
+    "website":"https://signal.org/","winget":"OpenWhisperSystems.Signal","arch":"signal-desktop"
+  },
+  {
+    "id":"element","name":"Element","category":"communication",
+    "zh":"用 Matrix 账号加入聊天室，与团队共享消息和文件。",
+    "en":"Join Matrix rooms and exchange messages and files with your team.",
+    "tags":["团队聊天室","Matrix rooms","聊天","开源","通讯","团队","matrix","chat","rooms"],
+    "website":"https://element.io/","winget":"Element.Element","arch":"element-desktop"
+  },
+  {
+    "id":"mumble","name":"Mumble","category":"communication",
+    "zh":"连到语音服务器，分频道与队友实时交谈。",
+    "en":"Connect to a voice server and talk with teammates in separate channels.",
+    "tags":["低延迟语音","Low-latency voice","语音","聊天","频道","通话","voice","chat"],
+    "website":"https://www.mumble.info/","winget":"Mumble.Mumble.Client","arch":"mumble"
+  },
+  {
+    "id":"wechat","name":"微信 WeChat","category":"communication",
+    "zh":"在电脑上接收微信消息，和手机互传文件。",
+    "en":"Read WeChat messages and transfer files between your phone and desktop.",
+    "tags":["聊天与文件传输","Chat and file sharing","微信","聊天","腾讯","文件传输","weixin","wechat","tencent"],
+    "website":"https://weixin.qq.com/","winget":"Tencent.WeChat.Universal","arch":""
+  },
+  {
+    "id":"qq","name":"QQ","category":"communication",
+    "zh":"在桌面上处理群聊、收发文件和查看消息记录。",
+    "en":"Follow group chats, send files and look through message history.",
+    "tags":["群聊与分享","Group messaging","腾讯","聊天","群聊","通讯","tencent","qqnt","chat"],
+    "website":"https://im.qq.com/","winget":"Tencent.QQ.NT","arch":""
+  },
+  {
+    "id":"slack","name":"Slack","category":"communication",
+    "zh":"按项目分频道讨论，把回复留在对应的消息串里。",
+    "en":"Organize team discussions by project and reply in threads.",
+    "tags":["团队沟通","Team messaging","团队","协作","办公","群聊","channels","team chat"],
+    "website":"https://slack.com/","winget":"SlackTechnologies.Slack","arch":""
+  },
+  {
+    "id":"zoom","name":"Zoom Workplace","category":"communication",
+    "zh":"加入视频会议，共享屏幕或参加分组讨论。",
+    "en":"Join video meetings, share your screen and participate in breakout rooms.",
+    "tags":["视频会议","Video meetings","视频","会议","共享屏幕","远程","meeting","video call"],
+    "website":"https://www.zoom.com/","winget":"Zoom.Zoom","arch":""
+  },
+  {
+    "id":"vlc","name":"VLC media player","category":"media",
+    "zh":"播放本地视频和网络串流，按需挂载字幕。",
+    "en":"Play local videos and network streams with external subtitles.",
+    "tags":["音视频播放","Media playback","视频","播放","字幕","音频","播放器","videolan","player","stream"],
+    "website":"https://www.videolan.org/vlc/","winget":"VideoLAN.VLC","arch":"vlc"
+  },
+  {
+    "id":"obs","name":"OBS Studio","category":"media",
+    "zh":"把窗口、摄像头和麦克风组合成场景，录屏或直播。",
+    "en":"Mix windows, cameras and microphones into scenes for recording or streaming.",
+    "tags":["录屏与直播","Recording and streaming","录屏","直播","推流","摄像头","obs","screen recorder","stream"],
+    "website":"https://obsproject.com/","winget":"OBSProject.OBSStudio","arch":"obs-studio"
+  },
+  {
+    "id":"audacity","name":"Audacity","category":"media",
+    "zh":"录下人声，剪掉停顿，处理背景噪声。",
+    "en":"Record a voice track, trim pauses and reduce background noise.",
+    "tags":["音频剪辑","Audio editing","录音","音频","降噪","剪辑","播客","audio editor","podcast"],
+    "website":"https://www.audacityteam.org/","winget":"Audacity.Audacity","arch":"audacity"
+  },
+  {
+    "id":"handbrake","name":"HandBrake","category":"media",
+    "zh":"按播放设备选择预设，批量压缩和转换视频。",
+    "en":"Choose device presets to compress and convert videos in batches.",
+    "tags":["视频转码","Video transcoding","视频","转码","压缩","批处理","encoder","transcode"],
+    "website":"https://handbrake.fr/","winget":"HandBrake.HandBrake","arch":"handbrake"
+  },
+  {
+    "id":"shotcut","name":"Shotcut","category":"media",
+    "zh":"在时间线上裁剪片段，调整声音和画面滤镜。",
+    "en":"Trim clips on a timeline and adjust sound and video filters.",
+    "tags":["视频剪辑","Video editing","视频","剪辑","滤镜","音频","video editor","timeline"],
+    "website":"https://www.shotcut.org/","winget":"Meltytech.Shotcut","arch":"shotcut"
+  },
+  {
+    "id":"picard","name":"MusicBrainz Picard","category":"media",
+    "zh":"识别本地音轨，为专辑补全曲名和标签。",
+    "en":"Identify local audio files and fill in missing album and track tags.",
+    "tags":["音乐标签整理","Music tagging","音乐","标签","音轨","专辑","metadata","tagger","musicbrainz"],
+    "website":"https://picard.musicbrainz.org/","winget":"MusicBrainz.Picard","arch":"picard"
+  },
+  {
+    "id":"musescore","name":"MuseScore Studio","category":"media",
+    "zh":"在五线谱上输入音符，排版并打印总谱和分谱。",
+    "en":"Enter notation and lay out scores and individual parts for printing.",
+    "tags":["乐谱排版","Music notation","乐谱","五线谱","制谱","作曲","notation","sheet music","score"],
+    "website":"https://musescore.org/","winget":"Musescore.Musescore","arch":"musescore"
+  },
+  {
+    "id":"kodi","name":"Kodi","category":"media",
+    "zh":"整理本地影片和音乐，让电视也能方便地浏览媒体库。",
+    "en":"Build a TV-friendly library of your local movies and music.",
+    "tags":["家庭影音库","Home media library","影音","媒体中心","电视","播放器","media center","htpc","xbmc"],
+    "website":"https://kodi.tv/","winget":"XBMCFoundation.Kodi","arch":"kodi"
+  },
+  {
+    "id":"audacious","name":"Audacious","category":"media",
+    "zh":"把本地音乐拖进播放列表，按专辑或曲目收听。",
+    "en":"Drag local music into playlists and listen by album or track.",
+    "tags":["音乐播放","Music playback","音乐","播放器","音频","播放列表","audio player","playlist"],
+    "website":"https://audacious-media-player.org/","winget":"Audacious.MediaPlayer","arch":"audacious"
+  },
+  {
+    "id":"ffmpeg","name":"FFmpeg","category":"media",
+    "zh":"用命令行提取音轨、转换视频，批量处理媒体文件。",
+    "en":"Extract audio tracks, convert video and batch-process media from the command line.",
+    "tags":["命令行转码","Media conversion","视频","音频","转码","命令行","codec","transcode","cli"],
+    "website":"https://ffmpeg.org/","winget":"Gyan.FFmpeg","arch":"ffmpeg"
+  }
+]

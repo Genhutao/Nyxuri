@@ -91,7 +91,7 @@ Scope {
                         radius: Appearance.rounding.large
                         color: Appearance.applyAlpha(Appearance.colors.colLayer0Base, popupWindow.notifOpacity)
                         border.width: 1
-                        border.color: Appearance.colors.colLayer0Border
+                        border.color: M3Tokens.surfaceBorder(Appearance.colors.colLayer0Border)
                         clip: true
 
                         Behavior on height {

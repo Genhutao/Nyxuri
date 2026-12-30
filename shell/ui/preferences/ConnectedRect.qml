@@ -24,6 +24,8 @@ M3.MorphSurface {
         : (root.interactive && root.pressed ? M3Tokens.shape.medium : -1)
 
     tonalElevation: 2
+    border.width: M3Tokens.surfaceBorders || root.surfaceVariant === "outlined" ? M3Tokens.size.divider : 0
+    border.color: M3Tokens.surfaceBorder(M3Tokens.color.m3outlineVariant)
     animateRadius: root.interactive || root.uniformRadius >= 0
     radiusAnimSpeed: M3Motion.fast
     colorAnimSpeed: M3Motion.fast

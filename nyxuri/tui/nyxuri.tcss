@@ -613,12 +613,43 @@ Screen.-short .sys-sub-bar {
     text-style: bold underline;
 }
 
+Screen.-narrow .sys-mode-tab,
+Screen.-compact .sys-mode-tab {
+    padding-right: 2;
+}
+
 #sys-pkg-count {
     width: 1fr;
     height: 1;
     text-align: right;
     color: $nyx-dim;
     text-wrap: nowrap;
+}
+
+#sys-pkg-category {
+    width: auto;
+    height: 1;
+    padding-right: 3;
+    color: $foreground;
+}
+
+#sys-pkg-category:hover {
+    text-style: underline;
+}
+
+#sys-pkg-meta {
+    margin-top: 1;
+    height: 3;
+    text-wrap: wrap;
+    text-overflow: ellipsis;
+}
+
+Screen.-short #sys-pkg-meta {
+    margin-top: 0;
+}
+
+Screen.-narrow.-short #sys-pkg-meta {
+    max-height: 35%;
 }
 
 .sys-search-row {
@@ -995,6 +1026,11 @@ ConfirmScreen.-short .hint {
     height: auto;
     margin-bottom: 1;
     color: $foreground;
+}
+
+/* A long website and a wrapped package status must leave Back visible. */
+ConfirmScreen.-short #box.is-notice .body {
+    margin-bottom: 0;
 }
 
 /* --- Confirm horizontal choice bar --- */

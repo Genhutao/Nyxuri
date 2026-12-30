@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import qs.ui
 import "SettingsSearchIndex.js" as SearchIndex
 
 Rectangle {
@@ -27,9 +28,71 @@ Rectangle {
         onSearchEntryActivated: entry => nav.opened = entry.id
     }
 
+    Component {
+        id: selectFixture
+        SplitMenuButton {
+            id: parentMenu
+            x: 16
+            y: 36
+            accessibleName: "Typeface"
+            searchable: true
+            currentValue: "beta"
+            model: ["alpha", "alpine", "beta"].map(value => ({value, label: value}))
+            property int commits: 0
+            property int registrations: 0
+            inputRegionService: QtObject {
+                function registerPopup(window, item) { parentMenu.registrations++; }
+                function unregisterPopup(window, item) { parentMenu.registrations--; }
+            }
+            onValueSelected: value => {
+                currentValue = value;
+                commits++;
+            }
+        }
+    }
+
     TestCase {
         name: "SettingsNavigation"
         when: windowShown
+
+        function test_select_filter_keyboard_commit_and_cancel() {
+            const select = createTemporaryObject(selectFixture, root);
+            verify(select);
+            select.forceActiveFocus(Qt.TabFocusReason);
+            keyClick(Qt.Key_Return);
+            tryCompare(select, "registrations", 1);
+            verify(select.popupX >= 0);
+            verify(select.popupX + select.menuPreferredWidth <= select.popupParentItem.width);
+            keyClick(Qt.Key_L);
+            tryVerify(() => select.filteredModel.length === 2);
+            wait(0);
+            keyClick(Qt.Key_Down);
+            keyClick(Qt.Key_Return);
+            tryCompare(select, "registrations", 0);
+            tryCompare(select, "activeFocus", true);
+            compare(select.currentValue, "alpine");
+            compare(select.commits, 1);
+
+            keyClick(Qt.Key_Space);
+            tryCompare(select, "registrations", 1);
+            keyClick(Qt.Key_Z);
+            tryVerify(() => select.filteredModel.length === 0);
+            keyClick(Qt.Key_Return);
+            compare(select.commits, 1);
+            keyClick(Qt.Key_Escape);
+            tryCompare(select, "registrations", 0);
+            tryCompare(select, "activeFocus", true);
+
+            select.searchable = false;
+            keyClick(Qt.Key_Down);
+            tryCompare(select, "registrations", 1);
+            wait(0);
+            keyClick(Qt.Key_End);
+            keyClick(Qt.Key_Space);
+            tryCompare(select, "registrations", 0);
+            compare(select.currentValue, "beta");
+            compare(select.commits, 2);
+        }
 
         function test_pointer_activation() {
             nav.clearSearch();

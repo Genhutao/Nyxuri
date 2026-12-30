@@ -30,6 +30,14 @@ Shell 宿主（`shell/shell.qml`）保持极致精简，只承担：装配（`Sl
 - 在综合搜索或边缘面板的应用页输入 `=45+312`，也可以用 `/calc` 或 `spotlight command calc` 进入计算器。按 `Enter` 复制结果。只有显式算式会发给已有的 `tool calculator` 算术解析器，最长 256 个字符。输入停止 220 ms 后发起计算，3 秒超时，过期结果不能复制。
 - 边缘面板可直接粘贴 `/files report`、`/find-settings font`、`/actions theme` 或 `/search query`。输入 `/` 先看候选命令。应用搜索可跨名称与分类匹配多个词，完整短语优先。
 
+#### 用 Wine 打开本地 Windows 程序
+
+在中央或边缘启动器输入 `/files 示例.exe`。点击结果、按 `Enter` 或用 `Alt+数字` 都只会打开确认框，默认焦点是“取消”。先核对文件名、实际命令和 `WINEPREFIX`，用 `PageUp` / `PageDown` 查看长路径。只对可信程序选择“用 Wine 运行”，也可选择“系统默认”交给原有 `file open` 文件关联。`Tab` 切换按钮，`Esc` 取消。Wine 可以访问个人文件，检查程序头无法判断程序是否可信。
+
+- 只在选中程序时调用 `shell/scripts/system/launcher-wine.py`。从当前 Shell 的绝对 `PATH` 目录查找 `wine`，其次是 `wine64`。可在启动 Shell 前将 `WINEPREFIX` 设为已有环境的绝对路径，未设置时使用 `~/.wine`。缺 Wine、`drive_c` 或 `system.reg` 时说明原因，不提供 Wine 运行按钮。启动器不安装 Wine，不创建前缀，也不改变文件关联。
+- 限制为可读的常规 `.exe` 文件，拒绝符号链接、路径控制字符、无效 PE 文件头和改名的 DLL。确认前切换搜索或关闭启动器会丢弃检查结果。执行前重新核对文件和运行环境的标识，变化时要求重新查看。进程启动成功仅说明已提交给 Wine，无需等待程序退出。
+- 隔离验收运行 `python3 -m unittest tests.shell.runtime.test_launcher_wine tests.shell.runtime.test_launcher_interactions`。Linux 用例只向临时目录里的假 Wine 传递合成文件。
+
 ### 剪贴板
 
 - 在列表或分栏里按 `Tab`、`Shift+Tab` 切换可见分类。多个搜索词可分别匹配正文、文件名和 MIME 类型，整段加英文双引号可连续匹配。搜索只覆盖已有预览、已读取的详情和置顶文本，停输后最多补读最近 30 条中的普通文本。预览最多保留前 65,536 个字符。

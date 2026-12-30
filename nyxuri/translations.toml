@@ -2302,8 +2302,8 @@ zh = "快速跳转"
 en = "Quick jump"
 
 [tui_jump_placeholder]
-zh = "搜页面、插件、形态或槽位"
-en = "Find a page, plugin, form or slot"
+zh = "搜页面、应用、插件、形态或槽位"
+en = "Find a page, app, plugin, form or slot"
 
 [tui_jump_empty]
 zh = "没有匹配项，试试更短的词"
@@ -2388,6 +2388,22 @@ en = "space toggle   ↵ install   ?"
 [tui_foot_sys_pkg]
 zh = "v 切换   / 搜索   i 详情   U 升级   ?"
 en = "v mode   / search   i info   U upgrade   ?"
+
+[tui_foot_sys_store]
+zh = "v 切换   c 分类   / 筛选   i 详情   ↵ 查看或安装   ?"
+en = "v mode   c category   / filter   i info   ↵ view or install   ?"
+
+[tui_store_filter_hint]
+zh = "↵ 进入列表   esc 清空筛选"
+en = "↵ results   esc clear filter"
+
+[tui_store_clear_hint]
+zh = "esc 清空筛选"
+en = "esc clear filter"
+
+[tui_pkg_submit_hint]
+zh = "↵ 搜索   esc 返回"
+en = "↵ search   esc back"
 
 [tui_foot_sys_clean]
 zh = "space 勾选   ↵ 清理   n 预览   r 刷新   ?"
@@ -2625,6 +2641,70 @@ en = "{0} missing   {1} selected"
 zh = "核心依赖都已就绪"
 en = "All core deps installed"
 
+[tui_pkg_mode_featured]
+zh = "精选"
+en = "Featured"
+
+[tui_store_browser]
+zh = "浏览"
+en = "Browsers"
+
+[tui_store_creative]
+zh = "创意"
+en = "Creative"
+
+[tui_store_office]
+zh = "办公"
+en = "Productivity"
+
+[tui_store_development]
+zh = "开发"
+en = "Development"
+
+[tui_store_utilities]
+zh = "工具"
+en = "Utilities"
+
+[tui_store_communication]
+zh = "通讯"
+en = "Communication"
+
+[tui_store_media]
+zh = "媒体"
+en = "Media"
+
+[tui_store_category]
+zh = "按分类浏览"
+en = "Browse by category"
+
+[tui_store_filter]
+zh = "名称、用途或包名"
+en = "Name, task or package"
+
+[tui_store_unavailable]
+zh = "读不到精选目录。按 v 切换到仓库搜索。"
+en = "Could not read the featured list. Press v to search repositories."
+
+[tui_store_empty]
+zh = "没找到。按 esc 清空，再按 v 搜仓库。"
+en = "No matches. Press esc to clear, then v to search repositories."
+
+[tui_store_search_source]
+zh = "按回车在 {0} 搜索"
+en = "Press Enter to search {0}"
+
+[tui_store_checking]
+zh = "正在核对已装软件…"
+en = "Checking installed packages…"
+
+[tui_store_unknown]
+zh = "已装状态未知。按 R 重试。"
+en = "Installed status unknown. R to retry."
+
+[tui_store_available]
+zh = "可安装"
+en = "Available"
+
 [tui_pkg_mode_search]
 zh = "搜索"
 en = "Search"
@@ -2643,7 +2723,7 @@ en = "Type a query and press Enter"
 
 [tui_pkg_count_meta]
 zh = "{0} 项"
-en = "{0} items"
+en = "{0}"
 
 [tui_clean_empty]
 zh = "无可清理项"
@@ -2704,6 +2784,10 @@ en = "new / restore / delete"
 [tui_km_pkg]
 zh = "切换 / 筛选或搜索 / 详情 / 升级"
 en = "mode / filter or search / info / upgrade"
+
+[tui_km_store]
+zh = "选分类 / 重新核对已装软件"
+en = "choose a category / refresh installed packages"
 
 [tui_km_clean]
 zh = "预览 / 刷新"

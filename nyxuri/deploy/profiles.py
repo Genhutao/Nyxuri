@@ -22,6 +22,7 @@ from nyxuri.deploy.manifest import (
     ModuleManifest, display_path, is_single_file_target, living_path, living_path_display,
 )
 from nyxuri.state import store
+from nyxuri.system.app_catalog import load_catalog
 from nyxuri.system.env import get_env, is_safe_leaf_name, safe_child
 from nyxuri.system.i18n import text
 
@@ -382,20 +383,34 @@ def studio_shortcuts() -> list[dict]:
 def write_studio(path: Path) -> None:
     root = Path(__file__).resolve().parents[1] / "studio"
     page = (root / "index.html").read_text(encoding="utf-8")
-    css = (root / "studio.css").read_text(encoding="utf-8")
+    parts = ("desktop", "store", "interface")
+    css = "\n".join((root / f"{part}.css").read_text(encoding="utf-8") for part in ("studio", *parts))
     js = (root / "studio.js").read_text(encoding="utf-8")
-    assets = get_env().repo_dir / "shell" / "commons" / "assets" / "scenes"
+    js = js.replace("/* MODULES */", "\n".join(
+        (root / f"{part}.js").read_text(encoding="utf-8") for part in (*parts, "quick")))
+    assets = get_env().repo_dir / "shell" / "commons" / "assets"
+
+    def encoded(file: Path) -> str:
+        return "data:image/webp;base64," + base64.b64encode(file.read_bytes()).decode()
+
     bundle = {
         "catalog": studio_catalog(),
         "shortcuts": studio_shortcuts(),
+        "apps": load_catalog(),
+        "styles": json.loads((assets / "style-presets.json").read_text(encoding="utf-8")),
+        "banners": {name: encoded(root / "banners" / f"{name}.webp")
+                    for name in ("creative", "development", "media")},
+        "marks": json.loads((root / "marks.json").read_text(encoding="utf-8")),
         # Generated with the same Matugen source-color index as the Shell.
         # Bundling both modes keeps the offline editor free of native tools.
         "tones": json.loads((root / "palettes.json").read_text(encoding="utf-8")),
         "scenes": {
-            key: "data:image/webp;base64," + base64.b64encode((assets / f"{key}.webp").read_bytes()).decode()
+            key: encoded(assets / "scenes" / f"{key}.webp")
             for key in ("vesper", "dawn", "valley")
         },
     }
     data = json.dumps(bundle, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    page = page.replace("/* STYLES */", css).replace("/* SCRIPT */", js).replace("/* CATALOG */", data)
+    digest = base64.b64encode(hashlib.sha256(js.encode()).digest()).decode()
+    page = (page.replace("/* DIGEST */", digest).replace("/* STYLES */", css)
+            .replace("/* SCRIPT */", js).replace("/* CATALOG */", data))
     _create(path, page)

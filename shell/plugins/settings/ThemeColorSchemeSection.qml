@@ -11,8 +11,7 @@ import qs.ui.preferences
 
 // Color scheme section (Noctalia ColorsSubTab density on M3Tokens):
 // - Live 4-dot generated palette preview + Extract action in top card
-// - Responsive 2-column grid displaying ALL 10 matugen scheme variants
-//   with concise descriptions and clear active state (fixes dropped scheme-rainbow).
+// - One or two columns for all schemes offered by PersonalizationConfig.
 ColumnLayout {
     id: root
 
@@ -76,76 +75,89 @@ ColumnLayout {
                 anchorId: "theme.section.matugen-extract"
             }
 
-            RowLayout {
+            GridLayout {
                 id: extractRow
 
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.leftMargin: M3Tokens.padding.largeIncreased
-                anchors.rightMargin: M3Tokens.padding.largeIncreased
-                spacing: M3Tokens.spacing.medium
+                anchors.rightMargin: anchors.leftMargin
+                columns: width < Math.max(M3Tokens.dp(480), M3Tokens.scaledSize(475)) ? 1 : 2
+                columnSpacing: M3Tokens.spacing.medium
+                rowSpacing: M3Tokens.spacing.small
 
-                MaterialSymbol {
-                    Layout.alignment: Qt.AlignVCenter
-                    text: "palette"
-                    iconSize: M3Tokens.size.iconM
-                    fill: 1
-                    color: M3Tokens.color.m3primary
-                }
-
-                ColumnLayout {
+                RowLayout {
                     Layout.fillWidth: true
-                    Layout.alignment: Qt.AlignVCenter
-                    spacing: M3Tokens.dp(2)
+                    Layout.minimumWidth: 0
+                    spacing: M3Tokens.spacing.medium
 
-                    StyledText {
-                        Layout.fillWidth: true
-                        text: I18n.tr("Extract M3 colors from wallpaper")
-                        font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyMedium.size)
-                        font.weight: M3Tokens.type.baseline.bodyMedium.weight
-                        color: M3Tokens.color.m3onSurface
-                        elide: Text.ElideRight
+                    MaterialSymbol {
+                        visible: extractRow.columns > 1
+                        text: "palette"
+                        iconSize: M3Tokens.size.iconM
+                        fill: 1
+                        color: M3Tokens.color.m3primary
+                        Accessible.ignored: true
                     }
 
-                    StyledText {
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        text: I18n.tr("Re-generate dynamic Material 3 palette from the active wallpaper")
-                        font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.labelSmall.size)
-                        color: M3Tokens.color.m3onSurfaceVariant
-                        elide: Text.ElideRight
-                    }
-                }
+                        Layout.minimumWidth: 0
+                        spacing: M3Tokens.dp(2)
 
-                // Live 4-dot generated palette readout (Noctalia pattern).
-                Row {
-                    Layout.alignment: Qt.AlignVCenter
-                    spacing: M3Tokens.spacing.extraSmall
+                        M3.Label {
+                            Layout.fillWidth: true
+                            text: I18n.tr("Extract M3 colors from wallpaper")
+                            role: "bodyMedium"
+                            wrapMode: Text.Wrap
+                        }
 
-                    Repeater {
-                        model: root.paletteDots
-
-                        delegate: Rectangle {
-                            required property var modelData
-                            width: M3Tokens.dp(14)
-                            height: M3Tokens.dp(14)
-                            radius: M3Tokens.shape.full
-                            color: modelData.color
-                            border.width: M3Tokens.size.divider
-                            border.color: Qt.alpha(M3Tokens.color.m3outlineVariant, 0.7)
-                            antialiasing: true
+                        M3.Label {
+                            Layout.fillWidth: true
+                            text: I18n.tr("Re-generate dynamic Material 3 palette from the active wallpaper")
+                            role: "bodySmall"
+                            color: M3Tokens.color.m3onSurfaceVariant
+                            wrapMode: Text.Wrap
                         }
                     }
                 }
 
-                M3.Button {
-                    Layout.alignment: Qt.AlignVCenter
-                    size: "s"
-                    variant: "filled"
-                    icon: ColorExtractionService.generating ? "sync" : "colorize"
-                    text: ColorExtractionService.generating ? I18n.tr("Extracting...") : I18n.tr("Extract now")
-                    enabled: !ColorExtractionService.generating
-                    onClicked: ColorExtractionService.regenerateFromCurrentWallpaper()
+                RowLayout {
+                    Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                    spacing: M3Tokens.spacing.medium
+
+                    Row {
+                        visible: extractRow.columns > 1 ||
+                            implicitWidth + extractButton.implicitWidth + M3Tokens.spacing.medium <= extractRow.width
+                        spacing: M3Tokens.spacing.extraSmall
+
+                        Repeater {
+                            model: root.paletteDots
+
+                            delegate: Rectangle {
+                                required property var modelData
+                                width: M3Tokens.dp(14)
+                                height: M3Tokens.dp(14)
+                                radius: M3Tokens.shape.full
+                                color: modelData.color
+                                border.width: M3Tokens.size.divider
+                                border.color: Qt.alpha(M3Tokens.color.m3outlineVariant, 0.7)
+                                antialiasing: true
+                            }
+                        }
+                    }
+
+                    M3.Button {
+                        id: extractButton
+
+                        size: "s"
+                        variant: "filled"
+                        icon: ColorExtractionService.generating ? "sync" : "colorize"
+                        text: ColorExtractionService.generating ? I18n.tr("Extracting...") : I18n.tr("Extract now")
+                        enabled: !ColorExtractionService.generating
+                        onClicked: ColorExtractionService.regenerateFromCurrentWallpaper()
+                    }
                 }
             }
         }
@@ -170,7 +182,8 @@ ColumnLayout {
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.leftMargin: M3Tokens.padding.largeIncreased
                 anchors.rightMargin: M3Tokens.padding.largeIncreased
-                columns: width < M3Tokens.dp(460) ? 1 : 2
+                columns: width < Math.max(M3Tokens.dp(460), M3Tokens.scaledSize(420)) ? 1 : 2
+                uniformCellWidths: true
                 columnSpacing: M3Tokens.spacing.small
                 rowSpacing: M3Tokens.spacing.small
 
@@ -185,7 +198,30 @@ ColumnLayout {
                         readonly property string desc: root.schemeDescriptions[modelData.value] || ""
 
                         Layout.fillWidth: true
-                        Layout.preferredHeight: M3Tokens.dp(56)
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        implicitHeight: Math.max(M3Tokens.dp(56), schemeLabels.implicitHeight + M3Tokens.padding.small * 2)
+                        activeFocusOnTab: enabled
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.name: schemeTile.modelData.label
+                        Accessible.description: schemeTile.desc
+                        Accessible.checkable: true
+                        Accessible.checked: schemeTile.active
+                        Accessible.onPressAction: schemeTile.choose()
+                        Keys.onPressed: event => {
+                            if (event.modifiers === Qt.NoModifier &&
+                                    [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key)) {
+                                if (!event.isAutoRepeat)
+                                    schemeTile.choose();
+                                event.accepted = true;
+                            }
+                        }
+
+                        function choose() {
+                            if (enabled && !active)
+                                ThemeService.setMatugenScheme(schemeTile.modelData.value);
+                        }
+
                         surfaceColor: active ? M3Tokens.color.m3secondaryContainer : M3Tokens.color.m3surfaceContainerHigh
                         radius: M3Tokens.shape.large
                         border.width: active ? M3Tokens.dp(1.5) : 0
@@ -197,6 +233,8 @@ ColumnLayout {
                             color: schemeTile.active ? M3Tokens.color.m3onSecondaryContainer : M3Tokens.color.m3onSurface
                             hovered: tileMouse.containsMouse
                             pressed: tileMouse.pressed
+                            focused: schemeTile.activeFocus
+                            focusInset: true
                         }
 
                         MouseArea {
@@ -207,11 +245,15 @@ ColumnLayout {
                             onPressed: mouse => tileState.startRipple(mouse.x, mouse.y)
                             onReleased: tileState.finishRipple()
                             onCanceled: tileState.clearRipple()
-                            onClicked: ThemeService.setMatugenScheme(schemeTile.modelData.value)
+                            onClicked: schemeTile.choose()
                         }
 
                         RowLayout {
-                            anchors.fill: parent
+                            id: schemeLabels
+
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
                             anchors.leftMargin: M3Tokens.padding.large
                             anchors.rightMargin: M3Tokens.padding.medium
                             spacing: M3Tokens.spacing.small
@@ -226,7 +268,8 @@ ColumnLayout {
                                     color: schemeTile.active ? M3Tokens.color.m3onSecondaryContainer : M3Tokens.color.m3onSurface
                                     font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyMedium.size)
                                     font.weight: schemeTile.active ? M3Tokens.type.emphasized.bodyMedium.weight : M3Tokens.type.baseline.bodyMedium.weight
-                                    elide: Text.ElideRight
+                                    wrapMode: Text.Wrap
+                                    Accessible.ignored: true
                                 }
 
                                 StyledText {
@@ -236,7 +279,8 @@ ColumnLayout {
                                     color: schemeTile.active ? M3Tokens.color.m3onSecondaryContainer : M3Tokens.color.m3onSurfaceVariant
                                     font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.labelSmall.size)
                                     opacity: schemeTile.active ? 0.85 : 1
-                                    elide: Text.ElideRight
+                                    wrapMode: Text.Wrap
+                                    Accessible.ignored: true
                                 }
                             }
 

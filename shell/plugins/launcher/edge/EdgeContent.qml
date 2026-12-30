@@ -13,6 +13,8 @@ Item {
     required property string query
     required property string providerQuery
     property bool quickKeys: false
+    property bool reviewOpen: false
+    onReviewOpenChanged: if (reviewOpen) quickKeys = false
     property bool appsHaveMore: false
     signal appsMoreRequested
     property string error: ""
@@ -34,7 +36,8 @@ Item {
     signal closeRequested
 
     function focusInput(): void {
-        search.forceInputFocus();
+        if (!reviewOpen)
+            search.forceInputFocus();
     }
 
     function clearInput(): void {

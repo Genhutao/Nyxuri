@@ -11,23 +11,36 @@ import qs.commons.i18n
 import qs.ui.m3 as M3
 import qs.ui.preferences
 
-// Theme page (M3 Expressive × Noctalia density): 4 orthogonal sub-tabs:
-// Colors | Surfaces & Motion | Desktop & Fonts | Templates.
-// Profile avatar/banner relocated here from retired AccountPage.
+// Keep the five tabs independent. A deep link instantiates just its own
+// controls, including expensive font/icon discovery only on the desktop tab.
 NexusPageBase {
     id: root
 
-    title: SpotlightCatalog.title("theme")
+    title: {
+        const pageTitle = SpotlightCatalog.title("theme");
+        if (!root.iconTabs)
+            return pageTitle;
+        const fullTitle = pageTitle + " · " + root.shortTabName;
+        const backSpace = root.showCompactBack || root.isSubPage
+            ? M3Tokens.dp(40) + M3Tokens.padding.medium : 0;
+        return titleFont.advanceWidth(fullTitle) > root.cappedWidth - backSpace ? root.shortTabName : fullTitle;
+    }
 
     readonly property Item searchLeaf: root.flickable
 
     property var parentModal: null
     property bool presentationActive: false
     property var pendingDeleteTemplate: null
-    property string activeTab: "colors"
+    property string activeTab: "styles"
+    property bool _ready: false
     property bool _templatesActivated: false
 
     readonly property var tabOptions: [
+        {
+            "label": I18n.tr("Styles"),
+            "icon": "style",
+            "value": "styles"
+        },
         {
             "label": I18n.tr("Colors"),
             "icon": "palette",
@@ -58,22 +71,87 @@ NexusPageBase {
         return 0;
     }
 
+    readonly property string shortTabName: root.activeTab === "surfaces" ? I18n.tr("Motion")
+        : root.activeTab === "desktop" ? I18n.tr("Desktop") : root.tabOptions[root.activeTabIndex].label
+    readonly property real labelWidth: root.tabOptions.reduce((sum, tab) =>
+        sum + Math.ceil(tabFont.advanceWidth(tab.label)) + M3Tokens.dp(32) + M3Tokens.dp(2), 0)
+    readonly property bool iconTabs: root.labelWidth + M3Tokens.spacing.small > pageColumn.width
+    readonly property bool labelTabs: !root.iconTabs && root.labelWidth + root.tabOptions.length * M3Tokens.dp(28)
+        + M3Tokens.spacing.small > pageColumn.width
+    readonly property var visibleTabs: root.tabOptions.map(tab => ({
+        label: root.iconTabs ? "" : tab.label,
+        accessibleName: tab.label,
+        icon: root.labelTabs ? "" : tab.icon
+    }))
+    readonly property FontMetrics titleFont: FontMetrics {
+        font.family: M3Tokens.font.ui
+        font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.titleLarge.size)
+        font.weight: M3Tokens.type.emphasized.titleLarge.weight
+    }
+    readonly property FontMetrics tabFont: FontMetrics {
+        font.family: M3Tokens.font.ui
+        font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.labelLarge.size)
+        font.weight: M3Tokens.type.baseline.labelLarge.weight
+        font.letterSpacing: M3Tokens.type.baseline.labelLarge.tracking
+    }
+
     function showTab(tab) {
-        const valid = tab === "surfaces" || tab === "desktop" || tab === "templates" ? tab : "colors";
+        const valid = tab === "styles" || tab === "surfaces" || tab === "desktop" || tab === "templates" ? tab : "colors";
         if (valid !== "templates" && templatesTabLoader.item)
             templatesTabLoader.item.dismissAddForm();
         if (valid === "templates")
             root._templatesActivated = true;
         if (root.activeTab === valid)
             return;
+        if (desktopTab.item)
+            desktopTab.item.closeChildWindows();
+        if (stylesTab.item)
+            stylesTab.item.closeChildWindows();
         root.activeTab = valid;
         root.flickable.contentY = root.flickable.originY;
+        Qt.callLater(root.revealTab);
+    }
+
+    function revealTab() {
+        if (tabScroll)
+            tabScroll.revealItem(themeTabBar.segmentItemAt(root.activeTabIndex), M3Tokens.spacing.small);
+    }
+
+    function revealControl(item) {
+        if (!item || !root._ready)
+            return;
+        const flick = root.flickable;
+        const inset = M3Tokens.padding.small;
+        const top = item.mapToItem(flick.contentItem, 0, 0).y;
+        const bottom = top + item.height;
+        if (top < flick.contentY + inset)
+            flick.contentY = Math.max(flick.originY - flick.topMargin, top - inset);
+        else if (bottom > flick.contentY + flick.height - inset)
+            flick.contentY = Math.min(flick.originY + flick.contentHeight + flick.bottomMargin - flick.height, bottom + inset - flick.height);
+    }
+
+    function revealFocusedControl() {
+        const focused = root.Window.window?.activeFocusItem;
+        if (!root._ready || !focused || !focused.visible || root.flickable.dragging)
+            return;
+        for (let item = focused; item; item = item.parent) {
+            if (item === themeTabBar)
+                tabScroll.revealItem(focused, M3Tokens.spacing.small);
+            if (item === root.flickable.contentItem) {
+                root.revealControl(focused);
+                break;
+            }
+        }
     }
 
     function tabForAnchor(anchorId) {
+        if (!anchorId || anchorId === "theme" || anchorId === "theme.section.styles"
+                || anchorId === "theme.section.style-export")
+            return "styles";
         if (anchorId === "theme.section.matugen-template-generation")
             return "templates";
         if (anchorId === "theme.section.m3-expressive"
+                || anchorId === "theme.section.readability"
                 || anchorId === "theme.section.transparency-and-blur"
                 || anchorId === "theme.section.surfaces")
             return "surfaces";
@@ -107,7 +185,10 @@ NexusPageBase {
     }
 
     function closeChildWindows() {
-        profileSection.closeChildWindows();
+        if (desktopTab.item)
+            desktopTab.item.closeChildWindows();
+        if (stylesTab.item)
+            stylesTab.item.closeChildWindows();
         if (templatesTabLoader.item)
             templatesTabLoader.item.closeChildWindows();
         templateDialog.close();
@@ -115,8 +196,8 @@ NexusPageBase {
 
     Component.onCompleted: {
         root.syncTabFromSearch();
-        CompositorDriver.refreshConfig();
-        deferredThemeScanTimer.start();
+        root._ready = true;
+        Qt.callLater(root.revealTab);
     }
 
     Component.onDestruction: deferredThemeScanTimer.stop()
@@ -204,12 +285,23 @@ NexusPageBase {
 
         signal clicked
 
+        activeFocusOnTab: true
+        Accessible.role: Accessible.RadioButton
+        Accessible.name: title
+        Accessible.checked: active
+        Accessible.checkable: true
+        Accessible.onPressAction: themeCard.clicked()
+        Keys.onSpacePressed: themeCard.clicked()
+        Keys.onReturnPressed: themeCard.clicked()
+        Keys.onEnterPressed: themeCard.clicked()
+        onActiveFocusChanged: if (activeFocus) root.revealControl(themeCard)
+        Layout.minimumWidth: 0
         Layout.preferredWidth: M3Tokens.dp(288)
-        Layout.preferredHeight: M3Tokens.dp(176)
+        Layout.preferredHeight: Math.max(M3Tokens.dp(176), M3Tokens.scaledSize(136))
         Layout.fillWidth: true
         surfaceColor: active ? selectedAccent : M3Tokens.color.m3surfaceContainer
         radius: cardMouse.pressed ? M3Tokens.shape.medium : M3Tokens.shape.largeIncreased
-        scale: cardMouse.pressed ? 0.985 : 1
+        scale: cardMouse.pressed && !M3Motion.reducedMotion ? 0.985 : 1
 
         Behavior on scale {
             M3.SpatialAnim {
@@ -221,7 +313,7 @@ NexusPageBase {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            height: M3Tokens.dp(36)
+            height: Math.max(M3Tokens.dp(36), M3Tokens.scaledSize(24))
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             role: "labelLarge"
@@ -240,7 +332,7 @@ NexusPageBase {
             anchors.leftMargin: M3Tokens.padding.medium
             anchors.rightMargin: M3Tokens.padding.medium
             anchors.topMargin: M3Tokens.padding.medium
-            anchors.bottomMargin: M3Tokens.dp(38)
+            anchors.bottomMargin: Math.max(M3Tokens.dp(38), M3Tokens.scaledSize(28))
             radius: M3Tokens.innerRadius(M3Tokens.shape.largeIncreased, M3Tokens.padding.medium)
             color: themeCard.previewSurface
 
@@ -254,6 +346,7 @@ NexusPageBase {
                     spacing: M3Tokens.spacing.small
 
                     Rectangle {
+                        visible: previewPane.width >= M3Tokens.dp(152)
                         Layout.preferredWidth: M3Tokens.dp(40)
                         Layout.preferredHeight: M3Tokens.dp(40)
                         radius: M3Tokens.shape.full
@@ -266,7 +359,7 @@ NexusPageBase {
 
                         Rectangle {
                             Layout.fillWidth: true
-                            Layout.rightMargin: M3Tokens.dp(24)
+                            Layout.rightMargin: Math.min(M3Tokens.dp(24), previewPane.width * 0.12)
                             Layout.preferredHeight: M3Tokens.dp(14)
                             radius: M3Tokens.shape.extraSmall
                             color: themeCard.placeholderFill
@@ -274,7 +367,7 @@ NexusPageBase {
 
                         Rectangle {
                             Layout.fillWidth: true
-                            Layout.rightMargin: M3Tokens.dp(56)
+                            Layout.rightMargin: Math.min(M3Tokens.dp(56), previewPane.width * 0.26)
                             Layout.preferredHeight: M3Tokens.dp(12)
                             radius: M3Tokens.shape.extraSmall
                             color: themeCard.placeholderAltFill
@@ -312,6 +405,8 @@ NexusPageBase {
         M3.StateLayer {
             id: cardState
             anchors.fill: parent
+            focused: themeCard.activeFocus
+            focusInset: true
             color: themeCard.active ? themeCard.selectedOnAccent : M3Tokens.color.m3onSurface
             hovered: cardMouse.containsMouse
             pressed: cardMouse.pressed
@@ -335,6 +430,17 @@ NexusPageBase {
 
         width: parent.width
         implicitHeight: pageColumn.implicitHeight
+        // Resize, density and type changes can reflow a focused row after
+        // the focus signal. Recheck using its final, polished coordinates.
+        onImplicitHeightChanged: if (root._ready) Qt.callLater(root.revealFocusedControl)
+
+        Connections {
+            target: root.flickable
+            function onHeightChanged() {
+                if (root._ready)
+                    Qt.callLater(root.revealFocusedControl);
+            }
+        }
 
         Connections {
             target: SettingsSearch
@@ -347,113 +453,191 @@ NexusPageBase {
             id: deferredThemeScanTimer
             interval: 250
             repeat: false
-            onTriggered: IconThemeService.ensureAvailableThemes()
+            onTriggered: if (desktopTab.active) IconThemeService.ensureAvailableThemes()
         }
 
         ColumnLayout {
             id: pageColumn
 
-            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.left: parent.left
+            anchors.leftMargin: Math.max(0, (contentRoot.width - root.cappedWidth) / 2)
             anchors.top: parent.top
-            width: root.cappedWidth
+            width: Math.max(0, Math.min(root.cappedWidth, contentRoot.width - M3Tokens.spacing.medium))
             spacing: M3Tokens.spacing.medium
 
-            // Sub-tab switcher (M3E Connected ButtonGroup): matches GeneralBarPage.
-            M3.ButtonGroup {
-                id: themeTabBar
+            RowLayout {
+                id: tabStrip
 
+                readonly property bool overflow: themeTabBar.implicitWidth > width + 0.5
                 Layout.topMargin: M3Tokens.padding.extraSmall
-                Layout.alignment: Qt.AlignLeft
-                variant: "connected"
-                size: "s"
-                buttonVariant: "tonal"
-                selectionMode: "single"
-                selectionRequired: true
-                selectedIndex: root.activeTabIndex
-                model: root.tabOptions
-                onItemClicked: idx => root.showTab(String(root.tabOptions[idx].value))
+                Layout.fillWidth: true
+                spacing: M3Tokens.spacing.extraSmall
+
+                M3.IconButton {
+                    visible: tabStrip.overflow
+                    enabled: root.activeTabIndex > 0
+                    size: "s"
+                    icon: "chevron_left"
+                    accessibleName: I18n.tr("Previous tab")
+                    onClicked: root.showTab(root.tabOptions[root.activeTabIndex - 1].value)
+                }
+
+                HorizontalFadeFlickable {
+                    id: tabScroll
+
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    implicitHeight: themeTabBar.implicitHeight
+                    contentWidth: themeTabBar.implicitWidth
+                    contentHeight: height
+                    interactive: horizontalOverflow
+                    onWidthChanged: Qt.callLater(root.revealTab)
+                    onContentWidthChanged: Qt.callLater(root.revealTab)
+
+                    M3.ButtonGroup {
+                        id: themeTabBar
+
+                        variant: "connected"
+                        size: root.iconTabs ? "xs" : "s"
+                        buttonVariant: "tonal"
+                        selectionMode: "single"
+                        selectionRequired: true
+                        model: root.visibleTabs
+                        onItemClicked: idx => root.showTab(String(root.tabOptions[idx].value))
+                        Binding {
+                            target: themeTabBar
+                            property: "selectedIndex"
+                            value: root.activeTabIndex
+                        }
+                    }
+
+                    Connections {
+                        target: root.Window.window
+                        function onActiveFocusItemChanged() {
+                            root.revealFocusedControl();
+                        }
+                    }
+                }
+
+                M3.IconButton {
+                    visible: tabStrip.overflow
+                    enabled: root.activeTabIndex < root.tabOptions.length - 1
+                    size: "s"
+                    icon: "chevron_right"
+                    accessibleName: I18n.tr("Next tab")
+                    onClicked: root.showTab(root.tabOptions[root.activeTabIndex + 1].value)
+                }
             }
 
-            // Tab 1: Colors (Light/Dark + Wallpaper extraction + 2-col scheme grid)
-            ColumnLayout {
+            Loader {
+                id: stylesTab
+                active: root._ready && root.activeTab === "styles"
+                visible: active
+                Layout.fillWidth: true
+                onLoaded: SettingsSearch.retrySearch()
+                sourceComponent: ThemeStylesTab {
+                    onCustomize: root.showTab("surfaces")
+                    onRevealRequested: target => root.revealControl(target)
+                }
+            }
+
+            Loader {
                 id: colorsTab
-
-                visible: root.activeTab === "colors"
+                active: root._ready && root.activeTab === "colors"
+                visible: active
                 Layout.fillWidth: true
-                spacing: M3Tokens.dp(2)
+                onLoaded: SettingsSearch.retrySearch()
+                sourceComponent: ColumnLayout {
+                    spacing: M3Tokens.dp(2)
 
-                InlineStatusBanner {
-                    Layout.fillWidth: true
-                    visible: UiPreferences.systemThemeLastError !== ""
-                    tone: "error"
-                    message: I18n.tr("Unable to sync the system color scheme")
-                    PopupToolTip {
-                        extraVisibleCondition: systemThemeErrorHover.hovered
-                        text: UiPreferences.systemThemeLastError
+                    InlineStatusBanner {
+                        Layout.fillWidth: true
+                        visible: UiPreferences.systemThemeLastError !== ""
+                        tone: "error"
+                        message: I18n.tr("Unable to sync the system color scheme")
+                        PopupToolTip {
+                            extraVisibleCondition: systemThemeErrorHover.hovered
+                            text: UiPreferences.systemThemeLastError
+                        }
+                        HoverHandler {
+                            id: systemThemeErrorHover
+                        }
                     }
-                    HoverHandler {
-                        id: systemThemeErrorHover
+
+                    RowLayout {
+                        Layout.topMargin: M3Tokens.padding.extraSmall
+                        Layout.bottomMargin: M3Tokens.padding.small
+                        Layout.fillWidth: true
+                        spacing: M3Tokens.spacing.medium
+
+                        ThemePreviewCard {
+                            title: I18n.tr("Light")
+                            mode: "light"
+                            darkPreview: false
+                            onClicked: ThemeService.setThemeMode("light")
+                        }
+
+                        ThemePreviewCard {
+                            title: I18n.tr("Dark")
+                            mode: "dark"
+                            darkPreview: true
+                            onClicked: ThemeService.setThemeMode("dark")
+                        }
                     }
+
+                    ThemeColorSchemeSection {}
                 }
-
-                RowLayout {
-                    Layout.topMargin: M3Tokens.padding.extraSmall
-                    Layout.bottomMargin: M3Tokens.padding.small
-                    Layout.fillWidth: true
-                    spacing: M3Tokens.spacing.medium
-
-                    ThemePreviewCard {
-                        title: I18n.tr("Light")
-                        mode: "light"
-                        darkPreview: false
-                        onClicked: ThemeService.setThemeMode("light")
-                    }
-
-                    ThemePreviewCard {
-                        title: I18n.tr("Dark")
-                        mode: "dark"
-                        darkPreview: true
-                        onClicked: ThemeService.setThemeMode("dark")
-                    }
-                }
-
-                ThemeColorSchemeSection {}
             }
 
-            // Tab 2: Surfaces & Motion
-            ColumnLayout {
+            Loader {
                 id: surfacesTab
-
-                visible: root.activeTab === "surfaces"
+                active: root._ready && root.activeTab === "surfaces"
+                visible: active
                 Layout.fillWidth: true
-                spacing: M3Tokens.dp(2)
-
-                ThemeMotionSection {}
-
-                ThemeTransparencySection {}
-
-                ThemeSurfacesSection {}
-            }
-
-            // Tab 3: Desktop & Fonts (includes relocated Profile avatar/banner)
-            ColumnLayout {
-                id: desktopTab
-
-                visible: root.activeTab === "desktop"
-                Layout.fillWidth: true
-                spacing: M3Tokens.dp(2)
-
-                ThemeProfileSection {
-                    id: profileSection
-                    parentModal: root.parentModal
+                onLoaded: {
+                    CompositorDriver.refreshConfig();
+                    SettingsSearch.retrySearch();
                 }
+                sourceComponent: ColumnLayout {
+                    spacing: M3Tokens.dp(2)
 
-                ThemeSystemAppearanceSection {}
+                    ThemeMotionSection {}
 
-                ThemeFontsSection {}
+                    ThemeTransparencySection {}
+
+                    ThemeSurfacesSection {}
+                }
             }
 
-            // Tab 4: Templates (lazy-loaded)
+            Loader {
+                id: desktopTab
+                active: root._ready && root.activeTab === "desktop"
+                visible: active
+                Layout.fillWidth: true
+                onLoaded: {
+                    CompositorDriver.refreshConfig();
+                    deferredThemeScanTimer.restart();
+                    SettingsSearch.retrySearch();
+                }
+                sourceComponent: ColumnLayout {
+                    function closeChildWindows() {
+                        profileSection.closeChildWindows();
+                    }
+
+                    spacing: M3Tokens.dp(2)
+
+                    ThemeProfileSection {
+                        id: profileSection
+                        parentModal: root.parentModal
+                    }
+
+                    ThemeSystemAppearanceSection {}
+
+                    ThemeFontsSection {}
+                }
+            }
+
+            // Preserve any open template editor until the settings page closes.
             Item {
                 Layout.fillWidth: true
                 visible: root.activeTab === "templates"

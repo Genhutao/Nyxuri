@@ -165,6 +165,21 @@ nyxuri doctor                  # check what's off
 
 ## Prepare a desktop on another computer
 
+### Windows apps and store
+
+![The Windows app store](.github/previews/store.webp)
+
+Extract the full `Nyxuri-Windows.zip` and open `Nyxuri.exe` on Windows 10 or 11 with .NET Framework 4.8 and WebView2. To build from source, see [packaging](packaging/README.md). The offline HTML also supports browsing, wish lists and desktop design.
+
+- `Ctrl+K` searches installed apps, the store, plugins and shortcuts. Apps includes Start menu shortcuts, registered packaged apps and local EXEs you select. Press `F2` to edit an alias, group or pin order. Forgetting a shortcut leaves the program in place.
+- Browse 75 titles and 12 starter toolkits. Save and merge lists across computers. Checking installs and searching beyond the catalog use WinGet. Each installation or update needs separate confirmation.
+- Start with `.\Nyxuri.exe --portable --apps` for a separate `Nyxuri-Data` folder beside the executable. Keep this folder private and reselect EXEs when a drive letter changes. Normal storage is under `%LOCALAPPDATA%\Nyxuri\Windows`.
+- In Nyxuri Shell on Linux, use `/files` to find an EXE and review its command. Choose an existing Wine prefix or the system handler. Only open files you trust.
+
+### Interface and desktop styles
+
+The companion and desktop each have six starting styles. Adjust navigation, color, fonts, spacing, contrast and motion in the interface panel. Save up to eight custom looks. Desktop profiles have nine color schemes. Copy a style from Theme → Styles in the Linux shell, then open Share style in Studio and paste the TOML. You can undo it with `Ctrl+Z`.
+
 Run this in the source directory with Python 3.11 or newer. On Windows, use `py` in place of `python3`.
 
 ```bash

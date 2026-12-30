@@ -29,12 +29,14 @@ Nyxuri/
 │   ├─ ops.py         CLI/TUI 共用的服务层：审计报告 · shell 快照/切换/重启 · 依赖检查与安装 ·
 │   │                 纯行格式化（audit_lines / shell_status_lines）
 │   │                 （无 print/sys.exit/参数解析；CLI 打印共享行，TUI 捕获同一批行）
+│   ├─ studio/        单页界面、精选应用与本地资源，目录由 system/app_catalog.py 校验
 │   ├─ scripts/       网关脚本（session-shell.sh / shell-action.sh / action-tools.sh）
 │   └─ cli.py · translations.toml（双语文案）· launcher.sh
 ├─ plugins/           蓝图 · 14 目录 = 14 真插件（含 umbriel；wallpapers/theme 为 merge 共享生活区）
 ├─ shell/             自研 Quickshell 桌面（契约见 shell/AGENTS.md；`shell/plugins/` 为
 │                     shell 命名空间蓝图，14 个 runtime 插件 = 12 功能插件 + niri/umbriel 驱动）
-├─ tests/             契约测试：deploy/ system/ packaging/ plugins/{orbit,wallpaper_picker}/
+├─ windows/           可选 WebView2 伴侣，随 packaging/windows.py 构建，独立于 Linux 部署
+├─ tests/             契约测试：deploy/ system/ packaging/ windows/ plugins/{orbit,wallpaper_picker}/
 │                     state/ shell/ tui/ + 顶层契约测试（含 test_architecture.py 零环/闭包门禁）
 ├─ packaging/         AUR PKGBUILD + gen-deps.py（单包全量：引擎+插件+Shell；
 │                     depends=引擎运行时，optdepends 自动汇聚）+ .install 提示

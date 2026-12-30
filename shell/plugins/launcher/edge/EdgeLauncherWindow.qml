@@ -128,6 +128,10 @@ PanelWindow {
 
     SpotlightFileProvider {
         id: fileProvider
+        onReviewClosed: Qt.callLater(() => {
+            if (root.accepting && contentLoader.item)
+                contentLoader.item.focusInput();
+        })
         active: root.showing && root.windowPhase !== "closing" && root.effectiveMode === "files"
         query: active ? root.providerQuery : ""
         onActivated: root.requestClose()
@@ -405,6 +409,7 @@ PanelWindow {
                 active: root.resultsRetained
 
                 sourceComponent: EdgeContent {
+                    reviewOpen: fileProvider.reviewOpen
                     mode: root.effectiveMode
                     query: root.query
                     providerQuery: root.providerQuery

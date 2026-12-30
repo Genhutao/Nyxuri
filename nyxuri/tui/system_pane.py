@@ -9,13 +9,21 @@ from textual.containers import Horizontal, Vertical
 from textual.content import Content
 from textual.widgets import ContentSwitcher, Input, OptionList, Static
 
-from nyxuri.system.i18n import msg
+from nyxuri.system.i18n import get_lang, msg
 from nyxuri.system.width import display_width, truncate_display
 from nyxuri.tui.flows.profiles import PROFILE_ACTIONS, PROFILE_LABELS
 from nyxuri.tui.screens import CANCEL
+from nyxuri.tui.store import AppSummary, FeaturedApps, app_details
 from nyxuri.tui.widgets import SpineList
 
 _SNAP_TS_RE = re.compile(r"(?:snapshot|pre_rollback)_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})")
+
+
+def _pkg_scope(query: str) -> tuple[str, str]:
+    parts = query.strip().split(maxsplit=1)
+    if len(parts) == 2 and parts[0] in ("repo", "aur"):
+        return parts[0], parts[1]
+    return "", query.strip()
 
 
 def _format_snap_row(path: Path) -> Tuple[str, str, int]:
@@ -54,6 +62,10 @@ class SystemPane(Vertical):
         "uninstall": "tui_sys_uninstall",
     }
     SUBS = tuple(LABELS)
+    PKG_MODES = ("featured", "search", "installed")
+    PKG_PLACEHOLDERS = {
+        "featured": "tui_store_filter", "search": "tui_pkg_search_ph", "installed": "tui_pkg_filter_ph",
+    }
 
     def __init__(
         self,
@@ -91,15 +103,20 @@ class SystemPane(Vertical):
         self._deps_entries: List[Tuple[str, bool, bool]] = []  # (name, installed, checked)
         self._dep_row_map: List[Optional[int]] = []
         # Pkg state
-        self._pkg_mode = "search"  # "search" | "installed"
+        self._pkg_mode = "featured"
+        self._featured: Optional[FeaturedApps] = None
+        self._featured_selection = ""
         self._pkg_search_hits: List[Tuple[str, str]] = []  # (source, name)
         self._pkg_installed_names: List[str] = []
         self._pkg_visible_installed: List[str] = []
+        self._pkg_installed_width: Optional[int] = None
         self._pkg_installed_filter = ""
         self._pkg_filtering_installed = False
         self._pkg_loaded_installed = False
-        self._pkg_active: Optional[Tuple[str, str]] = None
-        self._pkg_pending: Optional[Tuple[str, str]] = None
+        self._pkg_loading_installed = False
+        self._pkg_revision = 0
+        self._pkg_active: Optional[str] = None
+        self._pkg_pending: Optional[str] = None
         self._pkg_failed: dict[str, str] = {}
         self._pkg_filter_timer = None
         self._pkg_query = ""
@@ -152,14 +169,17 @@ class SystemPane(Vertical):
                     # 3. Packages
                     with Vertical(id="sys-view-pkg"):
                         with Horizontal(classes="sys-sub-bar"):
-                            yield Static(msg("tui_pkg_mode_search"), id="pkg-tab-search", classes="sys-mode-tab is-active", markup=False)
+                            yield Static(msg("tui_pkg_mode_featured"), id="pkg-tab-featured", classes="sys-mode-tab is-active", markup=False)
+                            yield Static(msg("tui_pkg_mode_search"), id="pkg-tab-search", classes="sys-mode-tab", markup=False)
                             yield Static(msg("tui_pkg_mode_installed"), id="pkg-tab-installed", classes="sys-mode-tab", markup=False)
                             yield Static("", id="sys-pkg-count", markup=False)
                         with Horizontal(classes="sys-search-row", id="pkg-search-row"):
+                            yield Static("", id="sys-pkg-category", markup=False)
                             yield Static("/ ", classes="input-prefix")
-                            yield Input("", placeholder=msg("tui_pkg_search_ph"), compact=True, id="sys-pkg-input")
+                            yield Input("", placeholder=msg("tui_store_filter"), compact=True, id="sys-pkg-input")
                         yield SpineList([], inspect_on_click=True, id="sys-pkg-list", classes="sys-list")
                         yield Static(msg("tui_pkg_none"), id="sys-pkg-empty", classes="sys-empty", markup=False)
+                        yield AppSummary(id="sys-pkg-meta")
                     # 4. Cache clean
                     with Vertical(id="sys-view-clean"):
                         yield Static("", id="sys-clean-head", classes="pane-head", markup=False)
@@ -209,6 +229,16 @@ class SystemPane(Vertical):
             return msg("tui_snap_filter_hint")
         if self._active_sub == "snap" and not self._snaps:
             return msg("tui_foot_sys_snap_empty")
+        if self._active_sub == "pkg":
+            if getattr(self.screen.focused, "id", None) == "sys-pkg-input":
+                if self._pkg_mode == "featured" and self._featured:
+                    if _pkg_scope(self._featured.query)[0]:
+                        return msg("tui_pkg_submit_hint")
+                    if not self._featured.visible:
+                        return msg("tui_store_clear_hint")
+                return msg("tui_pkg_submit_hint" if self._pkg_mode == "search" else "tui_store_filter_hint")
+            if self._pkg_mode == "featured":
+                return msg("tui_foot_sys_store")
         return msg(self._FOOTER_HINT_KEYS.get(self._active_sub, "tui_foot_system"))
 
     def _toast(self, kind: str, text: str) -> None:
@@ -233,11 +263,12 @@ class SystemPane(Vertical):
     def on_resize(self) -> None:
         if not self.is_mounted:
             return
+        self.call_after_refresh(self.query_one("#sys-nav", SpineList).scroll_to_highlight)
         if self._active_sub == "snap" and self._snaps:
             self._render_snaps()
         elif self._active_sub == "deps" and self._deps_loaded:
             self._render_deps()
-        elif self._active_sub == "pkg" and (self._pkg_search_hits or self._pkg_installed_names):
+        elif self._active_sub == "pkg":
             self._render_pkg_list()
         elif self._active_sub == "clean" and self._clean_loaded:
             self._render_clean()
@@ -275,6 +306,7 @@ class SystemPane(Vertical):
         nav.set_active_index(idx)
         if nav.highlighted != idx:
             nav.highlighted = idx
+        self.call_after_refresh(nav.scroll_to_highlight)
         self._cancel_load_timer()
         if immediate:
             self._ensure_sub_loaded(sub)
@@ -296,10 +328,10 @@ class SystemPane(Vertical):
             self.query_one("#sys-view-deps").add_class("is-empty")
             self.run_worker(self._load_deps_worker, thread=True, exit_on_error=False)
         elif sub == "pkg":
-            if self._pkg_mode == "installed" and not self._pkg_loaded_installed:
+            featured = self._pkg_mode == "featured" and self.featured_apps()
+            if (featured or self._pkg_mode == "installed") and not self._pkg_loaded_installed:
                 self._start_load_installed()
-            else:
-                self._render_pkg_list()
+            self._render_pkg_list()
         elif sub == "clean" and not self._clean_loaded and not self._clean_loading:
             self._clean_loading = True
             self.query_one("#sys-view-clean").add_class("is-empty")
@@ -310,7 +342,10 @@ class SystemPane(Vertical):
     def _focus_content(self) -> None:
         self._pane_focus = "content"
         self._sync_focus_styles()
-        if self._active_sub == "pkg" and self._pkg_mode == "search" and not self._pkg_search_hits:
+        if self._active_sub == "pkg" and (
+            (self._pkg_mode == "search" and not self._pkg_search_hits)
+            or (self._pkg_mode == "featured" and self._featured and not self._featured.visible)
+        ):
             self.query_one("#sys-pkg-input", Input).focus()
             return
         list_id = {
@@ -338,7 +373,7 @@ class SystemPane(Vertical):
         ):
             self._pane_focus = "content"
         self._sync_focus_styles()
-        if self._snap_filtering and self.on_sub_change is not None:
+        if (self._snap_filtering or self._active_sub == "pkg") and self.on_sub_change is not None:
             self.on_sub_change(self._active_sub)
 
     def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
@@ -351,6 +386,8 @@ class SystemPane(Vertical):
                     self._switch_sub(sub)
         elif event.option_list.id == "sys-snap-list":
             self._update_snap_meta(event.option_index)
+        elif event.option_list.id == "sys-pkg-list" and self._pkg_mode == "featured":
+            self._update_featured_meta(event.option_index)
         elif event.option_list.id == "sys-profile-list":
             self._update_profile_meta(event.option_index)
         elif event.option_list.id == "sys-uninstall-list":
@@ -651,42 +688,157 @@ class SystemPane(Vertical):
 
     # --- 3. Packages ----------------------------------------------------------
 
+    def featured_apps(self) -> List[dict]:
+        """Local metadata only. Merely opening quick jump never runs pacman."""
+        if self._featured is None:
+            try:
+                self._featured = FeaturedApps()
+            except (OSError, ValueError):
+                return []
+        return self._featured.apps
+
+    def focus_package(self, mode: str, package: str = "") -> None:
+        if self._active_sub != "pkg" or mode not in self.PKG_MODES:
+            return
+        self._set_pkg_mode(mode)
+        if mode == "featured" and package and self._featured:
+            self._featured.category = ""
+            self._featured_selection = package
+            self.stop_pkg_filter()
+        elif mode == "search":
+            self.query_one("#sys-pkg-input", Input).focus()
+        else:
+            self._focus_pkg_results()
+
     def toggle_pkg_mode(self) -> None:
+        index = self.PKG_MODES.index(self._pkg_mode)
+        self._set_pkg_mode(self.PKG_MODES[(index + 1) % len(self.PKG_MODES)])
+        # A hidden OptionList loses focus in Textual. Keep "v" available
+        # even when cycling through an empty Search tab.
+        self._focus_pkg_results()
+
+    def _set_pkg_mode(self, mode: str) -> None:
+        if mode == self._pkg_mode:
+            return
         self._cancel_pkg_filter_timer()
-        self._pkg_pending = None
-        self._pkg_mode = "installed" if self._pkg_mode == "search" else "search"
-        self.query_one("#pkg-tab-search").set_class(self._pkg_mode == "search", "is-active")
-        self.query_one("#pkg-tab-installed").set_class(self._pkg_mode == "installed", "is-active")
+        self._pkg_installed_width = None
+        self.query_one("#sys-pkg-list", SpineList).highlighted = None
+        self._pkg_mode = mode
+        for name in self.PKG_MODES:
+            self.query_one(f"#pkg-tab-{name}").set_class(mode == name, "is-active")
+        self.query_one("#sys-pkg-category").display = mode == "featured"
+        self.query_one("#pkg-search-row").display = mode != "installed" or self._pkg_filtering_installed
         inp = self.query_one("#sys-pkg-input", Input)
-        if self._pkg_mode == "search":
-            self._pkg_filtering_installed = False
-            self.query_one("#pkg-search-row").display = True
-            inp.placeholder = msg("tui_pkg_search_ph")
-            inp.value = self._pkg_query
-        else:
-            self.query_one("#pkg-search-row").display = self._pkg_filtering_installed
-            inp.placeholder = msg("tui_pkg_filter_ph")
-            inp.value = self._pkg_installed_filter
-        if self._pkg_mode == "installed" and not self._pkg_loaded_installed:
-            self._start_load_installed()
-        else:
-            self._render_pkg_list()
+        inp.placeholder = msg(self.PKG_PLACEHOLDERS[mode])
+        with inp.prevent(Input.Changed):
+            inp.value = {
+                "featured": self._featured.query if self._featured else "",
+                "search": self._pkg_query,
+                "installed": self._pkg_installed_filter,
+            }[mode]
+        self._ensure_sub_loaded("pkg")
+        if self.on_sub_change is not None:
+            self.on_sub_change(self._active_sub)
 
     def is_pkg_filtering(self) -> bool:
-        return self._active_sub == "pkg" and self._pkg_mode == "installed" and self._pkg_filtering_installed
+        if self._active_sub != "pkg":
+            return False
+        if self._pkg_mode == "featured":
+            return bool(self._featured and (self._featured.query or self._featured.category)) or (
+                self.screen.focused is self.query_one("#sys-pkg-input")
+            )
+        return self._pkg_mode == "installed" and self._pkg_filtering_installed
 
     def stop_pkg_filter(self) -> None:
         self._cancel_pkg_filter_timer()
-        self._pkg_filtering_installed = False
-        self._pkg_installed_filter = ""
         inp = self.query_one("#sys-pkg-input", Input)
-        inp.value = ""
-        self.query_one("#pkg-search-row").display = False
+        with inp.prevent(Input.Changed):
+            inp.value = ""
+        if self._pkg_mode == "featured":
+            if self._featured:
+                if not self._featured.query and self.screen.focused is not inp:
+                    self._featured.category = ""
+                self._featured.filter("")
+        else:
+            self._pkg_filtering_installed = False
+            self._pkg_installed_filter = ""
+            self.query_one("#pkg-search-row").display = False
         self._render_pkg_list()
-        self.query_one("#sys-pkg-list", SpineList).focus()
+        self._focus_pkg_results()
+
+    def _focus_pkg_results(self) -> None:
+        items = self.query_one("#sys-pkg-list", SpineList)
+        if items.option_count:
+            items.focus()
+        else:
+            self.focus_rail()
+
+    def _choose_category(self) -> None:
+        catalog = self._featured
+        if self._busy or not catalog:
+            return
+
+        def _select(index: int) -> None:
+            catalog.category = catalog.categories[index]
+            catalog.filter(catalog.query)
+            self._render_pkg_list()
+            self._focus_content()
+
+        def _work() -> None:
+            index = self.session.choose(
+                msg("tui_store_category"), catalog.category_choices(), catalog.categories.index(catalog.category),
+            )
+            if index is not None:
+                self.post_refresh(lambda: _select(index))
+
+        self.run_bg(_work)
 
     def _start_load_installed(self) -> None:
-        self._request_packages(("installed", ""))
+        # A single local query serves both the featured and installed tabs.
+        # It never captures Python stdout or blocks a submitted repo/AUR query.
+        if self._pkg_loading_installed:
+            return
+        self._pkg_loading_installed = True
+        self._pkg_failed.pop("installed", None)
+        revision = self._pkg_revision
+
+        def _read() -> None:
+            from nyxuri.system import pkg
+
+            try:
+                result = pkg.run(["pacman", "-Qq"], capture=True, timeout=pkg.QUERY_TIMEOUT)
+                names = result.stdout.splitlines() if result.returncode == 0 else None
+            except Exception:
+                names = None
+            self.post_refresh(lambda: self._apply_installed(revision, names))
+
+        self.run_worker(_read, thread=True, exit_on_error=False)
+
+    def _apply_installed(self, revision: int, names: Optional[List[str]]) -> None:
+        if not self.is_attached or revision != self._pkg_revision:
+            return
+        self._pkg_loading_installed = False
+        self._pkg_loaded_installed = names is not None
+        if names is None:
+            self._pkg_failed["installed"] = "pacman"
+        self._pkg_installed_names = [
+            name for name in names or [] if self._valid_pkg_name(name)
+        ]
+        if self._pkg_mode != "search":
+            focused = self.screen.focused is self.query_one("#sys-pkg-list")
+            self._render_pkg_list()
+            if focused and self._active_sub == "pkg" and not self.query_one("#sys-pkg-list", SpineList).option_count:
+                self.focus_rail()
+
+    def _refresh_inventory(self) -> None:
+        self._pkg_revision += 1
+        self._pkg_loaded_installed = self._pkg_loading_installed = False
+        if self._active_sub == "pkg" and self._pkg_mode != "search":
+            self._ensure_sub_loaded("pkg")
+
+    @staticmethod
+    def _valid_pkg_name(name: str) -> bool:
+        return bool(name) and not name.startswith("-") and name.isprintable() and not any(c.isspace() for c in name)
 
     def _search_pkgs(self, query: str) -> None:
         query = query.strip()
@@ -695,82 +847,107 @@ class SystemPane(Vertical):
             return
         self._pkg_query = query
         self._pkg_search_hits = []
-        self._request_packages(("search", query))
+        self._set_pkg_mode("search")
+        self._request_packages(query)
 
-    def _request_packages(self, request: Tuple[str, str]) -> None:
-        # The CLI adapter captures stdout. Serialize requests and keep only
-        # the most recent submission while a previous search finishes.
-        self._pkg_failed.pop(request[0], None)
+    def _request_packages(self, query: str) -> None:
+        # Keep only the most recent submission while a previous search finishes.
+        self._pkg_failed.pop("search", None)
         if self._pkg_active is None:
-            self._pkg_active = request
-            self.run_worker(lambda: self._read_packages(request), thread=True, exit_on_error=False)
+            self._pkg_active = query
+            self.run_worker(lambda: self._read_packages(query), thread=True, exit_on_error=False)
         else:
-            self._pkg_pending = request if request != self._pkg_active else None
+            self._pkg_pending = query if query != self._pkg_active else None
         self._render_pkg_list()
 
-    def _read_packages(self, request: Tuple[str, str]) -> None:
+    def _read_packages(self, query: str) -> None:
         from nyxuri.system import pkg
-        from nyxuri.tui.flows.core import _captured
 
-        mode, query = request
-        scope, _, tail = query.partition(" ")
-        scoped = scope in ("repo", "aur") and tail.strip()
-        keyword = tail.strip() if scoped else query
-        sources = (scope,) if scoped else ("repo", "aur")
+        scope, keyword = _pkg_scope(query)
+        sources = (scope,) if scope else ("repo", "aur")
         found: List[Tuple[str, str]] = []
         failures = []
-        for source in ("installed",) if mode == "installed" else sources:
+        for source in sources:
             try:
-                if source == "installed":
-                    code, lines, _ = _captured(pkg.main, ["installed"])
-                else:
-                    code, lines, _ = _captured(pkg.search, f"{source} {keyword}")
+                code, lines, _ = pkg.search_result(f"{source} {keyword}")
             except Exception:
                 code, lines = 1, []
             if code:
-                failures.append("pacman" if source == "installed" else source)
+                failures.append(source)
                 continue
             prefix = {"repo": "[PAC] ", "aur": "[AUR] "}.get(source, "")
             for line in lines:
                 if not line.startswith(prefix):
                     continue
                 name = line.removeprefix(prefix)
-                if name and not name.startswith("-") and name.isprintable() and not any(c.isspace() for c in name):
+                if self._valid_pkg_name(name):
                     found.append((source, name))
-        if mode == "search":
-            needle = keyword.casefold()
-            found.sort(key=lambda pair: (pair[1].casefold() != needle, not pair[1].casefold().startswith(needle)))
+        needle = keyword.casefold()
+        found.sort(key=lambda pair: (pair[1].casefold() != needle, not pair[1].casefold().startswith(needle)))
         try:
-            self.app.call_from_thread(self._apply_packages, request, found, ", ".join(failures))
+            self.app.call_from_thread(self._apply_packages, query, found, ", ".join(failures))
         except RuntimeError:
             pass
 
-    def _apply_packages(self, request: Tuple[str, str], hits: List[Tuple[str, str]], failed: str) -> None:
+    def _apply_packages(self, query: str, hits: List[Tuple[str, str]], failed: str) -> None:
         if not self.is_attached:
             return
         self._pkg_active = None
-        mode, query = request
-        if mode == "installed":
-            self._pkg_loaded_installed = not failed
-            self._pkg_installed_names = [name for _, name in hits]
-        elif query == self._pkg_query:
+        if query == self._pkg_query:
             self._pkg_search_hits = hits
         if failed:
-            self._pkg_failed[mode] = failed
+            self._pkg_failed["search"] = failed
         if self._pkg_pending is not None:
             pending, self._pkg_pending = self._pkg_pending, None
             self._request_packages(pending)
             return
-        if self._pkg_mode != mode:
+        if self._pkg_mode != "search":
             return
         self._render_pkg_list()
         field = self.query_one("#sys-pkg-input", Input)
         if self._active_sub != "pkg" or self.screen.focused is not field or field.value.strip() != query:
             return
-        if hits and mode == "search":
+        if hits:
             self.query_one("#sys-pkg-list", SpineList).focus()
             if failed:
                 self._toast("warn", msg("tui_pkg_read_failed", failed))
+
+    def _render_featured(self, width: int) -> None:
+        catalog = self._featured
+        view = self.query_one("#sys-view-pkg")
+        lst = self.query_one("#sys-pkg-list", SpineList)
+        count = self.query_one("#sys-pkg-count", Static)
+        category = self.query_one("#sys-pkg-category", Static)
+        category.update(Content.assemble(("c  ", "$accent"), catalog.label, (" ▾", "$nyx-dim")) if catalog else "")
+        scoped = _pkg_scope(catalog.query)[0] if catalog else ""
+        if scoped or not catalog or not catalog.visible:
+            view.add_class("is-empty")
+            if scoped:
+                message = msg("tui_store_search_source", scoped)
+            else:
+                message = msg("tui_store_empty" if catalog else "tui_store_unavailable")
+            self.query_one("#sys-pkg-empty", Static).update(message)
+            lst.set_items([])
+            count.update("")
+            self._update_featured_meta(None)
+            return
+        view.remove_class("is-empty")
+        current = next(
+            (i for i, app in enumerate(catalog.visible) if app["arch"] == self._featured_selection), 0,
+        )
+        lst.set_items(catalog.rows(width, set(self._pkg_installed_names)), focus=current)
+        amount, total = len(catalog.visible), len(catalog.apps)
+        count.update(f"{amount}/{total}" if amount < total else str(total))
+        self._update_featured_meta(current)
+
+    def _update_featured_meta(self, index: Optional[int]) -> None:
+        app = self._featured.at(index) if self._featured else None
+        status = ""
+        if app:
+            self._featured_selection = app["arch"]
+            if not self._pkg_loaded_installed:
+                status = msg("tui_store_checking" if self._pkg_loading_installed else "tui_store_unknown")
+        self.query_one("#sys-pkg-meta", AppSummary).set_app(app, status)
 
     def _render_pkg_list(self) -> None:
         self._cancel_pkg_filter_timer()
@@ -778,9 +955,13 @@ class SystemPane(Vertical):
         lst = self.query_one("#sys-pkg-list", SpineList)
         empty = self.query_one("#sys-pkg-empty", Static)
         count_w = self.query_one("#sys-pkg-count", Static)
-        cw = self._content_width()
-        request = self._pkg_pending or self._pkg_active
-        if request and request[0] == self._pkg_mode:
+        cw = max(1, view.size.width - 2) if view.size.width else self._content_width()
+        if self._pkg_mode == "featured":
+            self._render_featured(cw)
+            return
+        self.query_one("#sys-pkg-meta").display = False
+        loading = self._pkg_active if self._pkg_mode == "search" else self._pkg_loading_installed
+        if loading and (self._pkg_mode == "search" or not self._pkg_installed_names):
             view.add_class("is-empty")
             empty.update(msg("tui_loading_pkg" if self._pkg_mode == "search" else "tui_loading_installed"))
             count_w.update("")
@@ -807,10 +988,12 @@ class SystemPane(Vertical):
         else:
             needle = self._pkg_installed_filter.casefold().split()
             selected = self._current_pkg_target()
-            self._pkg_visible_installed = [
-                n for n in self._pkg_installed_names if all(t in n.casefold() for t in needle)
-            ]
-            if not self._pkg_visible_installed:
+            visible = self._pkg_installed_names
+            if needle:
+                visible = [name for name in visible if all(term in name.casefold() for term in needle)]
+            if not visible:
+                self._pkg_visible_installed = []
+                self._pkg_installed_width = None
                 empty.update(msg("tui_pkg_read_failed", failed) if failed else
                              msg("tui_pkg_none_filtered") if needle else msg("tui_pkg_none"))
                 view.add_class("is-empty")
@@ -818,10 +1001,16 @@ class SystemPane(Vertical):
                 count_w.update("")
                 return
             view.remove_class("is-empty")
-            rows = [Content(truncate_display(name, cw)) for name in self._pkg_visible_installed]
-            cur = self._pkg_visible_installed.index(selected[1]) if selected and selected[1] in self._pkg_visible_installed else 0
+            count_w.update("…" if loading else msg("tui_pkg_count_meta", len(visible)))
+            # Reusing the mounted options preserves the scroll position and
+            # avoids rebuilding thousands of rows for an unchanged refresh.
+            if cw == self._pkg_installed_width and visible == self._pkg_visible_installed:
+                return
+            self._pkg_visible_installed = visible
+            self._pkg_installed_width = cw
+            rows = [Content(truncate_display(name, cw)) for name in visible]
+            cur = visible.index(selected[1]) if selected and selected[1] in visible else 0
             lst.set_items(rows, (), cur)
-            count_w.update(msg("tui_pkg_count_meta", len(self._pkg_visible_installed)))
 
     def _cancel_pkg_filter_timer(self) -> None:
         if self._pkg_filter_timer is not None:
@@ -833,7 +1022,14 @@ class SystemPane(Vertical):
             self._snap_query = event.value
             self._render_snaps()
             return
-        if event.input.id == "sys-pkg-input" and self._pkg_mode == "installed" and self._pkg_filtering_installed:
+        if event.input.id != "sys-pkg-input" or event.value != event.input.value:
+            return
+        if self._pkg_mode == "featured" and self._featured:
+            self._featured.filter(event.value)
+            self._render_pkg_list()
+            if self.on_sub_change is not None:
+                self.on_sub_change(self._active_sub)
+        elif self._pkg_mode == "installed" and self._pkg_filtering_installed:
             self._pkg_installed_filter = event.value
             self._cancel_pkg_filter_timer()
             if len(self._pkg_installed_names) > 250:
@@ -846,7 +1042,15 @@ class SystemPane(Vertical):
             self.query_one("#sys-snap-list", SpineList).focus()
             return
         if event.input.id == "sys-pkg-input":
-            if self._pkg_mode == "installed":
+            if self._pkg_mode == "featured":
+                query = event.value.strip()
+                if _pkg_scope(query)[0]:
+                    if self._featured:
+                        self._featured.filter("")
+                    self._search_pkgs(query)
+                elif self._featured and self._featured.visible:
+                    self._focus_pkg_results()
+            elif self._pkg_mode == "installed":
                 if self._pkg_filter_timer is not None:
                     self._render_pkg_list()
                 if self._pkg_visible_installed:
@@ -856,15 +1060,19 @@ class SystemPane(Vertical):
 
     def on_click(self, event) -> None:
         wid = getattr(event.widget, "id", "") or ""
-        if wid == "pkg-tab-search" and self._pkg_mode != "search":
-            self.toggle_pkg_mode()
-        elif wid == "pkg-tab-installed" and self._pkg_mode != "installed":
-            self.toggle_pkg_mode()
+        if wid == "sys-pkg-category":
+            self._choose_category()
+        elif wid.startswith("pkg-tab-"):
+            self.focus_package(wid.removeprefix("pkg-tab-"))
 
     def _current_pkg_target(self) -> Optional[Tuple[str, str]]:
         idx = self.query_one("#sys-pkg-list", SpineList).highlighted
         if idx is None:
             return None
+        if self._pkg_mode == "featured" and self._featured:
+            app = self._featured.at(idx)
+            if app:
+                return "repo", app["arch"]
         if self._pkg_mode == "search" and 0 <= idx < len(self._pkg_search_hits):
             return self._pkg_search_hits[idx]
         if self._pkg_mode == "installed" and 0 <= idx < len(self._pkg_visible_installed):
@@ -876,6 +1084,18 @@ class SystemPane(Vertical):
         if not target or self._busy:
             return
         _, name = target
+        if self._pkg_mode == "featured" and self._featured:
+            app = self._featured.at(self.query_one("#sys-pkg-list", SpineList).highlighted)
+            if app:
+                if self._pkg_loading_installed:
+                    status = msg("tui_store_checking")
+                elif not self._pkg_loaded_installed:
+                    status = msg("tui_store_unknown")
+                else:
+                    status = msg("tui_pkg_mode_installed" if name in self._pkg_installed_names else "tui_store_available")
+                details = app_details(app, status)
+                self.run_bg(lambda: self.session.confirm(details, [msg("tui_km_back")]))
+            return
 
         def _work() -> None:
             from nyxuri.system import pkg
@@ -900,16 +1120,32 @@ class SystemPane(Vertical):
 
         self.run_bg(_work)
 
-    def pkg_activate(self, _idx: Optional[int] = None) -> None:
+    def pkg_activate(self, index: Optional[int] = None) -> None:
         target = self._current_pkg_target()
         if not target or self._busy:
             return
+        if index is not None and index != self.query_one("#sys-pkg-list", SpineList).highlighted:
+            return
         src, name = target
+        if src == "installed" and self._pkg_loading_installed:
+            self._toast("warn", msg("tui_store_checking"))
+            return
+        featured = self._pkg_mode == "featured"
+        context = []
+        if featured:
+            # The Installed tab is the only place that offers removal. Keep
+            # browsing and details available even when pacman cannot be read.
+            if not self._pkg_loaded_installed or name in self._pkg_installed_names:
+                self.pkg_info()
+                return
+            app = self._featured.at(self.query_one("#sys-pkg-list", SpineList).highlighted)
+            if not app or app["arch"] != name:
+                return
+            context = [app["name"], app[get_lang()], app["website"]]
 
         def _work() -> None:
             from nyxuri.system import pkg
             from nyxuri.tui.flows.core import run_outcome_task
-            from nyxuri.tui.flows.ops import _pkg_run
             from nyxuri.tui.record import is_ok
 
             if src == "installed":
@@ -919,12 +1155,13 @@ class SystemPane(Vertical):
                     default=0,
                 ) != 1:
                     return
+                from nyxuri.tui.flows.ops import _pkg_run
+
                 res = run_outcome_task(self.session, msg("tui_pkg_remove_step", name), _pkg_run, "remove", [name])
                 if is_ok(res):
-                    self._pkg_installed_names = [n for n in self._pkg_installed_names if n != name]
-                    self.post_refresh(self._render_pkg_list)
+                    self.post_refresh(self._refresh_inventory)
             else:
-                manager = pkg.preferred_manager()
+                manager = "pacman" if featured else pkg.preferred_manager()
                 if src == "aur" and manager == "pacman":
                     if self.on_status:
                         self.app.call_from_thread(self.on_status, "warn", msg("tui_pkg_no_aur"))
@@ -932,7 +1169,7 @@ class SystemPane(Vertical):
                 if self.session.confirm(
                     [msg("tui_pkg_install_confirm", name, src, manager)],
                     [msg("tui_choice_cancel"), msg("tui_ws_act_install")],
-                    default=0,
+                    default=0, context=context,
                 ) != 1:
                     return
                 result = run_outcome_task(
@@ -944,7 +1181,7 @@ class SystemPane(Vertical):
                     manager=manager,
                 )
                 if is_ok(result):
-                    self._pkg_loaded_installed = False
+                    self.post_refresh(self._refresh_inventory)
 
         self.run_bg(_work)
 
@@ -1284,6 +1521,13 @@ class SystemPane(Vertical):
             if key == "v":
                 self.toggle_pkg_mode()
                 return True
+            if key == "c" and self._pkg_mode == "featured":
+                self._choose_category()
+                return True
+            if key == "R" and self._pkg_mode != "search":
+                if not self._pkg_loading_installed:
+                    self._refresh_inventory()
+                return True
             if key == "slash":
                 inp = self.query_one("#sys-pkg-input", Input)
                 if self._pkg_mode == "installed":
@@ -1350,11 +1594,10 @@ class SystemPane(Vertical):
         nav = self.query_one("#sys-nav", SpineList)
         nav.set_items(self._rail_rows(), (), active_idx)
         nav.set_active_index(active_idx)
+        self.query_one("#pkg-tab-featured", Static).update(msg("tui_pkg_mode_featured"))
         self.query_one("#pkg-tab-search", Static).update(msg("tui_pkg_mode_search"))
         self.query_one("#pkg-tab-installed", Static).update(msg("tui_pkg_mode_installed"))
-        self.query_one("#sys-pkg-input", Input).placeholder = msg(
-            "tui_pkg_filter_ph" if self._pkg_mode == "installed" else "tui_pkg_search_ph"
-        )
+        self.query_one("#sys-pkg-input", Input).placeholder = msg(self.PKG_PLACEHOLDERS[self._pkg_mode])
         self.query_one("#sys-snap-empty", Static).update(msg("tui_snapshot_none"))
         self.query_one("#sys-snap-input", Input).placeholder = msg("tui_snap_filter")
         profile_list = self.query_one("#sys-profile-list", SpineList)

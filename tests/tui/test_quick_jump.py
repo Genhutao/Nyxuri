@@ -407,13 +407,12 @@ class TestWorkspace(unittest.TestCase):
         asyncio.run(drive())
 
     def test_pkg_source_query_coalesces_and_does_not_steal_focus(self):
-        from nyxuri.system import pkg
         from nyxuri.tui.app import NyxuriApp
         from nyxuri.tui.system_pane import SystemPane
 
         release = threading.Event()
 
-        def capture(_function, query):
+        def capture(query):
             if query == "repo old":
                 release.wait(5)
                 return 0, ["[PAC] old"], []
@@ -421,10 +420,11 @@ class TestWorkspace(unittest.TestCase):
 
         async def drive():
             app = NyxuriApp()
-            with patch("nyxuri.tui.flows.core._captured", side_effect=capture) as read:
+            with patch("nyxuri.system.pkg.search_result", side_effect=capture) as read:
                 async with app.run_test(size=(80, 24)) as pilot:
                     ws = app.screen
                     pane = ws.query_one(SystemPane)
+                    pane._set_pkg_mode("search")
                     ws.switch_to("system", sub="pkg")
                     pane._search_pkgs("repo old")
                     pane._search_pkgs("aur discarded")
@@ -432,7 +432,7 @@ class TestWorkspace(unittest.TestCase):
                     ws.switch_to("overview")
                     release.set()
                     await app.workers.wait_for_complete()
-                    self.assertEqual(read.call_args_list, [call(pkg.search, "repo old"), call(pkg.search, "aur kitty")])
+                    self.assertEqual(read.call_args_list, [call("repo old"), call("aur kitty")])
                     self.assertEqual(ws.focused.id, "overview-list")
                     self.assertEqual(pane._pkg_search_hits, [("aur", "kitty"), ("aur", "kitty-tools")])
                     ws.switch_to("system", sub="pkg")

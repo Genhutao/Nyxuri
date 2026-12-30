@@ -336,7 +336,10 @@ Singleton {
     property real shellContentTransparency: 0.9
     property real shellCornerRadiusScale: 1.0
     property real shellDensityScale: 1.0
+    property real shellFontScale: 1.0
+    property bool shellStrongText: false
     property string shellMotionScheme: "expressive"
+    property real shellMotionSpeedScale: 1.0
     property bool shellReducedMotion: false
     property bool shellGlobalBorderEnabled: false
     property real shellGlobalBorderOpacity: 0.35
@@ -788,6 +791,28 @@ Singleton {
         setValue("shellDensityScale", normalizedBoundedReal(value, 1.0, 0.75, 1.25), persist);
     }
 
+    function setShellFontScale(value, persist) {
+        setValue("shellFontScale", normalizedBoundedReal(value, 1.0, 0.75, 1.5), persist);
+    }
+
+    function setShellStrongText(value) {
+        setValue("shellStrongText", value === true);
+    }
+
+    function setShellMotionSpeedScale(value, persist) {
+        setValue("shellMotionSpeedScale", normalizedBoundedReal(value, 1.0, 0.5, 2.0), persist);
+    }
+
+    function resetShellMotionAndText() {
+        root.shellDensityScale = 1;
+        root.shellFontScale = 1;
+        root.shellStrongText = false;
+        root.shellMotionScheme = "expressive";
+        root.shellMotionSpeedScale = 1;
+        root.shellReducedMotion = false;
+        root.save();
+    }
+
     function setShellMotionScheme(value) {
         setValue("shellMotionScheme", value === "standard" ? "standard" : "expressive");
     }
@@ -804,8 +829,8 @@ Singleton {
         setValue("shellGlobalBorderOpacity", normalizedBoundedReal(value, 0.35, 0, 1), persist);
     }
 
-    function setShellBlurEnabled(value) {
-        setValue("shellBlurEnabled", !!value);
+    function setShellBlurEnabled(value, persist) {
+        setValue("shellBlurEnabled", !!value, persist);
     }
 
     function setShellBlurXray(value) {

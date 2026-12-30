@@ -262,7 +262,12 @@ for (const first of ['toggle', 'apps', 'web', 'command']) {
 const expected = {spotlightModalActive: false, resultsPanelWidth: 0,
     resultsPanelHeight: 0, wallpaperGridColumns: 1, wallpaperPreviewWidth: 0};
 for (const [name, expression] of Object.entries(nullableBindings)) {
-    assert.equal(new Function('resultsPanel', 'return ' + expression)(null), expected[name]);
+    const read = new Function('resultsPanel', 'fileProvider', 'return ' + expression);
+    assert.equal(read(null, {reviewOpen: false}), expected[name]);
+    if (name === 'spotlightModalActive') {
+        assert.equal(read({modalActive: false}, {reviewOpen: true}), true);
+        assert.equal(read({modalActive: true}, {reviewOpen: false}), true);
+    }
 }
 """)
 

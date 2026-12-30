@@ -23,6 +23,11 @@ SETTINGS = REPO_ROOT / "shell" / "plugins" / "settings"
 
 ANCHOR_IDS = {
     "ThemePage.qml": (
+        "theme.section.styles",
+        "theme.section.style-export",
+        "theme.section.readability",
+        "theme.section.m3-expressive",
+        "theme.section.matugen-extract",
         "theme.section.matugen-color-scheme",
         "theme.section.transparency-and-blur",
         "theme.section.surfaces",
@@ -133,6 +138,9 @@ def _read(name):
 
 THEME_PAGE_PARTS = (
     "ThemePage.qml",
+    "ThemeStylesTab.qml",
+    "ThemeStyleTile.qml",
+    "ThemeStyleBackend.qml",
     "ThemeProfileSection.qml",
     "ThemeColorSchemeSection.qml",
     "ThemeMotionSection.qml",
@@ -181,7 +189,18 @@ class TestThemePageRebuild(unittest.TestCase):
     def test_nexus_scaffold_with_self_rendered_title(self):
         source = _read("ThemePage.qml")
         self.assertIn("NexusPageBase {", source)
-        self.assertIn('title: SpotlightCatalog.title("theme")', source)
+        title = source.split("    title: {", 1)[1].split("\n    }", 1)[0]
+        self.assertIn('SpotlightCatalog.title("theme")', title)
+        self.assertIn("titleFont.advanceWidth(fullTitle)", title)
+        self.assertIn("root.shortTabName", title)
+
+    def test_direct_navigation_loads_only_the_requested_controls(self):
+        source = _read("ThemePage.qml")
+        for tab in ("styles", "colors", "surfaces", "desktop"):
+            self.assertIn(f'active: root._ready && root.activeTab === "{tab}"', source)
+        self.assertIn('if (desktopTab.active) IconThemeService.ensureAvailableThemes()', source)
+        self.assertIn('Qt.callLater(root.revealTab)', source)
+        self.assertIn('!M3Motion.reducedMotion', source)
 
     def test_window_contract_surface_survives(self):
         source = _read("ThemePage.qml")

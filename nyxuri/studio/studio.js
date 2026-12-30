@@ -1,14 +1,35 @@
 "use strict";
 
-// No network, no shell execution. Only literal, bundled manifest data and
-// user-selected JSON are accepted. Escape all strings at the HTML boundary.
+// Offline in a browser. The Windows companion talks to its embedded copy
+// through an ID-only bridge. Escape all text at the HTML boundary.
 const $ = id => document.getElementById(id);
-const { catalog, scenes, shortcuts, tones } = JSON.parse($("bundle").textContent);
+const { catalog, scenes, shortcuts, tones, apps, banners, marks, styles } = JSON.parse($("bundle").textContent);
 const byId = new Map(catalog.map(item => [item.id, item]));
 const esc = value => String(value).replace(/[&<>"']/g, ch => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
 })[ch]);
 const paths = {
+  store:"M3 10l2-7h14l2 7 M4 13v7h16v-7 M9 20v-6h6v6 M3 10q3 4 6 0 3 4 6 0 3 4 6 0 M9 10l1-7 M15 10l-1-7",
+  apps:"M3 3h8v8H3z M15 3h6v6h-6z M3 15h6v6H3z M13 13h8v8h-8z",
+  list:"M4 5h.1M4 12h.1M4 19h.1M8 5h12M8 12h12M8 19h12",
+  pin:"M8 3h8l-1 7 4 4v1H5v-1l4-4Z M12 15v6",
+  add:"M3 12h18M12 3v18",
+  more:"M5 12h.4M11.8 12h.4M18.6 12h.4",
+  bookmark:"M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4Z",
+  heart:"M12 21 4 13C-2 7 6 0 12 6 18 0 26 7 20 13Z",
+  external:"M14 4h6v6M11 13l9-9M10 5H4v15h15v-6",
+  windows:"M3 5l8-1v7H3z M14 3.8 21 3v8h-7z M3 14h8v6l-8-1z M14 14h7v7l-7-1z",
+  arch:"M3 21 12 3l9 18-6-4c-1-5-5-5-6 0z",
+  prev:"M15 5l-7 7 7 7",
+  arrow:"M4 12h16m-7-7 7 7-7 7",
+  refresh:"M4 10a8 8 0 0 1 14-4l2 3M20 4v5h-5M20 14a8 8 0 0 1-14 4l-2-3M4 20v-5h5",
+  music:"M9 17V6l11-3v12M9 17a3 3 0 1 1-3-3h3m11 1a3 3 0 1 1-3-3h3",
+  messages:"M3 17V6q0-2 2-2h14q2 0 2 2v10q0 2-2 2H9l-5 3Z M8 9h8M8 13h5",
+  book:"M5 3h14v18H5q-2 0-2-2V5q0-2 2-2 M3 18q0-2 2-2h14 M8 7h7",
+  star:"M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1Z",
+  flag:"M5 21V4q3-2 7 0t8 0v10q-3 2-8 0t-7 0",
+  sort:"M9 5h12M9 10h9M9 15h6 M4 4v16m-2-3 2 3 3-3",
+  adjust:"M4 4h16v16H4z M10 4v16 M4 9h6",
   home: "M3 4h18v13H3z M8 21h8 M12 17v4",
   library: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   keys: "M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2 M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15.5h8",
@@ -62,7 +83,10 @@ const palettes = {
   "scheme-tonal-spot":    ["柔和","Tonal"],
   "scheme-expressive":    ["灵动","Expressive"],
   "scheme-neutral":       ["中性","Neutral"],
-  "scheme-monochrome":    ["单色","Mono"]
+  "scheme-monochrome":    ["单色","Mono"],
+  "scheme-fidelity":      ["保真","Fidelity"],
+  "scheme-fruit-salad":   ["缤纷","Fruit salad"],
+  "scheme-rainbow":       ["彩虹","Rainbow"]
 };
 const systemPlugins = ["shell.bar","shell.launcher","shell.dock","shell.wallpaper","shell.notifications","shell.settings","shell.sidebars","shell.lock","shell.power","shell.clipboard","shell.regionselector","shell.niri"];
 const everyday = ["niri","kitty","fish","starship","theme","xdg-desktop-portal", ...systemPlugins];
@@ -72,13 +96,16 @@ const presets = {
   work:[["开发环境","Development"], [...everyday,"zed","fastfetch","fcitx5-rime"]],
   empty:[["空白方案","Blank profile"], []]
 };
-const defaults = {scene:"vesper", dark:true, scheme:"scheme-content", opacity:88, corners:100, blur:true,
+const legacyPrefs = {scene:"vesper", dark:true, scheme:"scheme-content", opacity:88, corners:100, blur:true,
   clock12:false, dock:"bottom", iconSize:40, launcher:"spotlight", grid:false, notice:"top-right", seconds:5};
-const options = {
+const defaults={...legacyPrefs,density:100,fontScale:100,strong:false,edge:false,edgeOpacity:35,
+  contentFade:90,motion:"expressive",speed:100,reduce:false};
+const options = {motion:["expressive","standard"],
   scene:Object.keys(wallNames),scheme:Object.keys(palettes), dock:["left","bottom","right"],
   launcher:["spotlight","edge"],notice:["top-left","top-right","bottom-left","bottom-right"]
 };
-const limits = {opacity:[50,100], corners:[0,200], iconSize:[28,60], seconds:[1,30]};
+const limits = {opacity:[0,100], corners:[0,200], iconSize:[28,60], seconds:[1,30],density:[75,125],
+  fontScale:[75,150],edgeOpacity:[0,100],contentFade:[0,95],speed:[50,200]};
 const clone = value => JSON.parse(JSON.stringify(value));
 const ids = list => list.filter(id => byId.has(id)).map(id => ({id}));
 const profile = (name, plugins) => ({schemaVersion:1,name,plugins});
@@ -133,6 +160,7 @@ function restore() {
       saved = true;
     }
   } catch { /* A sandboxed file or private browser can work without storage. */ }
+  initUI();
 }
 function save() {
   try { localStorage.setItem(storageKey,JSON.stringify({...state,zh,dark})); saved=true; }
@@ -173,8 +201,10 @@ function choosePlugin(id,on) {
 }
 function toast(message) {
   clearTimeout(toastTimer);
-  $("toast").textContent=message;
-  toastTimer=setTimeout(()=>$("toast").textContent="",3600);
+  const node=dialog.open ? $("dialog-feedback") : $("toast");
+  $("toast").textContent="";
+  node.textContent=message;
+  toastTimer=setTimeout(()=>node.textContent="",3600);
 }
 function button(action,label,glyph,classes="btn",attrs="") {
   return `<button class="${classes}" data-action="${esc(action)}" title="${esc(label)}" aria-label="${esc(label)}" ${attrs}>`+
@@ -261,8 +291,9 @@ function drawPreview(p=state.prefs) {
   const color=tones[p.scene][p.scheme][p.dark?"dark":"light"];
   d.style.setProperty("--pc",color.primary);
   d.style.setProperty("--pt",color.on_primary);
-  d.style.setProperty("--glass",color.surface_container+Math.round(p.opacity*2.55).toString(16).padStart(2,"0"));
+  d.style.setProperty("--glass",color.surface_container+Math.round(p.opacity*255/100).toString(16).padStart(2,"0"));
   d.style.color=color.on_surface;
+  previewStyle(d,p);
   const hotspot=(mode,label,content,style)=>`<button class="${style}" title="${label}" aria-label="${label}" aria-pressed="${view===mode}" data-preview="${mode}">${content}</button>`;
   const bar = `<div class="bar"><div class="pill desks"><i></i><i></i><i></i><i></i></div>
     ${hotspot("notification",tr("预览通知","Preview notifications"),'<b class="now"></b>'+(p.clock12?'<span class="period"></span>':""),"pill")}
@@ -299,7 +330,7 @@ function renderInspector() {
   const sep='<div class="divider"></div>';
   const heading=`<div class="surface-title"><h2>${tr("桌面设置","Desktop settings")}</h2>
     ${button("reset",tr("还原外观默认值","Reset appearance"),"reset","round sm")}</div>`;
-  const panel=segment("tab",[["appearance",tr("外观","Appearance")],["layout",tr("布局","Layout")],["modules",tr("组件","Widgets")]],tab);
+  const panel=segment("tab",[["appearance",tr("外观","Look")],["layout",tr("布局","Layout")],["modules",tr("组件","Widgets")],["tune",tr("细节","Fine tune")]],tab);
   let form="";
   if (tab==="appearance") {
     form=`<div class="setting"><div class="control"><span>${tr("明暗模式","Color mode")}</span></div>
@@ -313,6 +344,8 @@ function renderInspector() {
       ${slider("opacity",tr("面板不透明度","Panel opacity"),"%",1)}
       ${slider("corners",tr("圆角比例","Corner scale"),"%",5)}
       ${switchRow("blur",tr("背景模糊","Background blur"))}`;
+  } else if(tab==="tune") {
+    form=fineControls(p,sep);
   } else if (tab==="layout") {
     form=`<div class="setting"><div class="control">${tr("程序坞位置","Dock position")}</div>
       ${segment("dock",[["left",tr("左侧","Left")],["bottom",tr("底部","Bottom")],["right",tr("右侧","Right")]],p.dock)}</div>
@@ -490,11 +523,11 @@ Drop the original ZIP or studio-project.json into Studio to continue editing.
 `);
   return zip([["README.txt",readme],["nyxuri-profile.json",pretty(state.profile)],
     ["80-studio.toml",preferences(state.prefs)],[`nyxuri-${scene}.webp`,image],
-    ["studio-project.json",pretty({studioVersion:1,...state})]]);
+    ["studio-project.json",pretty({studioVersion:2,...state})]]);
 }
 const dialog=$("dialog");
 let exportPart="profile", pending=null, focusOwner=null;
-function preferences(p) {
+function preferences(p,legacy=false) {
   // All values here are typed and allowlisted by checkedPrefs / the controls.
   // No paths enter a portable drop-in. Select a wallpaper on the target host.
   return `# Nyxuri Studio · ~/.config/nyxuri/conf.d/80-studio.toml
@@ -505,7 +538,7 @@ matugenScheme = "${p.scheme}"
 [effects]
 shellBackgroundOpacity = ${(p.opacity/100).toFixed(2)}
 shellCornerRadiusScale = ${(p.corners/100).toFixed(2)}
-shellBlurEnabled = ${p.blur}
+shellBlurEnabled = ${p.blur}${legacy?"":effectSettings(p)}
 
 [preferences]
 useTwelveHourClock = ${p.clock12}
@@ -540,14 +573,19 @@ function saveFile(part) {
 function show(name,title,content,buttons="") {
   if (!dialog.open) focusOwner=remember();
   modal=name;
+  dialog.dataset.modal=name;
   dialog.innerHTML=`<div class="line"><h2 id="dialogtitle">${esc(title)}</h2>${button("close",tr("关闭","Close"),"close","round sm")}</div>`+
-    `<div class="stack">${content}</div>`+(buttons?`<div class="buttons">${buttons}</div>`:"");
+    `<div class="stack">${content}</div>`+(buttons?`<div class="buttons">${buttons}</div>`:"")+
+    '<div id="dialog-feedback" role="status"></div>';
   if (!dialog.open) dialog.showModal();
 }
 function closeDialog() {
+  if (modal==="appearance") restoreUI();
   modal="";
   pending=null;
   dialog.close();
+  if(page==="apps") watchIcons();
+  else unwatchIcons();
   returnFocus(focusOwner);
   focusOwner=null;
 }
@@ -611,7 +649,7 @@ function exportDialog() {
   }
   show("export",tr("导出桌面","Export desktop"),tabs+content,button("download",name,"download","btn primary"));
 }
-function parseProfile(source) {
+function uniqueJSON(source) {
   // JSON.parse validates syntax but silently replaces duplicate fields. Scan
   // the already valid tokens to match the CLI, including escaped key names.
   const parsed=JSON.parse(source);
@@ -626,11 +664,16 @@ function parseProfile(source) {
       fields.add(key);
     }
   }
-  if (parsed && parsed.studioVersion===1) {
+  return parsed;
+}
+function parseProfile(source) {
+  const parsed=uniqueJSON(source);
+  if (parsed && (parsed.studioVersion===1 || parsed.studioVersion===2)) {
     const prefs=checkedPrefs(parsed.prefs);
+    const required=Object.keys(parsed.studioVersion===1?legacyPrefs:defaults);
     if (Object.keys(parsed).some(k=>!["studioVersion","profile","prefs"].includes(k)) ||
-        !parsed.prefs || Object.keys(parsed.prefs).length!==Object.keys(prefs).length ||
-        Object.keys(prefs).some(k=>prefs[k]!==parsed.prefs[k])) {
+        !parsed.prefs || Object.keys(parsed.prefs).length!==required.length ||
+        required.some(k=>prefs[k]!==parsed.prefs[k])) {
       throw Error(tr("工程文件中的外观设置无效。","Invalid appearance settings in this project."));
     }
     return {profile:checkedProfile(parsed.profile),prefs};
@@ -657,13 +700,14 @@ async function readStudioZip(bytes) {
   // entry sizes and flags. Reject extra data, duplicate files and repacking.
   const canonical=new Uint8Array(await zip(files).arrayBuffer());
   if (canonical.length!==bytes.length || bytes.some((val,i)=>val!==canonical[i])) invalid();
-  const candidate=parseProfile(decoder.decode(files[4][1]));
+  const projectText=decoder.decode(files[4][1]);
+  const candidate=parseProfile(projectText);
   if (!candidate.prefs) invalid();
   const names=["README.txt","nyxuri-profile.json","80-studio.toml","nyxuri-"+candidate.prefs.scene+".webp","studio-project.json"];
   if (files.some(([name],i)=>name!==names[i])) invalid();
   const profileOnly=parseProfile(decoder.decode(files[1][1]));
   if (profileOnly.prefs || JSON.stringify(profileOnly.profile)!==JSON.stringify(candidate.profile) ||
-      decoder.decode(files[2][1])!==preferences(candidate.prefs)) invalid();
+      decoder.decode(files[2][1])!==preferences(candidate.prefs,JSON.parse(projectText).studioVersion===1)) invalid();
   return candidate;
 }
 function compareImport(candidate) {
@@ -723,9 +767,10 @@ document.addEventListener("drop",event=>{
 });
 function helpDialog() {
   const keys=[
-    ["/",tr("查找插件或快捷键","Search plugins or shortcuts")],
+    ["Ctrl + K",tr("全局查找","Find anything")],
+    ["/",tr("搜索当前页面","Search this page")],
     ["Ctrl + Z",tr("撤销","Undo")],["Ctrl + Shift + Z",tr("重做","Redo")],
-    ["Ctrl + S",tr("导出","Export")],["Esc",tr("退出预览或关闭对话框","Exit preview or dialog")]
+    ["Ctrl + S",tr("导出方案或查看程序清单","Export profile or view app list")],["Esc",tr("退出预览或关闭对话框","Exit preview or dialog")]
   ];
   show("help",tr("使用 Studio","Using Studio"),
     `<p>${tr("Studio 离线运行。拖入 JSON 方案或桌面 ZIP 可先预览变更。配置需在目标电脑确认后应用。","Studio works offline. Drop a JSON profile or desktop ZIP to review changes. Apply your choices on the target computer.")}</p>`+
@@ -751,15 +796,22 @@ function render() {
   const mark=remember();
   const root=document.documentElement;
   root.lang=tr("zh-CN","en");
-  root.classList.toggle("dark",dark);
-  document.title=`${state.profile.name} · Nyxuri Studio`;
-  const nav=[["home",tr("桌面预览","Desktop"),"home"],["library",tr("插件库","Plugins"),"library"],["keys",tr("快捷键","Shortcuts"),"keys"]];
+  applyUI();
+  const nav=[["home",tr("桌面设计","Desktop"),"home"],["store",tr("程序商店","Store"),"store"],
+    ["library",tr("插件库","Plugins"),"library"],["keys",tr("快捷键","Shortcuts"),"keys"]];
+  if (host.active) nav.splice(1,0,["apps",tr("程序库","Apps"),"apps"]);
+  const programs=page==="store"||page==="apps";
+  root.dataset.page=page;
+  document.title=(programs?nav.find(t=>t[0]===page)[1]:state.profile.name)+" · Nyxuri Studio";
   $("nav").innerHTML=tabs("page",nav,page);
   $("tools").innerHTML=
+    button("find",tr("快速查找 · Ctrl+K","Find anything · Ctrl+K"),"search","round")+
     button("locale",tr("EN","中文"),"","btn locale")+
+    button("appearance",tr("定制界面","Customize interface"),"tuning","round")+
     button("theme",dark?tr("切到浅色界面","Light editor"):tr("切到深色界面","Dark editor"),dark?"sun":"moon","round")+
-    `<span class="vert"></span>`+button("import",tr("导入","Import"),"upload","btn border")+
-    button("export",tr("导出","Export"),"download","btn primary");
+    (programs?"":`<span class="vert"></span>`+button("import",tr("导入","Import"),"upload","btn border")+
+    button("export",tr("导出","Export"),"download","btn primary"));
+  $("heading").hidden=programs;
   const label=esc(state.profile.name);
   $("heading").innerHTML=`<div class="row titlerow"><h1 title="${label}">${label}</h1>
     ${button("rename",tr("重命名方案","Rename profile"),"edit","round sm")}
@@ -767,19 +819,22 @@ function render() {
     <div class="row actions">${button("undo",tr("撤销","Undo"),"undo","round",before.length?"":"disabled")}
     ${button("redo",tr("重做","Redo"),"redo","round",after.length?"":"disabled")}${button("preset",tr("预设","Presets"),"layers","btn tonal")}</div>`;
   for (const [id] of nav) $(id).hidden=id!==page;
-  if (page==="library") renderLibrary();
+  if (page==="store") renderStore();
+  else if (page==="apps") renderApps();
+  else if (page==="library") renderLibrary();
   else if (page==="keys") renderKeys();
   else {
-    drawPreview();renderInspector();refreshScenes();
+    drawPreview();renderInspector();refreshScenes();drawStyles();
   }
   const count=state.profile.plugins.length;
-  $("foot").innerHTML=`<div class="row">${icon("shield")}${tr("离线模式","Offline")}
+  $("foot").innerHTML=programs?programFooter():`<div class="row">${icon("shield")}${tr("离线模式","Offline")}
     <span>·</span>${button("selected",tr(`已选 ${count} 个插件`,`${count} plugins selected`),"","link")}</div>`+
     button("help",tr("使用说明","Guide"),"info","link");
   if (modal==="plugin") show("plugin",tr("插件详情","Plugin details"),pluginDetail(current));
   returnFocus(mark);
 }
 function navigate(destination) {
+  if (page==="apps" && destination!==page) unwatchIcons();
   page=destination;
   render();
   window.scrollTo({top:0,behavior:"instant"});
@@ -796,7 +851,8 @@ async function zoom() {
 }
 const actions={
   dismiss(){view="desktop";render();},
-  theme(){dark=!dark;save();render();},
+  theme(){toggleMode();},
+  appearance(){skinDialog();},
   locale(){zh=!zh;save();render();},
   undo(){step(true);},redo(){step(false);},
   help:helpDialog, preset:presetDialog, zoom, rename:renameDialog, submit:rename,
@@ -815,7 +871,7 @@ const actions={
   clear(){query="";keyQuery="";filter="all";render();focusSearch();}
 };
 function changePreference(key,value) {
-  if (key==="tab") {tab=value;render();}
+  if (key==="tab") {tab=value;if(tab==="tune"&&view==="desktop")view="quick";render();}
   else if (key==="view") {view=value;render();}
   else if (key==="export") {
     const mark=remember(); exportPart=value;exportDialog();returnFocus(mark);
@@ -864,7 +920,7 @@ document.addEventListener("input",event=>{
     if (key==="corners") $("desktop").style.setProperty("--corners",value/100);
     else {
       const surface=tones[p.scene][p.scheme][p.dark?"dark":"light"].surface_container;
-      $("desktop").style.setProperty("--glass",surface+Math.round(value*2.55).toString(16));
+      $("desktop").style.setProperty("--glass",surface+Math.round(value*255/100).toString(16).padStart(2,"0"));
     }
   }
   else if (search==="plugins") {query=node.value;pluginResults();}
@@ -887,6 +943,8 @@ document.addEventListener("change",event=>{
     changePreference(node.dataset.quickRange,node.valueAsNumber);
   } else if (range) {
     cancelAnimationFrame(frame); changePreference(range,node.valueAsNumber);
+  } else if (select==="app-section") {
+    appData.section=node.value;showPrograms();
   } else if (select==="form" || select?.startsWith("slot/")) {
     update(()=>{
       const item=selected(current);
@@ -902,7 +960,7 @@ document.addEventListener("change",event=>{
         if (!Object.keys(item.slots).length) delete item.slots;
       }
     });
-  } else if (select) changePreference(select,node.value);
+  } else if (select && Object.hasOwn(defaults,select)) changePreference(select,node.value);
 });
 function focusSearch() {
   if (page==="home") navigate("library");
@@ -921,6 +979,17 @@ document.addEventListener("keydown",event=>{
     return;
   }
   const typing=event.target.matches("input:not([type=range]),select,textarea");
+  if((event.ctrlKey||event.metaKey)&&key==="k") {
+    event.preventDefault();openQuick();return;
+  }
+  if (page==="store" || page==="apps") {
+    if ((event.ctrlKey || event.metaKey) && key==="f" || key==="/"&&!typing) {
+      event.preventDefault();focusSearch();
+    } else if (event.ctrlKey && key==="s" && page==="store") {
+      event.preventDefault();showCollection();
+    }
+    return;
+  }
   if ((event.metaKey||event.ctrlKey) && key==="s") {event.preventDefault();actions.export();}
   else if (typing) return;
   else if ((event.metaKey||event.ctrlKey) && ["y","z"].includes(key)) {
@@ -933,4 +1002,5 @@ dialog.addEventListener("cancel",event=>{event.preventDefault();closeDialog();})
 document.addEventListener("visibilitychange",clock);
 document.addEventListener("fullscreenchange",refreshScenes);
 setInterval(clock,30000);
+/* MODULES */
 restore();save();render();

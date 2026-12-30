@@ -6,7 +6,7 @@ QtObject {
     readonly property real effectiveOpacity: PersonalizationConfig.spotlightOpacity >= 0 ? PersonalizationConfig.spotlightOpacity : PersonalizationConfig.shellBackgroundOpacity
     readonly property color surfaceColor: Appearance.applyAlpha(M3Tokens.color.m3surfaceContainerHigh, effectiveOpacity)
     readonly property color panelColor: Appearance.applyAlpha(M3Tokens.color.m3surfaceContainerLow, effectiveOpacity)
-    readonly property color borderColor: Appearance.applyAlpha(M3Tokens.color.m3outlineVariant, 0.65)
+    readonly property color borderColor: M3Tokens.surfaceBorder(Appearance.applyAlpha(M3Tokens.color.m3outlineVariant, 0.65))
     readonly property color shadowColor: Appearance.applyAlpha(M3Tokens.color.m3shadow, Appearance.m3colors.darkmode ? 0.34 : 0.20)
 
     readonly property int canvasWidth: 1100

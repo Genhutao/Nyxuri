@@ -152,3 +152,111 @@ key('2',2); assert.deepEqual(activations,[1]);
 key('PageUp',0); key('PageDown',0); assert.deepEqual(pages,[-6,6]);
 root.mode='files'; key('C',5); assert.deepEqual(copied,[1]);
 """)
+
+    def test_windows_activation_requires_review_and_keeps_reveal_and_regular_open(self):
+        service = source("FileSearchService.qml")
+        provider = source("SpotlightFileProvider.qml")
+        backend = source("WineBackend.qml")
+        self.run_js("""
+const Paths = {stableKey:'/sandbox/key'}, actionProcess = {};
+const entries = [{path:"/home/test/QA App.ExE"}, {path:"/home/test/report.txt"},
+                 {path:"/home/test/folder.exe",isDirectory:true}];
+function service() {
+    let active=true, actionRunning=false, searchGeneration=7, generation=7, state="results";
+    let actionGeneration,actionName,actionPath,actionFinished,actionExited,actionOutput,error;
+""" + "\n".join(function(service, name) for name in ("isProgram", "canExecute", "execute")) + """
+    return {isProgram,canExecute,execute,get generation(){return generation;},
+            refresh(){generation++},complete(){actionRunning=false;}};
+}
+const FileSearchService = service();
+let enabled = true, active = false, filename = '', generation = -1, closes = 0;
+function dismissed(){closes++}
+""" + function(backend, "reviewProgram") + "\n" + function(backend, "dismiss") + """
+function open(index,reveal) {
+    const review = {reviewProgram}, reviewOpen = active;
+    const results = entries.map(file=>({file,program:FileSearchService.isProgram(file)}));
+    return select(results,review,reviewOpen);
+    function select(results,review,reviewOpen) {
+        const active=true;
+""" + function(provider, "execute") + """
+        return execute(index,reveal);
+    }
+}
+const file=entries[0].path;
+assert.equal(open(-1,false),false);
+assert.equal(FileSearchService.execute(file,false),false);
+assert.equal(open(0,false),true); assert.equal(filename,file); assert.equal(active,true);
+assert.equal(open(0,false),false); assert.equal(open(1,false),false);
+assert.equal(actionProcess.command,undefined);
+dismiss(); assert.equal(active,false); assert.equal(closes,1); assert.equal(filename,'');
+assert.equal(open(0,true),true);
+assert.deepEqual(actionProcess.command,['/sandbox/key','file','reveal','--format','json','--',file]);
+assert.equal(open(0,false),false);
+for (const index of [1,2]) {
+    FileSearchService.complete();
+    assert.equal(open(index,false),true);
+    assert.deepEqual(actionProcess.command,['/sandbox/key','file','open','--format','json','--',entries[index].path]);
+}
+FileSearchService.complete(); FileSearchService.refresh();
+assert.equal(open(0,false),false); assert.equal(active,false);
+""")
+
+    def test_wine_backend_sequences_processes_and_ignores_invalid_and_late_answers(self):
+        backend = source("WineBackend.qml")
+        self.run_js("""
+const Paths={scriptPath:(group,name)=>'/sandbox/'+group+'/'+name};
+let dismissed=0, launched=0;
+const calls = [], FileSearchService={execute(...args){calls.push(args)}};
+const root={filename:'/home/test/App.exe',dismiss(){dismissed++; phase=''; plan={}},launched(){launched++}};
+const process={running:false}, timeout={restart(){},stop(){}}, output={text:''};
+let plan={},phase='',collected=false,exited=false,exitCode=-1,live=true;
+const session={set phase(value){phase=value},get phase(){return phase},set plan(value){plan=value}};
+""" + "\n".join(function(backend, name) for name in ("submit", "validReview", "finish"))
+            + "\nfunction expire() " + block(backend, "onTriggered:")
+            + "\nfunction destroy() " + block(backend, "Component.onDestruction:") + """
+const expected=['python3','-I','/sandbox/system/launcher-wine.py'];
+const ready={path:root.filename,stamp:'e'.repeat(64),prefix:'/home/test/.wine',status:'ready',command:'/bin/wine /home/test/App.exe'};
+function answer(data,code=0) {
+    output.text=JSON.stringify(data); process.running=false; exitCode=code;
+    collected=true; finish(); assert.ok(phase);
+    exited=true; finish();
+}
+submit('launch'); submit('verify'); assert.equal(process.command,undefined);
+for(const bad of [{...ready,path:'/other.exe'}, {...ready,stamp:''}, {...ready,command:''},null]){
+    submit('inspect'); answer(bad); submit('launch'); submit('verify');
+    assert.equal(process.running,false); assert.equal(dismissed,0);
+}
+submit('inspect'); assert.deepEqual(process.command,[...expected,'inspect',root.filename]);
+answer({...ready,status:'missing-wine'}); submit('launch'); assert.equal(process.running,false);
+submit('verify'); assert.deepEqual(process.command,[...expected,'verify',root.filename,ready.stamp]);
+answer({status:'verified'}); assert.deepEqual(calls,[[root.filename,false,true]]);
+assert.equal(dismissed,1); assert.equal(launched,0);
+submit('inspect'); answer(ready); submit('other'); assert.equal(process.running,false);
+submit('launch'); submit('verify'); assert.deepEqual(process.command,[...expected,'launch',root.filename,ready.stamp]);
+answer({status:'changed'}); assert.equal(plan.status,'changed'); assert.equal(launched,0);
+submit('inspect'); answer(ready); submit('launch'); expire(); assert.equal(plan.status,'unknown');
+assert.equal(process.running,false); finish(); assert.equal(launched,0);
+submit('inspect'); answer(ready); submit('launch'); answer({status:'started'});
+assert.equal(launched,1); assert.equal(dismissed,2); assert.equal(calls.length,1);
+submit('inspect'); answer(ready); submit('verify'); live=false; destroy();
+assert.equal(process.running,false); answer({status:'verified'}); assert.equal(calls.length,1);
+""")
+
+    def test_program_result_shows_backend_milliseconds_and_external_seconds(self):
+        provider = source("SpotlightFileProvider.qml")
+        self.run_js("""
+const Paths = {stableKey:"backend",shellBackend:"backend"};
+const Qt={locale:()=>undefined}, Locale={}, dates=[];
+const UiPreferences={shortTime(d){dates.push(d.getTime());return "time"}};
+const FileSearchService={isProgram:()=>true};
+const I18n={tr:key=>key==="%1 %2"?{arg:()=>({arg:()=>"stamp"})}:key};
+""" + function(provider, "metadataLine") + """
+const entry={size:null,parentName:"Downloads",modifiedTime:1766000000000};
+assert.equal(metadataLine(entry),"Windows program · stamp · Downloads");
+entry.modifiedTime=1000; metadataLine(entry);
+Paths.stableKey="external";
+entry.modifiedTime=1766000000; metadataLine(entry);
+entry.modifiedTime=1766000000000; metadataLine(entry);
+entry.modifiedTime=Number.MAX_VALUE; assert.equal(metadataLine(entry),"Windows program · Downloads");
+assert.deepEqual(dates,[1766000000000,1000,1766000000000,1766000000000]);
+""")

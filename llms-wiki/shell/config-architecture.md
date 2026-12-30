@@ -43,6 +43,41 @@ displayOffEnabled = false
 suspendEnabled = false
 ```
 
+### 界面样式与还原
+
+「设置 → 主题 → 样式」按需读取 `shell/commons/assets/style-presets.json`。Shell 与 Studio 共用这六组数据。
+每条记录只投影 `theme.matugenScheme` 和下表中标为「是」的 `[effects]` 字段。
+选中态按当前值计算。手动微调后，若不再匹配内置或已保存样式，界面会显示「自定义」。
+
+| `[effects]` 字段 | 取值 | 默认 | 随样式切换 |
+| --- | --- | --- | --- |
+| `shellDensityScale` | 0.75–1.25 | 1 | 是 |
+| `shellFontScale` | 0.75–1.5 | 1 | 是 |
+| `shellStrongText` | 布尔 | false | 是 |
+| `shellCornerRadiusScale` | 0–2 | 1 | 是 |
+| `shellBackgroundOpacity` | 0–1 | 1 | 是 |
+| `shellContentTransparency` | 0–0.95 | 0.9 | 是 |
+| `shellGlobalBorderEnabled` | 布尔 | false | 是 |
+| `shellGlobalBorderOpacity` | 0–1 | 0.35 | 是 |
+| `shellBlurEnabled` | 布尔 | true | 是 |
+| `shellMotionScheme` | `expressive`、`standard` | `expressive` | 是 |
+| `shellMotionSpeedScale` | 0.5–2 | 1 | 是 |
+| `shellReducedMotion` | 布尔 | false | 否 |
+| `shellBlurXray` | 布尔 | true | 否 |
+
+- `ThemeStyleValues.js` 先按 Schema 验证整条记录，再批量设置已知字段。一次选择只提交一次。
+  配色方案变化时走 `ThemeService.setMatugenScheme` 和现有[取色管线](theme-pipeline.md)，正在启用的应用模板仍按原设置渲染。
+  选择样式保留壁纸、明暗模式、字体家族和减弱动态效果的偏好。
+- **撤销**保留本次 Shell 会话内上一次切换前的值。**恢复配置文件中的样式**读取 `ConfigService.userBase`，
+  只还原上述样式字段，保留其他 GUI 覆写与已保存样式。各控件的单独重置按钮使用 Schema 默认值。
+- **复制样式 TOML**只在点击时将一份 `[theme]` 和 `[effects]` 片段写到剪贴板，使用现有 `Toml.stringify`。
+  片段不含样式名称、路径或其他配置，便于手动导入 Studio。复制操作不读剪贴板，不保存配置。
+- 具名样式保存在 `[[interfaceStyles.saved]]`，通过现有差量存储写入 `overrides.toml`。每条包含
+  `name`、`theme`、`effects`，最多 8 条，名称最多 32 个 UTF-16 码元。保存、重名检测和删除均在本地完成。
+  名称重复、字段缺失或取值越界时保留原数据并暂停编辑该列表。删除前按名称和值重新核对，避免配置重载后误删其他行。
+- 现有 `[theme.fonts]` 的 `renderType`、`hinting` 和 `uiWeight` 与新字段一并经 Schema 校验。
+  老配置缺键沿用默认值。覆盖测试见 `tests/shell/ui/test_interface_styles.py` 与 `test_style_backend.py`。
+
 ## 4. Python CLI 对齐与 Schema 8 冻结
 
 - `nyxuri/system/shell_config.py`（纯标准库 `tomllib`）按同等优先级（`config.toml` → `conf.d/*.toml` → `overrides.toml`）为 `nyxuri/host/theme.py` 与 `nyxuri/host/shell.py` 供应只读有效配置（IPC 不可用时兜底）。

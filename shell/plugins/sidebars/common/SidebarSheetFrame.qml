@@ -102,7 +102,7 @@ Item {
         animateColor: M3Motion.activeFor(root)
         colorAnimSpeed: M3Motion.fast
         border.width: root.framed ? 1 : 0
-        border.color: root.framed ? Qt.alpha(M3Tokens.color.m3outlineVariant, 0.25) : "transparent"
+        border.color: root.framed ? M3Tokens.surfaceBorder(Qt.alpha(M3Tokens.color.m3outlineVariant, 0.25)) : "transparent"
         clip: root.clipContent
         opacity: root.localEffects
         scale: root.animScale

@@ -23,19 +23,27 @@ Canvas {
     // Internals: anim
     property var prevRoundedPolygon: null
     property double progress: 1
-    property var morph: new Morph.Morph(roundedPolygon, roundedPolygon)
+    property var morph: null
     property Animation animation: M3.SpatialAnim {
         speed: M3Motion.normal
     }
 
     onRoundedPolygonChanged: {
-        delete root.morph;
-        root.morph = new Morph.Morph(root.prevRoundedPolygon ?? root.roundedPolygon, root.roundedPolygon);
+        // Initial and static shapes already own their cubic paths. Building
+        // a morph to the very same polygon needlessly measures both paths
+        // and repaints an unchanged icon for every spring frame.
+        const previous = root.prevRoundedPolygon;
+        root.prevRoundedPolygon = root.roundedPolygon;
+        if (!previous || !root.roundedPolygon || previous === root.roundedPolygon) {
+            root.morph = null;
+            root.requestPaint();
+            return;
+        }
+        root.morph = new Morph.Morph(previous, root.roundedPolygon);
         morphBehavior.enabled = false;
         root.progress = 0;
         morphBehavior.enabled = true;
         root.progress = 1;
-        root.prevRoundedPolygon = root.roundedPolygon;
     }
 
     Behavior on progress {
@@ -57,9 +65,9 @@ Canvas {
         var ctx = getContext("2d");
         ctx.fillStyle = root.color;
         ctx.clearRect(0, 0, width, height);
-        if (!root.morph)
+        if (!root.roundedPolygon)
             return;
-        const cubics = root.morph.asCubics(root.progress);
+        const cubics = root.morph ? root.morph.asCubics(root.progress) : root.roundedPolygon.cubics;
         if (cubics.length === 0)
             return;
         const size = Math.min(root.width, root.height);

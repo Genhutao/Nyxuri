@@ -323,7 +323,10 @@ var SCHEMA = {
             ui: { type: "string", default: "Noto Sans", trim: true },
             mono: { type: "string", default: "JetBrainsMono Nerd Font", trim: true },
             numeric: { type: "string", default: "JetBrainsMono Nerd Font", trim: true },
-            expressive: { type: "string", default: "Google Sans Flex", trim: true }
+            expressive: { type: "string", default: "Google Sans Flex", trim: true },
+            renderType: { type: "enum", values: ["native", "qt", "curve"], default: "native" },
+            hinting: { type: "enum", values: ["default", "none", "vertical", "full"], default: "default" },
+            uiWeight: { type: "enum", values: ["regular", "medium"], default: "regular" }
         }
     },
 
@@ -331,10 +334,22 @@ var SCHEMA = {
         shellBackgroundOpacity: { type: "real", min: 0, max: 1, default: 1.0 },
         shellContentTransparency: { type: "real", min: 0, max: 0.95, default: 0.9 },
         shellCornerRadiusScale: { type: "real", min: 0.0, max: 2.0, default: 1.0 },
+        shellDensityScale: { type: "real", min: 0.75, max: 1.25, default: 1.0 },
+        shellFontScale: { type: "real", min: 0.75, max: 1.5, default: 1.0 },
+        shellStrongText: { type: "bool", default: false },
+        shellMotionScheme: { type: "enum", values: ["expressive", "standard"], default: "expressive" },
+        shellMotionSpeedScale: { type: "real", min: 0.5, max: 2, default: 1.0 },
+        shellReducedMotion: { type: "bool", default: false },
         shellGlobalBorderEnabled: { type: "bool", default: false },
         shellGlobalBorderOpacity: { type: "real", min: 0, max: 1, default: 0.35 },
         shellBlurEnabled: { type: "bool", default: true },
         shellBlurXray: { type: "bool", default: true }
+    },
+
+    // Style records are validated against the theme and effects specs on
+    // demand. Keep unrecognized records intact across unrelated GUI changes.
+    interfaceStyles: {
+        saved: { type: "custom", default: function () { return []; } }
     },
 
     keyboardIndicators: {

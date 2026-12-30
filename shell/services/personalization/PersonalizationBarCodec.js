@@ -124,7 +124,10 @@ function normalizedTransition(value) { return root.normalizedTransition(value); 
                 "shellContentTransparency": root.shellContentTransparency,
                 "shellCornerRadiusScale": root.shellCornerRadiusScale,
                 "shellDensityScale": root.shellDensityScale,
+                "shellFontScale": root.shellFontScale,
+                "shellStrongText": root.shellStrongText,
                 "shellMotionScheme": root.shellMotionScheme,
+                "shellMotionSpeedScale": root.shellMotionSpeedScale,
                 "shellReducedMotion": root.shellReducedMotion,
                 "shellGlobalBorderEnabled": root.shellGlobalBorderEnabled,
                 "shellGlobalBorderOpacity": root.shellGlobalBorderOpacity,
@@ -375,7 +378,10 @@ function normalizedTransition(value) { return root.normalizedTransition(value); 
         root.shellContentTransparency = normalizedBoundedReal(effects.shellContentTransparency, 0.9, 0, 0.95);
         root.shellCornerRadiusScale = normalizedBoundedReal(effects.shellCornerRadiusScale, 1.0, 0.0, 2.0);
         root.shellDensityScale = normalizedBoundedReal(effects.shellDensityScale, 1.0, 0.75, 1.25);
+        root.shellFontScale = normalizedBoundedReal(effects.shellFontScale, 1.0, 0.75, 1.5);
+        root.shellStrongText = effects.shellStrongText === true;
         root.shellMotionScheme = effects.shellMotionScheme === "standard" ? "standard" : "expressive";
+        root.shellMotionSpeedScale = normalizedBoundedReal(effects.shellMotionSpeedScale, 1.0, 0.5, 2.0);
         root.shellReducedMotion = effects.shellReducedMotion === true;
         root.shellGlobalBorderEnabled = effects.shellGlobalBorderEnabled === true;
         root.shellGlobalBorderOpacity = normalizedBoundedReal(effects.shellGlobalBorderOpacity, 0.35, 0, 1);

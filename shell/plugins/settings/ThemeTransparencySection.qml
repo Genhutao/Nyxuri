@@ -24,8 +24,10 @@ ColumnLayout {
         showReset: root.anyModified
         resetText: I18n.tr("Reset to default")
         onResetRequested: {
-            PersonalizationConfig.setShellBackgroundOpacity(1.0, true);
-            PersonalizationConfig.setShellBlurEnabled(true);
+            // Stage the group before a single commit, even if the last value
+            // is already at its default (setValue checks pending previews).
+            PersonalizationConfig.setShellBackgroundOpacity(1.0, false);
+            PersonalizationConfig.setShellBlurEnabled(true, false);
             PersonalizationConfig.setShellBlurXray(true);
         }
     }
@@ -77,6 +79,7 @@ ColumnLayout {
         }
 
         PreferenceToggle {
+            autoToggle: false
             visible: CompositorDriver.supportsBlurRegions
             icon: "blur_on"
             text: I18n.tr("Background blur")
@@ -84,11 +87,12 @@ ColumnLayout {
             enabled: BlurService.available
             checked: PersonalizationConfig.shellBlurEnabled
             modified: !PersonalizationConfig.shellBlurEnabled
-            onToggled: PersonalizationConfig.setShellBlurEnabled(checked)
+            onToggled: checked => PersonalizationConfig.setShellBlurEnabled(checked)
             onResetRequested: PersonalizationConfig.setShellBlurEnabled(true)
         }
 
         PreferenceToggle {
+            autoToggle: false
             visible: CompositorDriver.supportsBlurRegions
             icon: "wallpaper"
             text: I18n.tr("Blur wallpaper only")
@@ -96,7 +100,7 @@ ColumnLayout {
             enabled: BlurService.available && BlurService.effectsIntegrationReady
             checked: PersonalizationConfig.shellBlurXray
             modified: !PersonalizationConfig.shellBlurXray
-            onToggled: PersonalizationConfig.setShellBlurXray(checked)
+            onToggled: checked => PersonalizationConfig.setShellBlurXray(checked)
             onResetRequested: PersonalizationConfig.setShellBlurXray(true)
         }
     }

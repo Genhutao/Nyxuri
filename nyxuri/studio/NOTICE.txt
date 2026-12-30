@@ -1,0 +1,39 @@
+Nyxuri Studio · Artwork and package references
+
+The three store illustrations were made for this project with OpenAI ImageGen.
+Application names and marks identify their respective projects. The directory
+does not imply sponsorship, endorsement or a publisher verification service.
+
+Selected monochrome vector paths and brand colors are drawn from Simple Icons
+15.20.0. The catalog stores title, source URL, color, path and the available
+per-icon license and attribution in marks.json. See Icon credit in each app's
+details. The paths are rendered in contrasting colors on tiles. Other entries
+use generic Nyxuri symbols or text. Rights to brands remain with their owners.
+
+https://github.com/simple-icons/simple-icons/tree/15.20.0
+https://github.com/simple-icons/simple-icons/blob/15.20.0/DISCLAIMER.md
+
+Attributions for entries with license metadata in this selection
+
+Vivaldi · Vivaldi · https://vivaldi.com/press
+Godot Engine · Andrea Calabró · https://godotengine.org/press
+https://creativecommons.org/licenses/by/4.0/
+
+Git · Jason Long · https://git-scm.com/downloads/logos
+https://creativecommons.org/licenses/by/3.0/
+
+Inkscape · Inkscape project
+Neovim · Neovim project
+https://creativecommons.org/licenses/by-sa/3.0/
+
+GIMP · GIMP contributors
+Rust · The Rust project
+https://creativecommons.org/licenses/by-sa/4.0/
+
+KiCad · KiCad project · https://www.kicad.org/about/kicad/
+GPL-3.0-or-later · https://www.gnu.org/licenses/gpl-3.0.html
+
+Package records are a curated snapshot. The source of truth for installation
+is the corresponding package manager and the publisher's distribution.
+https://github.com/microsoft/winget-pkgs
+https://archlinux.org/packages/

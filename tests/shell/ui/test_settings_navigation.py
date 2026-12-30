@@ -25,7 +25,21 @@ class SettingsNavigationTest(unittest.TestCase):
                 ["node", "-"], input="const assert = require('node:assert/strict');\n" + script,
                 cwd=env.home, encoding="utf-8", text=True, capture_output=True, timeout=30,
             )
+        self.assertEqual(result.args, ["node", "-"])
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_theme_deep_links_open_only_the_owning_tab(self):
+        self.execute(_fn_source(SETTINGS / "ThemePage.qml", "tabForAnchor") + """
+assert.equal(tabForAnchor("theme"), "styles");
+assert.equal(tabForAnchor("theme.section.styles"), "styles");
+assert.equal(tabForAnchor("theme.section.style-export"), "styles");
+assert.equal(tabForAnchor("theme.section.readability"), "surfaces");
+assert.equal(tabForAnchor("theme.section.m3-expressive"), "surfaces");
+assert.equal(tabForAnchor("theme.section.matugen-extract"), "colors");
+assert.equal(tabForAnchor("theme.section.matugen-color-scheme"), "colors");
+assert.equal(tabForAnchor("theme.section.fonts"), "desktop");
+assert.equal(tabForAnchor("theme.section.matugen-template-generation"), "templates");
+""")
 
     def test_initial_catalogue_and_hot_reload_use_the_new_titles(self):
         self.execute(_fn_source(SERVICES / "SpotlightCatalog.qml", "rebuild") + """
@@ -198,7 +212,7 @@ Window {
              "import QtQuick\nItem { property var targetWindow; property var backgroundItem }")
     register(ui, "StyledText", "import QtQuick\nText {}")
     shutil.copytree(SHELL / "ui" / "shapes", ui / "shapes")
-    for name in ("StyledListView", "WheelScrollController", "MaterialShapeCanvas"):
+    for name in ("StyledListView", "WheelScrollController", "MaterialShapeCanvas", "SplitMenuButton"):
         register(ui, name, (SHELL / "ui" / f"{name}.qml").read_text(encoding="utf-8"))
     register(ui, "StyledScrollBar", "import QtQuick.Controls\nScrollBar {}")
     register(ui, "InlineStatusBanner", "import QtQuick\nItem { property string message; property string tone }")

@@ -140,6 +140,39 @@ expressive 空间系 350/500/650。曲线：M3 emphasized（进出减速）/stan
 bar 的 end4 `elementMove*` 家族（200/320/400）映射入上述档位。出生律的生长动画
 归 expressive 空间系（锚边生长 500ms 弹性，keystone 基准）。
 
+## 界面样式
+
+「设置 → 主题」提供样式、配色、材质与动效、桌面与字体、模板五个标签页。搜索锚点可直接打开对应内容。
+样式页按可用宽度和真实字号排一到三列。方向键移动焦点，空格或回车应用。标签文字放不下时保留图标和无障碍名称，
+当前标签名加入标题。切页后非活动控件会释放，模板编辑器在首次打开后保留到设置页关闭。
+
+下拉选择行在窄页或大字号下改为上下排列。Tab 聚焦，回车、空格或上下方向键打开。
+菜单内可用方向键、PageUp 和 PageDown 定位。普通列表可用 Home 和 End 跳首尾，
+搜索菜单保留文本编辑和输入法按键。回车确认，Esc 取消并返回原控件。选项为空时回车不会提交。
+软件渲染时跳过不支持的图层遮罩，列表仍裁切在弹窗范围内。
+
+| 样式 | ID | 配色与几何 |
+| --- | --- | --- |
+| 原生 | `atelier` | 按壁纸原色，标准密度与圆角 |
+| 花漾 | `bloom` | 高彩度、更大的圆角、较慢的弹性动效 |
+| 薄雾 | `mist` | 柔和配色、半透明背景、细边框 |
+| 方格 | `grid` | 旋转辅色、紧凑间距、接近直角 |
+| 纸页 | `paper` | 中性色、不透明背景、放大文字和间距 |
+| 墨线 | `ink` | 单色、高可见度边线、加重文字 |
+
+预览使用 `ColorExtractionService.schemePreviews` 中当前壁纸的色板。缺少预览时以现有 Material 色彩角色近似显示，
+打开面板不会为每个样式重新取色。形状首次绘制直接使用多边形的三次贝塞尔路径，只有不同形状之间才构造 `Morph`。
+
+**生效范围**见[样式配置契约](config-architecture.md)。`ThemeService` 将配置桥接到 `Appearance`。
+`M3Tokens.dp` 控制密度，`scaledSize` 单独控制文字，`type.baseline` 可切换强调字重。固定像素、显式字重和
+栏位专用字号仍按各自规则。栏位密度预设 `DensityPresets.js` 独立保留。形状各档按比例缩放，全圆角受实际尺寸限制。
+统一边框覆盖设置连接行、浮岛、
+侧栏卡片、通知、剪贴板和 Spotlight 启动器的对应表面，保留各控件自己的选中态与焦点环。
+
+减弱动态效果独立于样式。启用后 `M3Motion` 默认空间曲线切换为标准档，`RevealContainer` 采用淡入淡出，
+主题页关闭持续波形与按压缩放。速度比例作用于调用 `M3Motion.scaledDuration` 的动画。自定义动画、视频和外部应用
+可独立运行。模糊与透明效果还受合成器支持和现有规则影响。
+
 ## 出生律（联动的感知法律）
 
 每个弹层/面板/抽屉必须过四条，机制可选、法律不豁免：
@@ -217,7 +250,9 @@ bar 的 end4 `elementMove*` 家族（200/320/400）映射入上述档位。出�
   - 全库动效清账与新棘轮上限（`tests/shell/ui/test_m3e_design_gates.py`）：`NumberAnimation 419 → 27`（仅留无限线性波形/旋转、时间线性进度/播放头、高频音频频谱/VU 平滑、合并后的 `QuickSliders.SliderShake` 与锁屏跑马灯特例）、`ColorAnimation 72 → 0`、`hardcoded_duration 108 → 25`、`.createObject()` 工厂 `23 → 0`、`ElementMoveAnimation 17 → 0`、`PropertyAnimation/SpringAnimation → 0`。
   - 验证与展板：新增离屏 Qt6 运行态探针 `tests/shell/ui/test_m3e_motion.py`（已接入 `tests/check.py` `_SHELL_FAST_TESTS`）与 `shell/scripts/dev/showcase/m3e_motion_showcase.qml`（`shell/scripts/dev/showcase/render_m3e_showcase.py --suite all` 零诊断输出 Dark/Light 双模式展板）。
 - **Phase 4（进行中 — Settings 首站已收敛）**：已完成 **Settings** 换血至 `M3Tokens` / `M3Surface` / `M3StateLayer` / `M3Switch` / `M3Slider` / `M3TextField`（2026-12-20）：保留 `SpotlightCatalog` 实时检索与键盘导航（`Ctrl+F`/`Alt+←`/`Esc`/方向键回车）、`ThemePage` 清零硬编码 hex 并退役删除 `ThinReadOnlySlider.qml`、纯 QML 控件去 `QtQuick.Controls`/`QtQuick.Templates`；**性能与动效精修**：`M3StateLayer` 移除 `Shape.CurveRenderer` 改为纯 GPU 批处理 `Rectangle` 按需波纹（`150ms fast`）与按需焦点环，`M3Surface` 剥离 4 套分角 `Behavior` 至 5 个实际形变调用方，`M3Switch` 轨道/滑块改纯 `Rectangle`，`M3ButtonGroup` 提升复用 `Component` 并短路 `connected` 模式计算，`M3Slider` 轨道改纯 `Rectangle` 且 centered/valuePill 按需 `Loader`，`Preference*` 取消 800px 表单行按压四角弹跳（遵 `anti-patterns.md`）并按需 `Loader` 重置按钮；**M3 自适应 List-Detail 与美学统一**：`ControlCenterWindow` 回归通透两区架构（`BlurService.backgroundColor(m3surface)` + `m3surfaceContainerLow` 左栏，零套娃 `detailSheet` 与零重复 `topAppBar`），完整遵循 `layout.md` 四级断点（`<600dp` 16dp 单栏 / `600–839dp` 24dp 单栏 / `840–1199dp` 24dp 双栏 280–360dp / `>=1200dp` 24dp 双栏 320–412dp），窄屏通过 `NexusPageBase.showCompactBack` 复用唯一 `tonal` 圆形返回键（`GeneralBarPage`/`ConnectedDevicesPage` 透传并支持 `handleBack()`），切页采用并行异步孵化 + `schemeOverride: "standard"` 非弹跳轻移淡入（遵 `transitions.md`）；`NexusNavPane`/`NexusNavRow` 回归纯几何分组（单栏隐藏激活态指示器）与柔和统一 `m3secondaryContainer` 圆徽章；`ConnectedRect` 回归 `28dp` 鹅卵石圆角，`PreferenceHeader` 与行原子回归桌面自然行高与 `bodyMedium/labelSmall` 字阶；棘轮上限同步下调（`metrics_refs 240→224`、`appearance_rounding 171→162`、`hardcoded_radius 47→36`、`hardcoded_spacing 232→222`）。待续：Sidebars/Notif/OSD → Launcher/Clipboard → Lock/Power/Wallpaper → Bar/Dock。
-- **Phase 5（变体旋钮已落，待实机）**：`PersonalizationConfig` + `ThemeService` 持久化并实时桥接 `shellDensityScale`、`shellMotionScheme`、`shellReducedMotion`（与已有 `shellCornerRadiusScale` 汇合），在 `ThemePage` 新增「界面与动效（`theme.section.m3-expressive`）」分组实时联动。
+- **Phase 5（界面样式）**：`PersonalizationConfig` 与 `ThemeService` 持久化并实时桥接样式字段。
+  搜索锚点 `theme.section.styles`、`theme.section.m3-expressive`、`theme.section.readability` 对应样式、界面与动效、文字。
+  `theme.section.style-export` 定位到复制按钮，仍须用户点击或按键才会改动剪贴板。
 - **D5-Pre 底座重整（2026-12-26 已落）**：
   - **`shell/ui/` 语义分区**：拆出 `shell/ui/m3/`（`import qs.ui.m3 as M3`，18 个纯 QtQuick 正典件，去 `M3` 前缀；零 `Qt5Compat` / 零 `QtQuick.Controls` / 零 `Quickshell` / 零裸 `Text {` / 零 `width: implicitWidth`）、`shell/ui/preferences/`（13 个表单分子）、`shell/ui/legacy/`（14 个待清零旧控件隔离区，随 Phase 4 逐域归零即删），保留 `shell/ui/shapes/`（`SHAPES_QML_PATH`）。删除零消费者的 `M3SplitButton.qml`；18 个严格单域文件归位所属插件（`plugins/bar/components/` 9、`plugins/sidebars/common/` 5、`plugins/settings/components/` 3、`plugins/launcher/` 1）。`shell.qml` 顶层闭包注册 `qs.ui.m3` / `qs.ui.preferences` / `qs.ui.legacy`。
   - **退役 3 个死/单域代币单例**：删除 `shell/commons/Sizes.qml`（归入局部常量/`Appearance.sizes`）、`shell/commons/M3Palette.qml`（胶囊配色下沉 `plugins/bar/host/BarPalette.js`，改读纯净 `M3Tokens.color`）、`shell/commons/Animations.qml`（全数收口 `M3Motion` 并清理 `Appearance.animation*` 桥接）。

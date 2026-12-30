@@ -212,7 +212,7 @@ Item {
         enabled: root.contentOperational
         cardRadius: M3Tokens.shape.extraLargeIncreased
         surfaceColor: root.panelColor
-        borderWidth: 0
+        borderWidth: M3Tokens.surfaceBorders ? M3Tokens.size.divider : 0
         onLeft: root.onLeft
         slideFromBelow: root.bottomInset > 0
         revealProgress: root.revealProgress
@@ -246,7 +246,7 @@ Item {
         }
         cardRadius: M3Tokens.shape.extraLargeIncreased
         surfaceColor: root.panelColor
-        borderWidth: 0
+        borderWidth: M3Tokens.surfaceBorders ? M3Tokens.size.divider : 0
         onLeft: root.onLeft
         slideFromBelow: root.bottomInset > 0
         revealProgress: root.revealProgress

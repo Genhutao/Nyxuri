@@ -14,8 +14,10 @@ ConnectedRect {
     property string subtext: ""
     property string icon: ""
     property alias checked: toggleItem.checked
+    property alias autoToggle: toggleItem.autoToggle
     property bool modified: false
     property string resetTooltip: ""
+    readonly property bool compact: width < Math.max(M3Tokens.dp(326), M3Tokens.scaledSize(318))
 
     signal toggled(bool checked)
     signal resetRequested
@@ -23,8 +25,7 @@ ConnectedRect {
     function toggle(): void {
         if (!enabled)
             return;
-        toggleItem.checked = !toggleItem.checked;
-        root.toggled(toggleItem.checked);
+        toggleItem.requestChecked(!toggleItem.checked);
     }
 
     Layout.fillWidth: true
@@ -58,12 +59,12 @@ ConnectedRect {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        anchors.leftMargin: M3Tokens.padding.largeIncreased
-        anchors.rightMargin: M3Tokens.padding.largeIncreased
+        anchors.leftMargin: root.compact ? M3Tokens.padding.medium : M3Tokens.padding.largeIncreased
+        anchors.rightMargin: anchors.leftMargin
         spacing: M3Tokens.spacing.small
 
         MaterialSymbol {
-            visible: root.icon.length > 0
+            visible: root.icon.length > 0 && !root.compact
             Layout.preferredWidth: root.icon.length > 0 ? implicitWidth : 0
             text: root.icon
             iconSize: M3Tokens.size.iconM
@@ -80,6 +81,8 @@ ConnectedRect {
             StyledText {
                 Layout.fillWidth: true
                 text: root.text
+                wrapMode: Text.Wrap
+                maximumLineCount: root.compact ? 4 : 2
                 color: M3Tokens.color.m3onSurface
                 font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyMedium.size)
                 font.weight: M3Tokens.type.baseline.bodyMedium.weight
@@ -90,6 +93,8 @@ ConnectedRect {
                 Layout.fillWidth: true
                 visible: root.subtext.length > 0
                 text: root.subtext
+                wrapMode: Text.Wrap
+                maximumLineCount: root.compact ? 6 : 3
                 color: M3Tokens.color.m3onSurfaceVariant
                 font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.labelSmall.size)
                 font.weight: M3Tokens.type.baseline.labelSmall.weight
@@ -124,7 +129,7 @@ ConnectedRect {
             checkedIcon: "check"
             enabled: root.enabled
             accessibleName: root.text
-            onToggled: root.toggled(toggleItem.checked)
+            onToggled: checked => root.toggled(checked)
         }
     }
 }

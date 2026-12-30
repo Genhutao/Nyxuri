@@ -19,6 +19,13 @@ QtObject {
     readonly property real densityScale: Math.max(0.75, Math.min(1.25, Appearance.densityScale))
     readonly property real cornerScale: Math.max(0.0, Math.min(2.0, Appearance.cornerRadiusScale))
     readonly property real fontScale: Math.max(0.75, Math.min(1.5, Appearance.uiFontScale))
+    readonly property bool strongText: "strongText" in Appearance && Appearance.strongText
+    readonly property bool surfaceBorders: "globalBorderEnabled" in Appearance && Appearance.globalBorderEnabled
+    readonly property real surfaceBorderOpacity: root.surfaceBorders ? Math.max(0, Math.min(1, Appearance.globalBorderOpacity)) : 0
+
+    function surfaceBorder(normalColor) {
+        return root.surfaceBorders ? Qt.alpha(root.color.m3outline, root.surfaceBorderOpacity) : normalColor;
+    }
 
     function dp(value) {
         return Math.round(value * root.densityScale);
@@ -170,7 +177,10 @@ QtObject {
     // --- 30-Style Official M3E Type Scale (TypeScaleTokens v0_103) ---
     // Note: uses `size` (not `pixelSize`) to stay clean under test_type_scale.py.
     readonly property QtObject type: QtObject {
-        readonly property QtObject baseline: QtObject {
+        // Nyxuri variant: keep both M3 tables intact. The accessible text
+        // preference selects the matching emphasized role for regular uses.
+        readonly property QtObject baseline: root.strongText ? emphasized : standard
+        readonly property QtObject standard: QtObject {
             readonly property QtObject displayLarge: QtObject {
                 readonly property int size: 57
                 readonly property int lineHeight: 64

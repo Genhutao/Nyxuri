@@ -124,7 +124,9 @@ class TestRowAtoms(unittest.TestCase):
         self.assertRegex(source, r"signal toggled\b")
         self.assertIn("onClicked: root.toggle()", source)
         self.assertIn("M3.Switch {", source)
-        self.assertIn("onToggled: root.toggled(toggleItem.checked)", source)
+        self.assertIn("property alias autoToggle: toggleItem.autoToggle", source)
+        self.assertIn("toggleItem.requestChecked(!toggleItem.checked)", source)
+        self.assertIn("onToggled: checked => root.toggled(checked)", source)
         self.assertIn("M3.StateLayer {", source)
         self.assertIn("M3Tokens.color.m3onSurfaceVariant", source)
 

@@ -152,8 +152,16 @@ Singleton {
         state = limited ? "limited" : entries.length ? "results" : "empty";
     }
 
-    function execute(path, reveal) {
-        if (!active || actionRunning || searchGeneration !== generation || state === "loading" || !entries.some(e => e.path === path))
+    function isProgram(entry) {
+        return !!entry && !entry.isDirectory && /\.exe$/i.test(entry.path);
+    }
+
+    function canExecute(path) {
+        return active && !actionRunning && searchGeneration === generation && state !== "loading" && entries.some(e => e.path === path);
+    }
+
+    function execute(path, reveal, reviewed) {
+        if (!canExecute(path) || (!reveal && reviewed !== true && isProgram(entries.find(e => e.path === path))))
             return false;
         actionRunning = true;
         actionGeneration = generation;

@@ -167,6 +167,17 @@ def plan_commands(paths: Iterable[str], *, fast: bool = False) -> list[list[str]
     for path in clean:
         if path.startswith("notes/"):
             continue
+        if path.startswith(("windows/", "tests/windows/")) or path == "packaging/windows.py":
+            add_unit("tests/packaging/test_windows.py", "tests/windows/test_backend_native.py",
+                     "tests/windows/test_companion.py", "tests/deploy/test_studio_bundle.py")
+
+        if path in ("nyxuri/studio/apps.json", "nyxuri/system/app_catalog.py", "nyxuri/tui/store.py"):
+            add_unit("tests/system/test_app_catalog.py", "tests/tui/test_store.py",
+                     "tests/deploy/test_studio_bundle.py")
+
+        if path == "shell/commons/assets/style-presets.json":
+            add_unit("tests/shell/ui/test_interface_styles.py", "tests/shell/ui/test_style_backend.py",
+                     "tests/deploy/test_studio_bundle.py")
 
         if path.startswith("nyxuri/") and path.endswith(".py"):
             need_compileall = True

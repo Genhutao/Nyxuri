@@ -11,6 +11,23 @@ from tests import check
 
 
 class TestPlanCommands(unittest.TestCase):
+    def test_windows_and_shared_asset_routing(self):
+        from tests.utils import TempEnv
+
+        self.enterContext(TempEnv())
+        for source in ("windows/Bridge.cs", "tests/windows/CompanionTests.cs", "packaging/windows.py"):
+            commands = check.plan_commands([source])
+            unit = next(cmd for cmd in commands if cmd[:3] == ["python3", "-m", "unittest"])
+            self.assertIn("tests/packaging/test_windows.py", unit)
+            self.assertIn("tests/windows/test_backend_native.py", unit)
+            self.assertIn("tests/windows/test_companion.py", unit)
+        commands = check.plan_commands(["nyxuri/studio/apps.json", "shell/commons/assets/style-presets.json"], fast=True)
+        unit = next(cmd for cmd in commands if cmd[:3] == ["python3", "-m", "unittest"])
+        self.assertIn("tests/shell/ui/test_style_backend.py", unit)
+        self.assertIn("tests/system/test_app_catalog.py", unit)
+        self.assertIn("tests/tui/test_store.py", unit)
+        self.assertEqual(unit.count("tests/deploy/test_studio_bundle.py"), 1)
+
     def test_notes_require_no_checks(self):
         self.assertEqual(check.plan_commands(["notes/scratch.md"]), [])
 

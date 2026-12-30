@@ -21,7 +21,7 @@ overlay = "SettingsHost.qml"
 id = "theme"
 source = "ThemePage.qml"
 title = "Theme"
-description = "Colors, surfaces, desktop, and templates"
+description = "Styles, colors, desktop, and templates"
 context = "ControlCenterWindow"
 icon = "palette"
 group = "personalization"
@@ -334,12 +334,36 @@ icon = "tune"
 aliases = ["advanced.section.matugen-template-generation"]
 
 [[settings]]
+id = "theme.section.styles"
+route = "theme"
+title = "Interface styles"
+context = "ThemePage"
+icon = "style"
+aliases = ["style presets", "saved styles", "atelier", "bloom", "mist", "grid", "paper", "ink", "原生", "花漾", "薄雾", "方格", "纸页", "墨线", "外观预设", "个人样式"]
+
+[[settings]]
+id = "theme.section.style-export"
+route = "theme"
+title = "Copy style TOML"
+context = "ThemePage"
+icon = "content_copy"
+aliases = ["style export", "copy style", "Studio", "导出样式", "复制样式", "样式片段"]
+
+[[settings]]
 id = "theme.section.m3-expressive"
 route = "theme"
 title = "Interface & motion"
 context = "ThemePage"
 icon = "animation"
 aliases = ["density", "motion", "reduced motion", "expressive"]
+
+[[settings]]
+id = "theme.section.readability"
+route = "theme"
+title = "Text size and weight"
+context = "ThemePage"
+icon = "format_size"
+aliases = ["font scale", "text scale", "bold text", "strong text", "字号", "文字大小", "加粗"]
 
 [[settings]]
 id = "theme.section.surfaces"

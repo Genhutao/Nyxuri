@@ -549,46 +549,56 @@ def _run_groups(action, groups, manager) -> int:
     return 0
 
 
-def search(query: str) -> int:
+def search_result(query: str) -> tuple[int, list[str], list[str]]:
+    """Return the CLI status and output lines without touching process streams.
+
+    A TUI lookup may outlive the panel that started it. In particular, never
+    redirect another worker's progress or password prompt during a slow query.
+    """
     parts = query.strip().split(maxsplit=1)
     source = parts[0] if parts and parts[0] in ("aur", "pac", "repo") else "repo"
     keyword = (parts[1] if len(parts) > 1 else "") if parts and parts[0] in ("aur", "pac", "repo") else query.strip()
     if source == "aur":
         if not keyword:
-            return 0
+            return 0, [], []
         manager = preferred_manager()
         if manager == "pacman":
-            print("AUR search requires paru, yay or shelly", file=sys.stderr)
-            return 1
+            return 1, [], ["AUR search requires paru, yay or shelly"]
         argv = ([manager, "search", "aur", "--json", "--", keyword] if manager == "shelly"
                 else [manager, "-Ssq", "--aur", "--", keyword])
-        result = run(argv, capture=True, timeout=QUERY_TIMEOUT)
-        if result.returncode:
-            return _print_result(result)
+    else:
+        argv = ["pacman", "-Slq"]
+    result = run(argv, capture=True, timeout=QUERY_TIMEOUT)
+    if result.returncode:
+        return result.returncode, (result.stdout or "").splitlines(), (result.stderr or "").splitlines()
+    if source == "aur":
         if manager == "shelly":
             try:
                 data = json.loads(result.stdout)
                 if not isinstance(data, list):
                     raise ValueError("Expected an array")
-                entries = data
-                names = [entry["Name"] for entry in entries]
+                names = [entry["Name"] for entry in data]
                 if not all(isinstance(name, str) and name and not any(c.isspace() for c in name) for name in names):
                     raise ValueError("Invalid package name")
             except (ValueError, KeyError, TypeError):
-                print("Invalid package search response from Shelly", file=sys.stderr)
-                return 1
+                return 1, [], ["Invalid package search response from Shelly"]
         else:
             names = result.stdout.splitlines()
         tag = "AUR"
     else:
-        result = run(["pacman", "-Slq"], capture=True, timeout=QUERY_TIMEOUT)
-        if result.returncode:
-            return _print_result(result)
-        names = [name for name in result.stdout.splitlines() if keyword.casefold() in name.casefold()]
+        needle = keyword.casefold()
+        names = [name for name in result.stdout.splitlines() if needle in name.casefold()]
         tag = "PAC"
-    for name in dict.fromkeys(names):
-        print(f"[{tag}] {name}")
-    return 0
+    return 0, [f"[{tag}] {name}" for name in dict.fromkeys(names)], []
+
+
+def search(query: str) -> int:
+    code, lines, errors = search_result(query)
+    if lines:
+        print("\n".join(lines))
+    if errors:
+        print("\n".join(errors), file=sys.stderr)
+    return code
 
 
 def main(args: list[str]) -> int:

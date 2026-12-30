@@ -32,6 +32,7 @@ from tests.shell.bar._bar import bar_file
 
 
 class TestCacheFingerprint(unittest.TestCase):
+    @unittest.skipUnless(os.name == "posix", "the Linux cache wrapper runs Bash with POSIX PATH semantics")
     def test_source_and_executable_bytes_invalidate_even_with_restored_mtime(self):
         wrapper = (SHELL_DIR / "nyxuri-shell").read_text()
         start = wrapper.index("qml_cache_fingerprint() {")
@@ -103,6 +104,7 @@ class TestShellManagement(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(repo_root, "shell", "Modules", "PowerMenu")))
         self.assertFalse(os.path.exists(os.path.join(repo_root, "shell", "Services", "PowerMenuService.qml")))
 
+    @unittest.skipUnless(os.name == "posix", "nyxuri-shell is a POSIX executable script")
     def test_action_gateway_command_arguments(self):
         import subprocess
         from pathlib import Path
@@ -188,7 +190,8 @@ class TestShellManagement(unittest.TestCase):
 
         # Legacy mother directories and upstream artifacts eliminated
         self.assertFalse(os.path.exists(os.path.join(shell_dir, "Common")))
-        self.assertFalse(os.path.exists(os.path.join(shell_dir, "Services")))
+        # Windows resolves a lookup for Services to the live services/ tree.
+        self.assertNotIn("Services", os.listdir(shell_dir))
         self.assertFalse(os.path.exists(os.path.join(shell_dir, "Widgets")))
         self.assertFalse(os.path.exists(os.path.join(shell_dir, "install.sh")))
         self.assertFalse(os.path.exists(os.path.join(shell_dir, "i18n")))
@@ -596,6 +599,9 @@ class TestShellManagement(unittest.TestCase):
         for card in ["NotificationCard.qml", "MediaCard.qml", "WeatherCard.qml", "SystemGrid.qml"]:
             self.assertTrue(os.path.isfile(os.path.join(cards_dir, card)), f"Lock card missing: {card}")
 
+    @unittest.skipUnless(os.name == "posix", "live session switching requires fcntl")
+    def test_p3_lock_screen_hot_switch_rejection(self):
+        shell_dir = str(SHELL_DIR)
         # 3. Hot switch refuses to switch when screen is locked (K06 invariant)
         from nyxuri.host.shell import hot_switch_shell, is_shell_locked
         with patch("nyxuri.host.shell.preflight_shell", return_value=(True, "/usr/bin/noctalia", "")), \
@@ -746,7 +752,7 @@ class TestShellManagement(unittest.TestCase):
                 for file in files:
                     if file.endswith((".qml", ".js")):
                         full_p = os.path.join(root, file)
-                        rel_p = os.path.relpath(full_p, shell_dir)
+                        rel_p = Path(full_p).relative_to(shell_dir).as_posix()
                         if rel_p == "services/ActionGateway.qml":
                             continue
                         # S0-5 / T5: compositor drivers are the sole argv truth
@@ -1008,6 +1014,7 @@ class TestShellManagement(unittest.TestCase):
         self.assertIn("[FontService] refresh", font_content)
         self.assertIn("[I18nService] initialize language=", i18n_content)
 
+    @unittest.skipUnless(os.name == "posix", "live process shutdown requires POSIX signals and fcntl")
     def test_r2_lifecycle_exit_sigterm_and_crash_recovery(self):
         """R2-03 Contract: SIGTERM exit bounding, early crash detection, and rollback safety."""
         from unittest.mock import MagicMock, patch
@@ -1483,7 +1490,7 @@ class TestShellManagement(unittest.TestCase):
                     if not f.endswith((".qml", ".js")):
                         continue
                     full_path = os.path.join(root_dir, f)
-                    rel = os.path.relpath(full_path, shell_dir)
+                    rel = Path(full_path).relative_to(shell_dir).as_posix()
                     if rel.startswith("plugins/niri/"):
                         continue
                     with open(full_path, "r", encoding="utf-8") as qml_f:
@@ -1518,7 +1525,7 @@ class TestShellManagement(unittest.TestCase):
                     if not f.endswith((".qml", ".js")):
                         continue
                     full_path = os.path.join(root_dir, f)
-                    rel = os.path.relpath(full_path, shell_dir)
+                    rel = Path(full_path).relative_to(shell_dir).as_posix()
                     if rel == "plugins/niri/Driver.qml":
                         continue
                     with open(full_path, "r", encoding="utf-8") as qml_f:

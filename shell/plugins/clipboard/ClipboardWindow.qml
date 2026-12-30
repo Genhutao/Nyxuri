@@ -660,7 +660,7 @@ PanelWindow {
             antialiasing: true
             color: Appearance.applyAlpha(M3Tokens.color.m3surfaceContainerLow, PersonalizationConfig.spotlightOpacity >= 0 ? PersonalizationConfig.spotlightOpacity : PersonalizationConfig.shellBackgroundOpacity)
             border.width: M3Tokens.size.divider
-            border.color: M3Tokens.color.m3outlineVariant
+            border.color: M3Tokens.surfaceBorder(M3Tokens.color.m3outlineVariant)
             clip: true
 
             ColumnLayout {

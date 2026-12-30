@@ -128,7 +128,8 @@ ColumnLayout {
             text: I18n.tr("Hide while typing")
             checked: PersonalizationConfig.cursorHideWhenTyping
             modified: PersonalizationConfig.cursorHideWhenTyping
-            onToggled: IconThemeService.setCursorHideWhenTyping(checked)
+            autoToggle: false
+            onToggled: checked => IconThemeService.setCursorHideWhenTyping(checked)
             onResetRequested: IconThemeService.setCursorHideWhenTyping(false)
         }
 

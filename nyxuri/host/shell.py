@@ -10,7 +10,6 @@ Strictly follows the P0-06 state machine:
 6. Commit state on success; rollback and restore old shell on failure.
 """
 
-import fcntl
 import json
 import os
 import shutil
@@ -28,6 +27,10 @@ from nyxuri.deploy import engine
 from nyxuri.host import shell_paths
 from nyxuri.host import qsipc
 from nyxuri.host.shell_paths import find_default_custom_bin, find_pids, resolve_custom_bin
+
+# Importing the read-only ops facade must also work on a Studio build host.
+if os.name == "posix":
+    import fcntl
 
 READY_TIMEOUT_COLD = 60.0
 READY_TIMEOUT_WARM = 20.0
@@ -1063,7 +1066,7 @@ def restart_shell(timeout: float = READY_TIMEOUT_COLD) -> Tuple[bool, str]:
     shell survives.
     """
     started = time.monotonic()
-    if not os.environ.get("WAYLAND_DISPLAY"):
+    if os.name != "posix" or not os.environ.get("WAYLAND_DISPLAY"):
         return False, "No graphical Wayland session active; nothing to restart"
 
     lock_fd = _acquire_restart_lock()

@@ -145,6 +145,7 @@ def _setup_mock_qs_tree(tmp: Path) -> Path:
     (ui / "PopupToolTip.qml").write_text(
         "import QtQuick\nItem {\n"
         "  property string text: ''\n"
+        "  property int textFormat: Text.PlainText\n"
         "  property bool extraVisibleCondition: false\n"
         "  property bool alternativeVisibleCondition: false\n"
         "  visible: false\n"

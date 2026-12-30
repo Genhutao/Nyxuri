@@ -8,6 +8,7 @@ import io
 import os
 from pathlib import Path
 import re
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from tests.utils import TempEnv
@@ -94,9 +95,14 @@ async def render(out: Path, lang: str, size: tuple[int, int]) -> None:
             await pilot.press("slash", *"kitty", "enter")
             await capture("snapshots")
             await pilot.press("escape")
-            app.screen.switch_to("system", sub="pkg")
+            inventory = SimpleNamespace(returncode=0, stdout="firefox\ngit\nkrita\nvlc\n")
+            with patch("nyxuri.system.pkg.run", return_value=inventory):
+                app.screen.switch_to("system", sub="pkg")
+                await app.workers.wait_for_complete()
+                app.screen.query_one(SystemPane)._focus_content()
+                await capture("featured")
             packages = ["[PAC] kitty", "[PAC] kitty-shell-integration", "[PAC] kitty-terminfo"]
-            with patch("nyxuri.tui.flows.core._captured", return_value=(0, packages, [])):
+            with patch("nyxuri.system.pkg.search_result", return_value=(0, packages, [])):
                 field = app.screen.query_one("#sys-pkg-input")
                 field.value = "repo kitty"
                 field.focus()

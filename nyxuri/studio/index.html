@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'sha256-/* DIGEST */'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'">
   <meta name="color-scheme" content="light dark">
   <title>Nyxuri Studio</title>
   <style>/* STYLES */</style>
@@ -24,6 +24,8 @@
   </header>
   <main>
     <div id="heading" class="line"></div>
+    <section id="apps" hidden></section>
+    <section id="store" hidden></section>
     <section id="home">
       <div id="visuals">
         <div id="preview">
@@ -32,6 +34,7 @@
           <button class="zoom round" id="zoom" data-action="zoom"></button>
         </div>
         <div id="scenes"></div>
+        <div id="styleboard"></div>
       </div>
       <aside id="inspector" class="surface"></aside>
     </section>
@@ -50,6 +53,8 @@
   </main>
   <dialog id="dialog" aria-labelledby="dialogtitle"></dialog>
   <input hidden type="file" accept=".json,.zip,application/json,application/zip" id="openfile">
+  <input hidden type="file" accept=".json,application/json" id="skinfile">
+  <input hidden type="file" accept=".json,application/json" id="wishlistfile">
   <div id="dropzone" hidden></div>
   <div id="toast" role="status" aria-live="polite"></div>
   <noscript>Nyxuri Studio 需要启用 JavaScript。 / Please enable JavaScript to use Nyxuri Studio.</noscript>

@@ -38,7 +38,7 @@ Item {
     }
 
     property color surfaceColor: Qt.alpha(M3Tokens.color.m3surfaceContainerLow, root.resolvedOpacity)
-    property color borderColor: Qt.alpha(M3Tokens.color.m3outlineVariant, 0.55)
+    property color borderColor: M3Tokens.surfaceBorder(Qt.alpha(M3Tokens.color.m3outlineVariant, 0.55))
     property bool clipContent: true
 
     default property alias content: contentSlot.data

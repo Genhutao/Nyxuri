@@ -26,6 +26,26 @@ ColumnLayout {
 
         Layout.fillWidth: true
         first: true
+        activeFocusOnTab: enabled
+        Accessible.role: Accessible.Button
+        Accessible.name: root.title
+        Accessible.description: root.subtitle
+        Accessible.checkable: true
+        Accessible.checked: root.expanded
+        Accessible.onPressAction: if (enabled) root.expanded = !root.expanded
+        Keys.onPressed: event => {
+            if (event.modifiers !== Qt.NoModifier)
+                return;
+            if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key)) {
+                if (!event.isAutoRepeat)
+                    root.expanded = !root.expanded;
+            } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
+                root.expanded = event.key === Qt.Key_Right;
+            } else {
+                return;
+            }
+            event.accepted = true;
+        }
         last: !root.expanded && bodyHost.height === 0
         implicitHeight: headerRow.implicitHeight + M3Tokens.padding.medium * 2
 
@@ -35,6 +55,8 @@ ColumnLayout {
             color: M3Tokens.color.m3onSurface
             hovered: headerMouse.containsMouse
             pressed: headerMouse.pressed
+            focused: headerCard.activeFocus
+            focusInset: true
         }
 
         MouseArea {
@@ -75,6 +97,7 @@ ColumnLayout {
                 StyledText {
                     Layout.fillWidth: true
                     text: root.title
+                    wrapMode: Text.Wrap
                     color: M3Tokens.color.m3onSurface
                     font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyMedium.size)
                     font.weight: M3Tokens.type.baseline.bodyMedium.weight
@@ -85,6 +108,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     visible: root.subtitle.length > 0
                     text: root.subtitle
+                    wrapMode: Text.Wrap
                     color: M3Tokens.color.m3onSurfaceVariant
                     font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.labelSmall.size)
                     font.weight: M3Tokens.type.baseline.labelSmall.weight
@@ -116,7 +140,7 @@ ColumnLayout {
         height: implicitHeight
         clip: true
         visible: height > 0 || root.expanded
-        layer.enabled: height > 0
+        layer.enabled: height > 0 && GraphicsInfo.api !== GraphicsInfo.Software
         layer.effect: OpacityMask {
             maskSource: Rectangle {
                 width: bodyHost.width

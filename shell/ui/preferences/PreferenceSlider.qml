@@ -21,6 +21,7 @@ ConnectedRect {
     property real wheelStep: stepSize > 0 ? stepSize : (to - from) / 20
     property bool modified: false
     property string resetTooltip: ""
+    readonly property bool compact: width < Math.max(M3Tokens.dp(326), M3Tokens.scaledSize(318))
 
     signal moved(real value)
     signal committed(real value)
@@ -41,12 +42,12 @@ ConnectedRect {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        anchors.leftMargin: M3Tokens.padding.largeIncreased
-        anchors.rightMargin: M3Tokens.padding.largeIncreased
+        anchors.leftMargin: root.compact ? M3Tokens.padding.medium : M3Tokens.padding.largeIncreased
+        anchors.rightMargin: anchors.leftMargin
         spacing: M3Tokens.spacing.small
 
         MaterialSymbol {
-            visible: root.icon.length > 0
+            visible: root.icon.length > 0 && !root.compact
             Layout.preferredWidth: root.icon.length > 0 ? implicitWidth : 0
             text: root.icon
             iconSize: M3Tokens.size.iconM
@@ -68,6 +69,8 @@ ConnectedRect {
                     id: titleLabel
 
                     Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    maximumLineCount: root.compact ? 4 : 2
                     color: M3Tokens.color.m3onSurface
                     font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyMedium.size)
                     font.weight: M3Tokens.type.baseline.bodyMedium.weight

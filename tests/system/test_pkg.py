@@ -151,6 +151,29 @@ class TestPackageAdapter(unittest.TestCase):
         self.assertEqual(run.call_args.args[0], ["paru", "-Ssq", "--aur", "--", "some"])
         self.assertEqual(run.call_args.kwargs["timeout"], 30)
 
+    def test_panel_search_does_not_redirect_other_workers_or_print(self):
+        out, err = io.StringIO(), io.StringIO()
+
+        def query(argv, **_kwargs):
+            self.assertIs(sys.stdout, out)
+            self.assertIs(sys.stderr, err)
+            return subprocess.CompletedProcess(argv, 0, "kitty\nkitty\nbase\nkitty-terminfo\n", "")
+
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                patch.object(pkg, "run", side_effect=query) as run:
+            self.assertEqual(pkg.search_result("repo KITTY"), (0, ["[PAC] kitty", "[PAC] kitty-terminfo"], []))
+        run.assert_called_once_with(["pacman", "-Slq"], capture=True, timeout=pkg.QUERY_TIMEOUT)
+        self.assertEqual((out.getvalue(), err.getvalue()), ("", ""))
+
+    def test_search_failure_still_reaches_the_cli_with_original_code_and_output(self):
+        result = subprocess.CompletedProcess([], 8, "partial\n", "request failed")
+        with patch.object(pkg, "preferred_manager", return_value="yay"), \
+                patch.object(pkg, "run", return_value=result) as run, \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(cli.main(["search", "aur", "sample"]), 8)
+        run.assert_called_once_with(["yay", "-Ssq", "--aur", "--", "sample"], capture=True, timeout=pkg.QUERY_TIMEOUT)
+        self.assertEqual((out.getvalue(), err.getvalue()), ("partial\n", "request failed\n"))
+
     def test_installer_reports_failed_dependency_batch(self):
         from nyxuri.system.pkg import install_selected_deps
         with patch("nyxuri.system.pkg.preferred_manager", return_value="pacman"), \

@@ -9,6 +9,7 @@ Item {
     id: root
 
     property bool checked: false
+    property bool autoToggle: true
     property string checkedIcon: "check"
     property string uncheckedIcon: ""
     property string accessibleName: ""
@@ -82,11 +83,18 @@ Item {
 
     signal toggled(bool checked)
 
-    function _toggle() {
-        if (!root.enabled)
+    function requestChecked(next) {
+        if (!root.enabled || root.checked === next)
             return;
-        root.checked = !root.checked;
-        root.toggled(root.checked);
+        // Controlled preferences must keep their live configuration binding
+        // after keyboard, drag, row and accessible activation.
+        if (root.autoToggle)
+            root.checked = next;
+        root.toggled(next);
+    }
+
+    function _toggle() {
+        root.requestChecked(!root.checked);
     }
 
     implicitWidth: root.trackWidth
@@ -263,10 +271,7 @@ Item {
             if (root._dragging) {
                 const nextChecked = root._dragCenterX >= root.trackWidth / 2;
                 root._dragging = false;
-                if (nextChecked !== root.checked) {
-                    root.checked = nextChecked;
-                    root.toggled(root.checked);
-                }
+                root.requestChecked(nextChecked);
             } else {
                 root._toggle();
             }

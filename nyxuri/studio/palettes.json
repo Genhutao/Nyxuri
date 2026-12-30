@@ -131,6 +131,72 @@
         "primary_container": "#3b3b3b",
         "on_primary_container": "#ffffff"
       }
+    },
+    "scheme-fidelity": {
+      "dark": {
+        "primary": "#bbc3ff",
+        "on_primary": "#222b64",
+        "secondary": "#c2c4e2",
+        "tertiary": "#e2c468",
+        "surface_container": "#1f1f23",
+        "on_surface": "#e4e1e7",
+        "primary_container": "#848dcb",
+        "on_primary_container": "#000000"
+      },
+      "light": {
+        "primary": "#4f5893",
+        "on_primary": "#ffffff",
+        "secondary": "#5a5d76",
+        "tertiary": "#725c04",
+        "surface_container": "#f0edf2",
+        "on_surface": "#1b1b1f",
+        "primary_container": "#6770ad",
+        "on_primary_container": "#ffffff"
+      }
+    },
+    "scheme-fruit-salad": {
+      "dark": {
+        "primary": "#6ad3ff",
+        "on_primary": "#003546",
+        "secondary": "#8ccff0",
+        "tertiary": "#bbc3ff",
+        "surface_container": "#1e1f29",
+        "on_surface": "#e2e1ef",
+        "primary_container": "#004d65",
+        "on_primary_container": "#bee9ff"
+      },
+      "light": {
+        "primary": "#006685",
+        "on_primary": "#ffffff",
+        "secondary": "#136682",
+        "tertiary": "#525a92",
+        "surface_container": "#eeecfb",
+        "on_surface": "#1a1b25",
+        "primary_container": "#bee9ff",
+        "on_primary_container": "#001f2a"
+      }
+    },
+    "scheme-rainbow": {
+      "dark": {
+        "primary": "#bbc3ff",
+        "on_primary": "#182778",
+        "secondary": "#c4c5dd",
+        "tertiary": "#e6bad7",
+        "surface_container": "#1f1f1f",
+        "on_surface": "#e2e2e2",
+        "primary_container": "#323f90",
+        "on_primary_container": "#dee0ff"
+      },
+      "light": {
+        "primary": "#4a58a9",
+        "on_primary": "#ffffff",
+        "secondary": "#5b5d72",
+        "tertiary": "#77536d",
+        "surface_container": "#eeeeee",
+        "on_surface": "#1b1b1b",
+        "primary_container": "#dee0ff",
+        "on_primary_container": "#000e5e"
+      }
     }
   },
   "dawn": {
@@ -265,6 +331,72 @@
         "primary_container": "#3b3b3b",
         "on_primary_container": "#ffffff"
       }
+    },
+    "scheme-fidelity": {
+      "dark": {
+        "primary": "#ffb2b9",
+        "on_primary": "#5d1623",
+        "secondary": "#f0b8bc",
+        "tertiary": "#84d89f",
+        "surface_container": "#261d1e",
+        "on_surface": "#efdfdf",
+        "primary_container": "#a8505b",
+        "on_primary_container": "#ffffff"
+      },
+      "light": {
+        "primary": "#8a3944",
+        "on_primary": "#ffffff",
+        "secondary": "#7e5356",
+        "tertiary": "#006035",
+        "surface_container": "#fbeaea",
+        "on_surface": "#22191a",
+        "primary_container": "#a8505b",
+        "on_primary_container": "#ffffff"
+      }
+    },
+    "scheme-fruit-salad": {
+      "dark": {
+        "primary": "#efb0ff",
+        "on_primary": "#4d1660",
+        "secondary": "#e7b6f1",
+        "tertiary": "#ffb2b9",
+        "surface_container": "#2b1c1d",
+        "on_surface": "#f8dcdd",
+        "primary_container": "#662f78",
+        "on_primary_container": "#fad7ff"
+      },
+      "light": {
+        "primary": "#804792",
+        "on_primary": "#ffffff",
+        "secondary": "#784f83",
+        "tertiary": "#8f4951",
+        "surface_container": "#ffe9e9",
+        "on_surface": "#261819",
+        "primary_container": "#fad7ff",
+        "on_primary_container": "#330044"
+      }
+    },
+    "scheme-rainbow": {
+      "dark": {
+        "primary": "#ffb2b9",
+        "on_primary": "#5f1222",
+        "secondary": "#e5bdbf",
+        "tertiary": "#e8c08e",
+        "surface_container": "#1f1f1f",
+        "on_surface": "#e2e2e2",
+        "primary_container": "#7d2937",
+        "on_primary_container": "#ffdadb"
+      },
+      "light": {
+        "primary": "#9c404d",
+        "on_primary": "#ffffff",
+        "secondary": "#765659",
+        "tertiary": "#775930",
+        "surface_container": "#eeeeee",
+        "on_surface": "#1b1b1b",
+        "primary_container": "#ffdadb",
+        "on_primary_container": "#40000f"
+      }
     }
   },
   "valley": {
@@ -398,6 +530,72 @@
         "on_surface": "#1b1b1b",
         "primary_container": "#3b3b3b",
         "on_primary_container": "#ffffff"
+      }
+    },
+    "scheme-fidelity": {
+      "dark": {
+        "primary": "#90ddc7",
+        "on_primary": "#00382d",
+        "secondary": "#afcdc2",
+        "tertiary": "#ffbfb5",
+        "surface_container": "#1c201f",
+        "on_surface": "#e0e3e0",
+        "primary_container": "#75c1ac",
+        "on_primary_container": "#002e24"
+      },
+      "light": {
+        "primary": "#156a59",
+        "on_primary": "#ffffff",
+        "secondary": "#48645b",
+        "tertiary": "#8f4b41",
+        "surface_container": "#ecefec",
+        "on_surface": "#181c1b",
+        "primary_container": "#75c1ac",
+        "on_primary_container": "#002e24"
+      }
+    },
+    "scheme-fruit-salad": {
+      "dark": {
+        "primary": "#b0d36d",
+        "on_primary": "#253600",
+        "secondary": "#b7d085",
+        "tertiary": "#86d6bf",
+        "surface_container": "#16221e",
+        "on_surface": "#d7e6df",
+        "primary_container": "#374e00",
+        "on_primary_container": "#ccef85"
+      },
+      "light": {
+        "primary": "#4b6709",
+        "on_primary": "#ffffff",
+        "secondary": "#516527",
+        "tertiary": "#0c6b59",
+        "surface_container": "#e3f1eb",
+        "on_surface": "#121e1a",
+        "primary_container": "#ccef85",
+        "on_primary_container": "#141f00"
+      }
+    },
+    "scheme-rainbow": {
+      "dark": {
+        "primary": "#5cdbbd",
+        "on_primary": "#00382d",
+        "secondary": "#b2ccc3",
+        "tertiary": "#a9cbe3",
+        "surface_container": "#1f1f1f",
+        "on_surface": "#e2e2e2",
+        "primary_container": "#005142",
+        "on_primary_container": "#7bf8d8"
+      },
+      "light": {
+        "primary": "#006b58",
+        "on_primary": "#ffffff",
+        "secondary": "#4b635c",
+        "tertiary": "#426277",
+        "surface_container": "#eeeeee",
+        "on_surface": "#1b1b1b",
+        "primary_container": "#7bf8d8",
+        "on_primary_container": "#002019"
       }
     }
   }

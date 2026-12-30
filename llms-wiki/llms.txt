@@ -52,6 +52,7 @@
 ## Reference
 
 - [operation-map](operation-map.md): 全部 CLI 命令目录（20 活动词 + enable/disable + help）
+- [windows](windows.md): Windows 伴侣、程序来源与本机权限、离线商店、跨平台样式交换、便携目录
 - [delayed-decisions](delayed-decisions.md): 留待触发条件的事项、多合成器债务登记、被拒绝的规则
 - [i18n](i18n.md): 双语文案引擎（msg/text 协议）、宏变量替换与 translations.toml 契约
 - [roadmap](../ROADMAP.md): 全库唯一演进路线与活跃待办

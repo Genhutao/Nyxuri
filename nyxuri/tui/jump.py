@@ -24,6 +24,7 @@ class Destination:
     uid: str = ""
     form: str = ""
     slot: str = ""
+    package: str = ""
 
 
 def _normalize(value: str) -> str:

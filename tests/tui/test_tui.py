@@ -1812,6 +1812,7 @@ class TestFlow(unittest.TestCase):
                     self.assertIs(app.screen, app._workspace_screen)
 
                     # System pkg: Tab returns to rail
+                    sp._set_pkg_mode("search")
                     app.screen.switch_to("system", sub="pkg")
                     sp._pkg_search_hits = [("repo", "kitty")]
                     sp._render_pkg_list()

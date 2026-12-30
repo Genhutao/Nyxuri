@@ -112,6 +112,10 @@ manifest 与 compositors 发现支持 `root=` 注入并可 `clear_manifest_cache
 
 ## 按改动选择测试
 
+Windows 伴侣的打包测试只使用内存中的 SDK 样本。`python -m unittest tests.packaging.test_windows tests.windows.test_backend_native tests.windows.test_companion tests.deploy.test_studio_bundle` 会按平台探测 Windows、WebView2 SDK 缓存与可选的 Node。测试在 `TempEnv` 中编译探针，启动动作用替身验证。正式导出还要实际检查 WebView2 连续保存和外部导航拦截。
+
+程序商店共享数据改动会同时路由到 `tests.system.test_app_catalog`、`tests.tui.test_store` 和 Studio 的序列化测试。Shell 样式表也要验证同一批值能在两个界面往返。
+
 **严禁一刀切乱跑全量测试，禁止无谓耗时**：
 - **默认一键路由**：直接跑 `python3 -m tests.check`（按 `git diff` 自动选取最小定向测试；支持 `--staged` / `--base REF` / `--dry-run`）。
 - **纯文档 / 文本 / 规划改动**：免跑引擎测试；涉及相对链接或索引时仅需 `python3 -m unittest tests/test_ai_specs.py`（秒级）。

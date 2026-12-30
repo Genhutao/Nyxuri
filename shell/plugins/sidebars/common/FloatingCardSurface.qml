@@ -60,7 +60,7 @@ Item {
         antialiasing: true
         color: root.surfaceColor
         border.width: root.borderWidth
-        border.color: Appearance.colors.colLayer0Border
+        border.color: M3Tokens.surfaceBorder(Appearance.colors.colLayer0Border)
         clip: true
         opacity: root.animOpacity
         scale: root.animScale

@@ -6,10 +6,8 @@ asserts the corrected behavior, so the defect cannot silently return.
 
 import contextlib
 import io
-import json
 import os
 import re
-import subprocess
 import sys
 import tempfile
 import time
@@ -18,6 +16,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tests.utils import SHELL_DIR, TempEnv
+from tests.shell._config_js import run_config_js
 from tests.shell._pc import read_personalization
 
 
@@ -231,36 +230,8 @@ class TestUiPreferencesDarkModeMirror(unittest.TestCase):
 class TestLayeredTomlEngine(unittest.TestCase):
     """Layered merge, diff-against-base, schema validation, and session split."""
 
-    def _run_js(self, script_body):
-        import shutil
-        if not shutil.which("node"):
-            self.skipTest("node required for JS engine tests")
-        cfg_dir = SHELL_DIR / "services" / "config"
-        def load_pragma_lib(name):
-            src = (cfg_dir / name).read_text(encoding="utf-8")
-            return "\n".join(
-                line for line in src.splitlines()
-                if not line.strip().startswith(".pragma") and not line.strip().startswith(".import ")
-            )
-
-        bundle = (
-            "const Engine = (() => {\n" + load_pragma_lib("ConfigLayerEngine.js")
-            + "\nreturn { isPlainObject, deepEqual, deepMerge, diffAgainstBase, buildLayeredConfig, getAtPath, setAtPath, deleteAtPath, changedTopSections };\n})();\n"
-            + "const Schema = (() => {\n" + load_pragma_lib("ConfigSchema.js")
-            + "\nreturn { buildDefaults, normalizeTree };\n})();\n"
-            + "const SidebarPolicy = (() => {\n" + load_pragma_lib("../../commons/SidebarPolicy.js")
-            + "\nreturn { configTargets, normalizeSide, roles };\n})();\n"
-            + "const Languages = (() => {\n" + load_pragma_lib("../../commons/i18n/Languages.js")
-            + "\nreturn { SOURCE_LANGUAGE, normalizeLanguage, preferredLanguage, translationLanguages };\n})();\n"
-            + "const Defs = (() => {\n" + load_pragma_lib("SchemaDefs.js")
-            + "\nreturn { SCHEMA };\n})();\n"
-            + script_body
-        )
-        res = subprocess.run(["node", "-e", bundle], capture_output=True, text=True, check=True)
-        return json.loads(res.stdout)
-
     def test_layered_merge_origins_and_minimal_diff(self):
-        result = self._run_js("""
+        result = run_config_js(self, """
             const ctx = {
                 defaultWallpaperFolder: "/home/u/Pictures/Wallpapers",
                 currentWallpaper: "/state/current",
@@ -303,7 +274,7 @@ class TestLayeredTomlEngine(unittest.TestCase):
         self.assertEqual(result["changedSections"], ["theme"])
 
     def test_schema_normalizes_invalid_fields_without_dropping_siblings(self):
-        result = self._run_js("""
+        result = run_config_js(self, """
             const ctx = {
                 defaultWallpaperFolder: "/w",
                 currentWallpaper: "/s/current",
