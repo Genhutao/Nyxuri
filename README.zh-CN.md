@@ -12,16 +12,13 @@
 <sub>慢慢来，搭好属于你的干净日常。ゆっくりしていってね！</sub></p>
 
 <p>
-<a href="https://github.com/ech678/Nyxuri/stargazers"><img height="22" src="https://m3-markdown-badges.vercel.app/stars/3/3/ech678/Nyxuri" alt="Stars" /></a>
-&nbsp;
 <a href="https://archlinux.org"><img height="22" src="https://ziadoua.github.io/m3-Markdown-Badges/badges/Arch/arch2.svg" alt="Arch Linux" /></a>
 &nbsp;
 <a href="LICENSE"><img height="22" src="https://ziadoua.github.io/m3-Markdown-Badges/badges/LicenceGPLv3/licencegplv33.svg" alt="GPL-3.0" /></a>
 </p>
 
-<a href="https://github.com/user-attachments/assets/579f8de9-4319-42de-a8a0-f3bfa23f8797">
-<img src="https://github.com/user-attachments/assets/579f8de9-4319-42de-a8a0-f3bfa23f8797" alt="Nyxuri 预览" title="Nyxuri + Noctalia · 插件面板与 TUI" width="92%" />
-</a>
+<p>基于 <a href="https://github.com/ech678/Nyxuri">Echoes678 的 Nyxuri</a> 独立维护。这个版本加入离线 Studio、方案迁移和新的 Shell 交互。</p>
+<a href=".github/previews/niri.webp"><img src=".github/previews/niri.webp" alt="Niri 会话中的月下渡船壁纸与快捷设置" width="95%" /></a>
 
 <p>
 <a href="https://nyxuri.pages.dev">官网</a> · <a href="https://www.bilibili.com/video/BV1c63n6dEEG">演示</a> · <a href="https://www.reddit.com/r/niri/comments/1vf53le/nyxniri_a_material_you_desktop_config_for_niri/">Reddit</a> · <a href="https://github.com/ech678/Nyxuri/wiki/Home-zh">Wiki</a>
@@ -102,7 +99,20 @@ NyxMellow 输入法皮肤、Fastfetch、Kitty、Starship、Greeter、Zed、壁�
 > [!WARNING]
 > `main` 分支正在激进开发。想要稳定的话，建议用最新的 [Release](https://github.com/ech678/Nyxuri/releases)。Nyxuri Shell 也远没完工，外观和架构都还会大改，暂不推荐日用。
 
-**从 AUR 安装（推荐）**
+**使用本仓库的版本**
+
+在已获得仓库访问权限的 Arch 系 Linux 电脑上，以普通用户运行以下命令。
+
+```bash
+git clone --depth 1 https://github.com/Genhutao/Nyxuri.git ~/Nyxuri
+cd ~/Nyxuri
+python3 -m nyxuri list
+./install.sh
+```
+
+只想先看看外观时，可在源码目录运行 `python3 -m nyxuri profile studio`。Windows 上用 `python`。打包或跨机复制请看[传输包说明](packaging/README.md)。
+
+**从 AUR 安装上游版本**
 
 ```bash
 paru -S nyxuri-git        # nyxuri 本体，不含桌面软件
@@ -127,7 +137,7 @@ cd nyxuri-git && makepkg -si
 
 </details>
 
-**从 Git 仓库安装（开发）**
+**其他上游安装方式**
 
 ```bash
 # 浅克隆：只拉最新快照；要完整历史去掉 --depth 1
@@ -152,6 +162,43 @@ nyxuri doctor                  # 看看哪里不对
 
 > [!NOTE]
 > 自己的修改放进名字带 `__custom__` 的文件或目录（比如 `__custom__.kdl`、`__custom__.conf`），或者写在 `monitor.kdl` 里。更新和切换形态都不会碰它们。
+
+## 在另一台电脑上配置桌面
+
+在源码目录用 Python 3.11 或更新版本运行下面的命令，生成一个能直接双击打开的离线文件。Windows 可把 `python3` 换成 `py`。
+
+```bash
+python3 -m nyxuri profile studio
+```
+
+![桌面外观、程序坞和壁纸的离线编辑器](.github/previews/studio.webp)
+
+打开 `Nyxuri-Studio.html`，选择壁纸并调整布局。点击预览里的状态区、时钟和程序坞首个图标，可试用快捷设置、通知和启动器。在插件库里查看依赖和目标路径。按 `/` 搜索，`Ctrl+Z` 撤销，`Ctrl+S` 导出。
+
+选择“整套”可得到 `Nyxuri-Desktop.zip`。将原始 ZIP 或解压出的 `studio-project.json` 拖入另一台电脑的 Studio，核对插件差异后即可继续编辑。
+
+在已安装 Nyxuri 的 Arch 系 Linux 上，进入解压目录，先检查插件和可能运行的安装脚本，再决定是否应用。
+
+```bash
+nyxuri profile plan nyxuri-profile.json
+nyxuri profile apply nyxuri-profile.json
+```
+
+- 想带走现有插件选择时，运行 `nyxuri profile export`。方案不包含个人配置文件、密钥、快照或第三方插件源码。目标主机需要已有对应插件。应用只启用或调整所选插件及其依赖，失败时会保留已完成项。
+- 方案省略的形态沿用目标机的选择。预览会列出启用时需要恢复的本机槽位。若某个槽位已有自定义文件，请先按提示备份并移出该路径，或保留原文件并取消本次变更。
+- 外观单独保存为 `80-studio.toml`。放入 `~/.config/nyxuri/conf.d/` 前，先备份同名文件。图形界面保存的 `overrides.toml` 优先。壁纸请在 Shell 设置中选择。
+- 浏览器中的草稿保存在本地。更换设备、清除浏览器数据或移动 HTML 前，请先导出。
+
+## 键盘操作
+
+| 位置 | 按键与用途 |
+| --- | --- |
+| 终端面板 | `Ctrl+P` 搜索并跳到插件、形态或操作 |
+| 启动器 | 输入 `=` 计算，`Alt+1…9` 选取结果，文件结果可用 `Ctrl+Enter` 定位、`Ctrl+Shift+C` 复制路径 |
+| 剪贴板 | `Ctrl+M` 多选文字，`Ctrl+,` 选择分隔符，`Enter` 按选取顺序合并复制，`Esc` 取消 |
+| 快速设置 | `Ctrl+E` 切换编辑，`Ctrl+方向键` 调整顺序，`Ctrl+Z` 撤销 |
+
+`Ctrl+H` 只遮住剪贴板面板里的内容，后台仍会记录新的复制操作。
 
 ## 文档
 

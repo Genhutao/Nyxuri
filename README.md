@@ -12,16 +12,13 @@
 <sub>Take it easy, build your own clean daily setup. ゆっくりしていってね！</sub></p>
 
 <p>
-<a href="https://github.com/ech678/Nyxuri/stargazers"><img height="22" src="https://m3-markdown-badges.vercel.app/stars/3/3/ech678/Nyxuri" alt="Stars" /></a>
-&nbsp;
 <a href="https://archlinux.org"><img height="22" src="https://ziadoua.github.io/m3-Markdown-Badges/badges/Arch/arch2.svg" alt="Arch Linux" /></a>
 &nbsp;
 <a href="LICENSE"><img height="22" src="https://ziadoua.github.io/m3-Markdown-Badges/badges/LicenceGPLv3/licencegplv33.svg" alt="GPL-3.0" /></a>
 </p>
 
-<a href="https://github.com/user-attachments/assets/579f8de9-4319-42de-a8a0-f3bfa23f8797">
-<img src="https://github.com/user-attachments/assets/579f8de9-4319-42de-a8a0-f3bfa23f8797" alt="Nyxuri Preview" title="Nyxuri + Noctalia — plugin panel and TUI" width="92%" />
-</a>
+<p>An independent version of <a href="https://github.com/ech678/Nyxuri">Nyxuri by Echoes678</a> with an offline Studio, portable profiles and updated shell controls.</p>
+<a href=".github/previews/niri.webp"><img src=".github/previews/niri.webp" alt="Quick settings and the Moon Ferry wallpaper in a Niri session" width="95%" /></a>
 
 <p>
 <a href="https://nyxuri.pages.dev">Website</a> · <a href="https://www.bilibili.com/video/BV1c63n6dEEG">Demo</a> · <a href="https://www.reddit.com/r/niri/comments/1vf53le/nyxniri_a_material_you_desktop_config_for_niri/">Reddit</a> · <a href="https://github.com/ech678/Nyxuri/wiki/Home">Wiki</a>
@@ -102,7 +99,20 @@ Still under heavy construction — a few bits from the new Quickshell-based shel
 > [!WARNING]
 > `main` moves fast right now. If you want something stable, use the latest [Release](https://github.com/ech678/Nyxuri/releases). Nyxuri Shell is far from finished, and both its look and structure will still change a lot, so don't daily-drive it yet.
 
-**From the AUR (Recommended)**
+**Use this version**
+
+On an Arch-based Linux machine with access to this repository, run these commands as a regular user.
+
+```bash
+git clone --depth 1 https://github.com/Genhutao/Nyxuri.git ~/Nyxuri
+cd ~/Nyxuri
+python3 -m nyxuri list
+./install.sh
+```
+
+To explore the design first, run `python3 -m nyxuri profile studio` in the source directory. Use `python` on Windows. See the [transfer bundle guide](packaging/README.md) to package the source for another computer.
+
+**Install the upstream version from the AUR**
 
 ```bash
 paru -S nyxuri-git        # the nyxuri tool itself, no desktop apps
@@ -127,7 +137,7 @@ cd nyxuri-git && makepkg -si
 
 </details>
 
-**From the Git repo (development)**
+**Other upstream installation methods**
 
 ```bash
 # Shallow clone: grabs only the latest snapshot; drop --depth 1 if you want full git history
@@ -152,6 +162,43 @@ nyxuri doctor                  # check what's off
 
 > [!NOTE]
 > Put your own tweaks in files or folders with `__custom__` in the name (like `__custom__.kdl` or `__custom__.conf`), or in `monitor.kdl`. Updates and form switches never touch them.
+
+## Prepare a desktop on another computer
+
+Run this in the source directory with Python 3.11 or newer. On Windows, use `py` in place of `python3`.
+
+```bash
+python3 -m nyxuri profile studio
+```
+
+![Desktop layout and wallpaper controls in the offline editor](.github/previews/studio.webp)
+
+Open `Nyxuri-Studio.html` in a browser. Choose a wallpaper and adjust the layout. Click the status area, clock or first dock icon to try quick settings, notifications or the launcher. Review plugin destinations and packages in the library. Press `/` to search, `Ctrl+Z` to undo and `Ctrl+S` to export.
+
+Choose **All** to download `Nyxuri-Desktop.zip`. Drop the original ZIP or the extracted `studio-project.json` into Studio on another device to review changes and continue editing.
+
+On an Arch-based Linux machine with Nyxuri installed, open the extracted directory and review the plugins and install hooks before applying the plan.
+
+```bash
+nyxuri profile plan nyxuri-profile.json
+nyxuri profile apply nyxuri-profile.json
+```
+
+- Run `nyxuri profile export` to transfer your existing plugin choices. The profile omits private configuration, credentials, snapshots and third-party source code. Plugins must be available locally. Applying a plan changes the selected plugins and their dependencies and keeps completed steps if a later step fails.
+- Omitted forms keep the destination machine's selections. The preview lists saved slot choices that will be restored. If a slot contains a custom file, back it up and move it aside before retrying, or leave it in place and cancel the change.
+- To use the appearance settings, place `80-studio.toml` in `~/.config/nyxuri/conf.d/`. Back up an existing file of the same name first. Matching values in the GUI's `overrides.toml` take priority. Choose the wallpaper in Shell settings.
+- Drafts stay in the local browser. Export before moving the HTML file or clearing browser data.
+
+## Keyboard controls
+
+| Surface | Actions |
+| --- | --- |
+| Terminal panel | `Ctrl+P` finds plugins, forms and actions |
+| Launcher | Start with `=` to calculate. Use `Alt+1…9` to choose a result, `Ctrl+Enter` to reveal a file and `Ctrl+Shift+C` to copy its path |
+| Clipboard | `Ctrl+M` selects text, `Ctrl+,` changes the separator, `Enter` copies in selection order and `Esc` cancels |
+| Quick settings | `Ctrl+E` toggles editing, `Ctrl+Arrow` reorders items and `Ctrl+Z` undoes the edit |
+
+`Ctrl+H` conceals clipboard contents on screen. New copies are still recorded.
 
 ## Documentation
 
