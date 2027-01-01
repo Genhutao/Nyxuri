@@ -1,5 +1,10 @@
 Nyxuri · Windows
 
+Windows 伴侣和离线 Studio 均采用 GPL-3.0-only，全文见 LICENSE。
+Windows companion and offline Studio are licensed under GPL-3.0-only. See LICENSE.
+源码 / Source code  https://github.com/Genhutao/Nyxuri
+第三方声明 / Third-party notices  NOTICE.txt · WebView2-LICENSE.txt
+
 完整解压后双击 Nyxuri.exe。请把 runtimes 子目录和 DLL 保留在原来的位置。
 建议 Windows 10/11、.NET Framework 4.8 和 Microsoft Edge WebView2 运行时。
 这份本地生成的程序未作发布者签名。请先核对来源与校验清单，保留系统的安全提示。

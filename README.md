@@ -269,7 +269,9 @@ And everyone who has contributed:
 
 ## License
 
-Nyxuri is licensed under [GPL-3.0-only](LICENSE). Third-party attributions and license texts for Nyxuri Shell live in [shell/LICENSE](shell/LICENSE). The bundled wallpaper `plugins/wallpapers/lawson_fuji.webp` is sourced from Wallhaven and is outside the code license.
+Nyxuri is licensed under [GPL-3.0-only](LICENSE), version 3 of the GNU General Public License only. The same license covers all original contributions to this fork, including Shell changes, offline Studio, the Windows companion, tools, documentation and original artwork.
+
+Third-party code and assets retain their respective licenses and attributions. See the [Shell notices](shell/LICENSE) and [Studio artwork credits](nyxuri/studio/NOTICE.txt). The bundled wallpaper `plugins/wallpapers/lawson_fuji.webp` comes from Wallhaven and is outside the project license.
 
 <details>
 <summary>The little secret behind the name</summary>

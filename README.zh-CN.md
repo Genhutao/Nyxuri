@@ -269,7 +269,9 @@ nyxuri profile apply nyxuri-profile.json
 
 ## 许可证
 
-本项目使用 [GPL-3.0-only](LICENSE)。Nyxuri Shell 的第三方归属与协议原文统一放在 [shell/LICENSE](shell/LICENSE)。随仓壁纸 `plugins/wallpapers/lawson_fuji.webp` 来自 Wallhaven，不包含在代码许可证范围内。
+Nyxuri 整体采用 [GPL-3.0-only](LICENSE)，仅适用 GNU 通用公共许可证第 3 版。本分支的全部原创内容也采用同一许可，包括 Shell 改动、离线 Studio、Windows 伴侣、工具、文档和原创素材。
+
+第三方代码和素材保留各自的许可与署名。详见 [Shell 第三方声明](shell/LICENSE) 和 [Studio 素材声明](nyxuri/studio/NOTICE.txt)。随仓壁纸 `plugins/wallpapers/lawson_fuji.webp` 来自 Wallhaven，不包含在项目许可范围内。
 
 <details>
 <summary>名字的小秘密</summary>
