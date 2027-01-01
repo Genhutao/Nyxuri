@@ -16,6 +16,10 @@ Item {
     property int navigationDepth: 0
     property bool presentationActive: false
     property bool animationsEnabled: true
+    property bool vertical: false
+    property var retiringLayer: null
+    readonly property real turnProgress: surface.signedProgress
+    readonly property real turnMix: surface.mix
     property bool asynchronous: true
     property bool holdPresentation: false
     property Component headerComponent: null
@@ -42,11 +46,19 @@ Item {
             && layer.searchAnchorOwner === (root.owner || root.contextOwner());
     }
 
+    function releaseRetiring() {
+        const old = root.retiringLayer;
+        root.retiringLayer = null;
+        if (old)
+            old.destroy();
+    }
+
     function dropCurrent() {
+        surface.settle();
+        root.releaseRetiring();
         const previous = currentLayer;
         currentLayer = null;
         if (previous) {
-            previous.active = false;
             previous.destroy();
         }
     }
@@ -70,9 +82,11 @@ Item {
             dropCurrent();
             return;
         }
-        if (root.matches(currentLayer))
+        if (root.matches(currentLayer)) {
+            surface.settle();
             return;
-        const next = pageComponent.createObject(root, {
+        }
+        const next = pageComponent.createObject(stage, {
             route: root.route,
             navigationDepth: root.navigationDepth,
             header: root.headerComponent,
@@ -81,6 +95,8 @@ Item {
         if (!next)
             return;
         pendingLayer = next;
+        if (root.asynchronous && currentLayer && !root.holdPresentation)
+            surface.prepare(root.directionFor(next));
         next.load(source);
     }
 
@@ -91,35 +107,37 @@ Item {
 
     onHoldPresentationChanged: flushPending()
 
+    function directionFor(nextLayer) {
+        const delta = nextLayer.navigationDepth - currentLayer.navigationDepth;
+        const reading = !root.vertical && root.LayoutMirroring.enabled ? -1 : 1;
+        return (Math.sign(delta) || 1) * reading;
+    }
+
     function present(nextLayer) {
-        if (pendingLayer !== nextLayer || !root.matches(nextLayer))
-            return;
-        if (root.holdPresentation)
+        if (!nextLayer || pendingLayer !== nextLayer || !root.matches(nextLayer) || root.holdPresentation)
             return;
         const previous = currentLayer;
-        // Peers fade in place; deeper routes and back navigation share an axis.
-        // With animationsEnabled false the host swaps instantly — an owning
-        // window can drive its own container-level transition instead.
-        const direction = previous ? Math.sign(nextLayer.navigationDepth - previous.navigationDepth) : 0;
-        const readingDirection = root.LayoutMirroring.enabled ? -1 : 1;
-        nextLayer.enterOffset = direction * readingDirection * M3Tokens.dp(30);
-        nextLayer.animate = previous !== null && root.animationsEnabled;
+        if (!previous || !surface.canTurn) {
+            root.commitPage(nextLayer);
+            return;
+        }
+        // Continue from the live lead-in only when the destination is ready.
+        surface.exchange(root.directionFor(nextLayer), () => root.commitPage(nextLayer));
+    }
+
+    function commitPage(nextLayer) {
+        // Another request may have replaced the object captured at takeoff.
+        if (!nextLayer || pendingLayer !== nextLayer || !root.matches(nextLayer) || root.holdPresentation)
+            return;
+        root.releaseRetiring();
+        const previous = currentLayer;
+        if (previous && surface.mix < 1)
+            root.retiringLayer = previous;
         currentLayer = nextLayer;
         pendingLayer = null;
+        if (previous && !root.retiringLayer)
+            previous.destroy();
         loaded();
-        nextLayer.active = true;
-        if (nextLayer.animate)
-            nextLayer.arrive((direction || 1) * readingDirection);
-        if (previous) {
-            previous.exitOffset = -direction * readingDirection * M3Tokens.dp(30);
-            previous.animate = root.animationsEnabled;
-            if (previous.animate)
-                previous.depart((direction || 1) * readingDirection);
-            previous.retired = true;
-            previous.active = false;
-            if (!previous.visible)
-                previous.destroy();
-        }
     }
 
     onRouteChanged: Qt.callLater(root.loadPage)
@@ -135,6 +153,20 @@ Item {
             Qt.callLater(root.loadPage);
     }
     clip: true
+
+    PageDepth {
+        id: surface
+        anchors.fill: parent
+        vertical: root.vertical
+        strength: root.vertical ? 1 : 0.82
+        motionEnabled: root.presentationActive && root.animationsEnabled
+        onMixChanged: if (mix === 1) root.releaseRetiring()
+
+        Item {
+            id: stage
+            anchors.fill: parent
+        }
+    }
 
     Loader {
         active: root.failed
@@ -172,21 +204,15 @@ Item {
     Component {
         id: pageComponent
 
-        PageDepth {
+        PageSlice {
             id: pageLayer
-
-            strength: 0.82
-            motionEnabled: root.presentationActive && pageLayer.animate
 
             required property string route
             required property int navigationDepth
             property string searchAnchorOwner: ""
-            property bool active: false
-            property bool animate: false
-            property real enterOffset: 0
-            property real exitOffset: 0
+            readonly property bool active: root.currentLayer === pageLayer
+            readonly property bool retired: root.retiringLayer === pageLayer
             property Component header
-            property bool retired: false
             property bool loadedReady: false
             readonly property bool failed: loader.status === Loader.Error
             readonly property var page: loader.item
@@ -197,32 +223,13 @@ Item {
                 loader.source = url;
             }
 
-            // Animate visual properties only; page geometry stays fixed.
-            width: root.width
-            height: root.height
-            enabled: active
-            visible: active || opacity > 0
-            opacity: active ? 1 : 0
-            x: active ? 0 : (retired ? exitOffset : enterOffset)
+            anchors.fill: parent
+            enabled: active && root.ready
+            visible: active || retired
+            fromEnd: retired ? !surface.forward : surface.forward
+            vertical: root.vertical
+            portion: active ? (root.retiringLayer ? surface.mix : 1) : (retired ? 1 - surface.mix : 0)
             z: active ? 1 : 0
-
-            Behavior on opacity {
-                enabled: root.presentationActive && pageLayer.animate
-                M3.EffectsAnim {
-                    speed: M3Motion.normal
-                }
-            }
-
-            Behavior on x {
-                enabled: root.presentationActive && pageLayer.animate
-                M3.SpatialAnim {
-                    speed: M3Motion.normal
-                }
-            }
-            onVisibleChanged: {
-                if (retired && !visible)
-                    destroy();
-            }
 
             Loader {
                 id: headerLoader

@@ -23,9 +23,6 @@ FloatingWindow {
 
     property bool _wasShown: false
     property int currentPage: 0
-    property int _lastPage: 0
-    property real _animOffset: 0
-    property bool _switchingPage: false
     property bool compactShowDetail: false
     property real _detailProgress: 0
     property string pendingPageSection: ""
@@ -62,7 +59,7 @@ FloatingWindow {
     // A loaded page that renders its own NexusPageBase title owns the header;
     // the interim route-title shim hides.
     readonly property bool pageRendersTitle: pageLoader.item && pageLoader.item.rendersPageTitle === true
-        && (pageLoader.ready || fadeOutAnim.running)
+
 
     onPagesChanged: {
         if (!root._wasShown)
@@ -93,7 +90,6 @@ FloatingWindow {
             pageLoader.owner = "";
             pageLoader.source = "";
         }
-        root._lastPage = root.currentPage;
     }
 
     function rememberPage(id) {
@@ -231,14 +227,7 @@ FloatingWindow {
     }
 
     function showWindow() {
-        fadeOutAnim.stop();
-        switchAnim.stop();
         paneSlideAnim.stop();
-        pageContainer.reset();
-        root._switchingPage = false;
-        pageLoader.holdPresentation = false;
-        pageContainer.opacity = 1;
-        pageSlideTranslate.y = 0;
         if (!root._wasShown)
             root._setCompactDetail(root.isSinglePane && root._historyIndex >= 0, false);
         root._detailProgress = root.isSinglePane && root.compactShowDetail ? 1 : 0;
@@ -247,30 +236,16 @@ FloatingWindow {
             root.updatePageSource();
             root.applyPendingPageSection();
         }
-        root._lastPage = root.currentPage;
         root._wasShown = true;
         root.visible = true;
     }
 
     function hideWindow() {
         if (root.visible) {
-            fadeOutAnim.stop();
-            switchAnim.stop();
-            root._switchingPage = false;
-            pageLoader.holdPresentation = false;
+            paneSlideAnim.stop();
             root.closeChildWindows();
             root.visible = false;
         }
-    }
-
-    function _maybeStartFadeIn() {
-        if (!root._switchingPage || pageLoader.holdPresentation || fadeOutAnim.running || (!pageLoader.ready && !pageLoader.failed))
-            return;
-        root._switchingPage = false;
-        pageSlideTranslate.y = root._animOffset;
-        switchAnim.restart();
-        if (!paneSlideAnim.running)
-            pageContainer.arrive(root._animOffset);
     }
 
     function toggleWindow() {
@@ -345,8 +320,6 @@ FloatingWindow {
             SettingsSearch.searchError = "";
         }
         const changing = pageLoader.route !== next.id;
-        const animate = changing && root.visible && root._wasShown && root.detailActive
-            && pageLoader.item && M3Motion.enabled && !M3Motion.reducedMotion;
         if (changing) {
             root.closeChildWindows();
             root.searchLeaf = null;
@@ -359,28 +332,7 @@ FloatingWindow {
         if (!root._wasShown)
             return true;
 
-        if (animate) {
-            fadeOutAnim.stop();
-            switchAnim.stop();
-            root._animOffset = M3Tokens.spacing.large * (root.currentPage > root._lastPage ? 1 : -1);
-            root._switchingPage = true;
-            pageLoader.holdPresentation = true;
-        } else if (changing) {
-            fadeOutAnim.stop();
-            switchAnim.stop();
-            pageContainer.reset();
-            root._switchingPage = false;
-            pageLoader.holdPresentation = false;
-            pageContainer.opacity = 1;
-            pageSlideTranslate.y = 0;
-        }
         root.updatePageSource();
-        if (animate) {
-            fadeOutAnim.restart();
-            if (!paneSlideAnim.running)
-                pageContainer.depart(root._animOffset);
-        }
-        root._lastPage = root.currentPage;
         root.applyPendingPageSection();
         SettingsSearch.retrySearch();
         return true;
@@ -565,7 +517,7 @@ FloatingWindow {
         PageDepth {
             id: detailPane
 
-            position: root.isSinglePane && paneSlideAnim.running ? 1 - root._detailProgress : 0
+            position: root.isSinglePane ? M3Motion.revealDepth(root._detailProgress) : 0
 
             x: root.isSinglePane ? ((1 - root._detailProgress) * focusBoundary.width) : navZone.width
             anchors.top: parent.top
@@ -742,35 +694,30 @@ FloatingWindow {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
 
-                        PageDepth {
+                        Item {
                             id: pageContainer
-                            vertical: true
 
-                            // The outgoing page is paint-only during its fade. Never
-                            // let a click edit the previous route while loading.
+                            // Keep showing the current page while the next one loads.
+                            // Only an active, matching route may receive input.
                             enabled: pageLoader.ready || pageLoader.failed
-                            visible: enabled || fadeOutAnim.running
+                            visible: enabled || !!pageLoader.item
                             anchors.fill: parent
-                            transform: Translate {
-                                id: pageSlideTranslate
-                                y: 0
-                            }
 
                             SettingsPageHost {
                                 id: pageLoader
 
                                 anchors.fill: parent
-                                animationsEnabled: false
+                                vertical: true
+                                navigationDepth: root.currentPage
+                                animationsEnabled: !paneSlideAnim.running
                                 asynchronous: true
 
                                 property var parentModal: root
 
                                 presentationActive: root.visible && root.detailActive
                                 onFailedChanged: {
-                                    if (failed) {
+                                    if (failed)
                                         SettingsSearch.retrySearch();
-                                        root._maybeStartFadeIn();
-                                    }
                                 }
                                 onLoaded: {
                                     if (item && "parentModal" in item)
@@ -788,7 +735,6 @@ FloatingWindow {
 
                                     root.applyPendingPageSection();
                                     SettingsSearch.retrySearch();
-                                    root._maybeStartFadeIn();
                                 }
                             }
 
@@ -807,16 +753,17 @@ FloatingWindow {
                             }
                         }
 
-                        // Keep the first frame cheap and the normal fade uninterrupted.
-                        // A slow plugin gets feedback even while its container is faded.
+                        // Show slow-loading feedback without erasing the outgoing page.
                         Loader {
                             id: pageFeedback
 
                             readonly property bool waiting: pageLoader.presentationActive && pageLoader.source.toString().length > 0
-                                && !pageLoader.ready && !pageLoader.failed
+                                && !pageLoader.ready && !pageLoader.failed && !pageLoader.pendingLayer?.loadedReady
                             property bool delayed: false
+                            readonly property bool compact: !!pageLoader.item
 
-                            anchors.centerIn: parent
+                            x: compact ? parent.width - width : (parent.width - width) / 2
+                            y: compact ? -M3Tokens.spacing.small : (parent.height - height) / 2
                             active: waiting && delayed
                             onWaitingChanged: {
                                 if (!waiting)
@@ -835,10 +782,13 @@ FloatingWindow {
                                 M3.LoadingIndicator {
                                     Layout.alignment: Qt.AlignHCenter
                                     accessibleName: I18n.tr("Loading")
+                                    size: M3Tokens.dp(pageFeedback.compact ? 24 : 48)
+                                    contained: pageFeedback.compact
                                 }
 
                                 StyledText {
                                     Layout.alignment: Qt.AlignHCenter
+                                    visible: !pageFeedback.compact
                                     text: I18n.tr("Loading…")
                                     font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyMedium.size)
                                     color: M3Tokens.color.m3onSurfaceVariant
@@ -853,41 +803,9 @@ FloatingWindow {
 
     M3.EffectsAnim {
         id: paneSlideAnim
-        speed: M3Motion.fast
         target: root
         property: "_detailProgress"
-    }
-
-    M3.EffectsAnim {
-        id: fadeOutAnim
-        speed: M3Motion.fast
-        target: pageContainer
-        property: "opacity"
-        to: 0
-        onFinished: {
-            pageContainer.reset();
-            pageLoader.holdPresentation = false;
-            root.updatePageSource();
-            root._maybeStartFadeIn();
-        }
-    }
-
-    ParallelAnimation {
-        id: switchAnim
-
-        M3.EffectsAnim {
-            speed: M3Motion.fast
-            target: pageContainer
-            property: "opacity"
-            to: 1
-        }
-
-        M3.SpatialAnim {
-            schemeOverride: "standard"
-            speed: M3Motion.fast
-            target: pageSlideTranslate
-            property: "y"
-            to: 0
-        }
+        duration: M3Motion.scaledDuration(M3Motion.spatialSpec(M3Motion.fast).duration)
+        easing.bezierCurve: M3Motion.smoothContact
     }
 }

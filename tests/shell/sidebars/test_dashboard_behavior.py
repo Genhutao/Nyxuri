@@ -31,7 +31,35 @@ class DashboardBehaviorTest(unittest.TestCase):
                 cwd=env.home,
                 env={**os.environ, "TZ": timezone},
             )
+        self.assertEqual(result.args, ["node", "-"])
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_live_tab_handoff_and_retirement(self):
+        dashboard = DASHBOARD / "DashboardSidebar.qml"
+        methods = "\n".join(_fn_source(dashboard, name) for name in ("commitView", "ink", "retains"))
+        self.execute(methods + """
+const root = {contentRetained: true, activeView: "info", requestedView: "tools", retiringView: "", retains};
+const viewHost = {mix: 1};
+assert.deepEqual([ink("info"), ink("tools"), ink("weather")], [1, 0, 0]);
+viewHost.mix = 0;
+commitView();
+assert.equal(root.activeView, "tools");
+assert.deepEqual([ink("info"), ink("tools"), ink("weather")], [1, 0, 0]);
+root.requestedView = "weather";
+for (const t of [0.12, 0.38, 0.77, 1]) {
+    viewHost.mix = t;
+    assert.deepEqual([ink("info"), ink("tools"), ink("weather")], [1 - t, t, 0]);
+}
+assert(!retains("info"));
+commitView();
+assert.deepEqual([ink("info"), ink("tools"), ink("weather")], [0, 0, 1]);
+viewHost.mix = 0.32;
+root.requestedView = "info";
+commitView();
+assert(retains("weather"));
+root.contentRetained = false;
+assert(!retains("weather"));
+""")
 
     def test_visible_notifications_preserve_identity_and_recent_limit(self):
         self.execute((INBOX / "InboxNavigation.js").read_text(encoding="utf-8") + """

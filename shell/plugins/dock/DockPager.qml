@@ -158,12 +158,16 @@ Item {
             }
         }
     }
-    property real turn: 0
+    readonly property bool turning: settle.running
+    readonly property real turn: M3Motion.turnPose(turnPhase, initialTurn, turnTarget)
+    property real initialTurn: 0
+    property real turnTarget: 1
+    property real turnPhase: 1
     readonly property bool animate: M3Motion.travelEnabled && M3Motion.activeFor(root)
     onCountChanged: if (index >= count) index = count - 1
     onAnimateChanged: if (!root.animate && settle) {
         settle.stop();
-        root.turn = 0;
+        root.turnPhase = 1;
     }
 
     function revealKey(key) {
@@ -181,7 +185,9 @@ Item {
         root.owner.dropTargetIndex = -1;
         if (root.animate) {
             settle.stop();
-            root.turn = by > 0 ? 1 : -1;
+            root.initialTurn = root.turn;
+            root.turnTarget = by > 0 ? 1 : -1;
+            root.turnPhase = 0;
             settle.start();
         }
         return true;
@@ -189,13 +195,14 @@ Item {
 
     // Only the icon artwork turns. Arrows, app buttons and popup anchors
     // remain aligned to their real click and touch coordinates.
-    M3.SpatialAnim {
+    M3.EffectsAnim {
         id: settle
         target: root
-        property: "turn"
-        speed: M3Motion.fast
-        schemeOverride: "standard"
-        to: 0
+        property: "turnPhase"
+        duration: M3Motion.scaledDuration(M3Motion.spatialSpec(M3Motion.fast).duration)
+        easing.bezierCurve: M3Motion.linearClock
+        from: 0
+        to: 1
     }
 
     WheelHandler {

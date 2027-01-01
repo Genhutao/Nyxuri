@@ -13,7 +13,14 @@ PageDepth {
 
     strength: 0.78
     radius: root.style.resultRadius
-    motionEnabled: root.presented && root.animationsEnabled
+    // A close can interrupt a mode turn. Let the live tilt finish under
+    // the window fade, without switching to a second angle mid-flight.
+    motionEnabled: root.presented || root.reveal > 0 || root._modeInFlight
+    property real reveal: 0
+    property bool _modeInFlight: false
+    position: root._modeInFlight ? 0 : root.reveal
+    onBusyChanged: if (root.busy || root.animationsEnabled) root._modeInFlight = root.busy
+    onAnimationsEnabledChanged: if (root.animationsEnabled) root._modeInFlight = root.busy
     property string _lastMode: ""
 
     required property SpotlightStyle style
@@ -35,7 +42,7 @@ PageDepth {
     property bool wallpaperHasMore: false
     property bool appsHaveMore: false
     property real availableHeight: 100000
-    property real contentOpacity: 1
+    readonly property real contentOpacity: 1 - 0.22 * root.progress
     property real targetWidth: width
     property bool animationsEnabled: true
     property bool presented: true
@@ -116,22 +123,16 @@ PageDepth {
         }
     }
 
+    // A mode change hands the keyboard to its new provider synchronously.
+    // Keep the shared panel readable while its live surface turns and never
+    // restart an in-flight handoff from a blank frame.
     onModeChanged: {
-        contentFade.stop();
-        const animate = root.animationsEnabled && M3Motion.activeFor(root);
-        root.contentOpacity = animate ? 0 : 1;
-        if (animate)
-            contentFade.restart();
-        if (animate && root.presented && root.expanded && root._lastMode)
-            root.arrive(root.mode === "search" || root.mode === "apps" ? -1 : 1);
+        const previous = root._lastMode;
         root._lastMode = root.mode;
-    }
-
-    onPresentedChanged: {
-        if (!root.presented) {
-            contentFade.stop();
-            root.contentOpacity = 1;
-        }
+        if (!previous || !root.animationsEnabled || !root.presented || !root.expanded || root.modalActive)
+            return;
+        const order = ["search", "apps", "wallpapers", "files", "commands", "settings", "actions", "calculator", "slash"];
+        root.arrive(order.indexOf(root.mode) < order.indexOf(previous) ? -1 : 1);
     }
 
     ResultArrival {
@@ -155,17 +156,9 @@ PageDepth {
         return searchResults.navigationIndex(direction);
     }
 
-    M3.EffectsAnim {
-        id: contentFade
-        speed: M3Motion.normal
-        target: root
-        property: "contentOpacity"
-        from: 0
-        to: 1
-    }
-
     Item {
         id: panelBlurRegion
+        opacity: root.raised ? 0 : 1
         anchors.fill: parent
         anchors.margins: root.style.blurEdgeInset
         property real radius: Math.max(0, root.style.resultRadius - root.style.blurEdgeInset)

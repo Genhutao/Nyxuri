@@ -909,6 +909,7 @@ PanelWindow {
                 width: targetWidth
                 animationsEnabled: root.windowPhase === "open"
                 presented: root.windowPhase === "opening" || root.windowPhase === "open"
+                reveal: M3Motion.revealDepth(root.windowProgress)
 
                 style: root.launcherStyle
                 mode: session.slashDraft ? "slash" : root.calculating ? "calculator" : root.mode

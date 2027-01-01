@@ -295,3 +295,48 @@ console.log(JSON.stringify({ok:true}));
         runner.assert_called_once_with(argv, input=script, text=True, capture_output=True,
                                       check=True, timeout=10, cwd=self.env.home)
         self.assertEqual(json.loads(out.stdout), {"ok": True})
+
+    def test_mode_handoff_reverses_without_resetting_content_or_grabbing_input(self):
+        panel = (WINDOW.parent / "SpotlightResultsPanel.qml").read_text(encoding="utf-8")
+        script = """
+const assert = require("node:assert/strict");
+const turns = [];
+const root = {mode:"apps", _lastMode:"", animationsEnabled:true, expanded:true,
+    presented:true, modalActive:false, arrive(direction){turns.push(direction)}};
+"""
+        script += "function changed() " + block(panel, "onModeChanged:") + "\n"
+        for field in ("contentOpacity", "position"):
+            value = re.search(r"^\s*(?:readonly property real )?" + field + r":\s*(.+)$", panel, re.M).group(1)
+            script += "function " + field + "() { return " + value + "; }\n"
+        script += "function onBusyChanged() { " + re.search(r"onBusyChanged: (.+)", panel).group(1) + " }\n"
+        script += """
+root.progress = 0;
+changed();
+assert.deepEqual(turns, []);
+assert.equal(contentOpacity(), 1);
+root.mode = "wallpapers"; changed();
+root.progress = .47;
+const before = contentOpacity();
+root.mode = "files"; changed();
+root.mode = "wallpapers"; changed();
+assert.deepEqual(turns, [1, 1, -1]);
+assert.equal(contentOpacity(), before);
+assert.ok(before > 0 && before < 1);
+root.busy = true; onBusyChanged();
+root.animationsEnabled = false; root.presented = false;
+root.reveal = .82;
+assert.equal(position(), 0);
+root.busy = false; onBusyChanged();
+assert.equal(position(), 0);
+root.mode = "apps"; changed();
+assert.equal(turns.length, 3);
+root.animationsEnabled = true; onBusyChanged();
+assert.equal(position(), root.reveal);
+root.progress = 0;
+assert.equal(contentOpacity(), 1);
+"""
+        argv = ["node", "-"]
+        result = subprocess.run(argv, input=script, text=True, capture_output=True,
+                                timeout=10, cwd=self.env.home)
+        self.assertEqual(result.args, ["node", "-"])
+        self.assertEqual(result.returncode, 0, result.stderr)

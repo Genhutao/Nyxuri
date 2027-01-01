@@ -219,7 +219,6 @@ Item {
     // 1. Detached Primary Quick Settings card (top)
     FloatingCardSurface {
         id: primarySurface
-        presentDepth: root.panelPresented && revealController.open
         pull: grip.fraction
 
         active: root.panelPresented
@@ -252,7 +251,6 @@ Item {
     // 2. Detached Subview card (opened between primarySurface and mediaSurface)
     FloatingCardSurface {
         id: secondarySurface
-        presentDepth: active && revealController.open
         pull: grip.fraction
 
         active: root.panelPresented && root.hasSubView && root.secondaryHeight > 0
@@ -291,7 +289,6 @@ Item {
     FloatingCardSurface {
         id: mediaSurface
 
-        presentDepth: active && revealController.open
         pull: grip.fraction
         active: root.panelPresented && !!root.mediaCard
         enabled: root.contentOperational

@@ -71,8 +71,19 @@ ColumnLayout {
         }
     }
 
-    function presentTab(direction) {
-        viewport.arrive(root.LayoutMirroring.enabled ? -direction : direction);
+    readonly property real tabMix: viewport.mix
+    readonly property bool tabForward: viewport.forward
+
+    function presentTab(direction, commit) {
+        viewport.exchange(root.LayoutMirroring.enabled ? -direction : direction, commit);
+    }
+
+    function settleTab() {
+        viewport.settle();
+    }
+
+    function finishTab() {
+        viewport.reset();
     }
 
     PageDepth {

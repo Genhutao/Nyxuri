@@ -16,7 +16,6 @@ Item {
     property real spatialProgress: root.revealProgress
     property real effectsProgress: root.revealProgress
     property int staggerIndex: 0
-    property bool presentDepth: false
     property real pull: 0
     property bool defocusEnabled: false
     property real uiScale: 1
@@ -59,10 +58,10 @@ Item {
     DepthTransition {
         id: relief
         anchors.fill: parent
-        open: root.presentDepth
+        open: false
+        driven: M3Motion.revealDepth(root.animOpacity, root.pull)
         edge: root.onLeft ? "left" : "right"
         intensity: 0.96
-        pull: root.pull
         radius: root.cardRadius
         opacity: root.animOpacity
         scale: root.animScale

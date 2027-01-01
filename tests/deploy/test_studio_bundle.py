@@ -212,7 +212,8 @@ assert.equal(blits.length,3);
         env = self.enterContext(TempEnv())
         self.run_studio(env, r"""
 const window={scrollTo(){},addEventListener(){},scrollY:0};
-const getComputedStyle=()=>({position:"static"});
+let position="static";
+const getComputedStyle=()=>({position});
 const variables=new Map(), turns=[], painted=[], listeners={};
 let deadline;
 const setTimeout=fn=>{deadline=fn;return 1};
@@ -231,6 +232,7 @@ document.startViewTransition=apply=>{
 ui=makeSkin("atelier","light");
 render=()=>painted.push(page);
 navigate("store",true);
+assert.deepEqual([variables.get("--turn-x"),variables.get("--turn-y")],[1,0]);
 navigate("library",true);
 turns[0].apply(); // A skipped transition still runs its update callback.
 assert.deepEqual(painted,[]);
@@ -244,6 +246,7 @@ assert.deepEqual(painted,["library"]);
 assert.equal(variables.size,0);
 assert.equal(document.documentElement.dataset.turn,undefined);
 navigate("store",true);
+assert.deepEqual([variables.get("--turn-x"),variables.get("--turn-y")],[-1,0]);
 navigate("keys");
 turns[2].apply();
 assert.deepEqual(painted,["library","keys"]);
@@ -263,7 +266,9 @@ assert.equal(turns.length,3);
 assert.equal(page,"library");
 assert.equal(variables.size,0);
 ui.reduced=false;
+position="fixed";
 navigate("store",true);
+assert.deepEqual([variables.get("--turn-x"),variables.get("--turn-y")],[0,-1]);
 deadline(); // The compositor never supplies its first frame.
 assert.equal(page,"store");
 assert.equal(document.documentElement.dataset.turn,undefined);
@@ -271,6 +276,11 @@ assert.equal(variables.size,0);
 const count=painted.length;
 turns[3].apply();
 assert.equal(painted.length,count);
+delete document.startViewTransition;
+navigate("keys",true);
+assert.equal(page,"keys");
+assert.equal(document.documentElement.dataset.turn,undefined);
+assert.equal(variables.size,0);
 """)
 
     def test_local_motion_deep_link_mounts_before_lift(self):

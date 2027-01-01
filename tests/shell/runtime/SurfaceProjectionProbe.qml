@@ -120,7 +120,20 @@ Window {
         running: true
         repeat: true
         interval: 25
+        property bool dispatching: false
+        property bool sawTurn: false
+        // QtTest dispatches nested events while simulating pointer actions.
         onTriggered: {
+            if (dispatching)
+                return;
+            dispatching = true;
+            try {
+                advance();
+            } finally {
+                dispatching = false;
+            }
+        }
+        function advance() {
             const center = find(dock, "appKey", "C");
             const left = find(find(dock, "appKey", "B"), "inclination");
             const right = find(find(dock, "appKey", "D"), "inclination");
@@ -286,18 +299,20 @@ Window {
                 if (!pager || dock.width > dock.availableSpan || pager.count !== 3 || pager.index !== 0) return Qt.exit(50);
                 const forward = find(pager, "forward", true);
                 win.click(forward, forward.width / 2, forward.height / 2);
-                if (pager.index !== 1 || !pager.turn || !dock.pageTurn) return Qt.exit(51);
+                if (pager.index !== 1 || !pager.turning || Math.abs(dock.pageTurn) > 0.25) return Qt.exit(51);
                 break;
             case 18:
-                if (!center || dock.pageTurn) return;
+                if (dock.pageTurn > 0) sawTurn = true;
+                if (!center || find(dock, "pages").turning) return;
+                if (!sawTurn || dock.pageTurn !== 0) return Qt.exit(68);
                 if (current.inclination !== 0) return Qt.exit(52);
                 win.click(center, center.width / 2, center.height / 2);
                 if (DockService.launched !== "C") return Qt.exit(53);
                 const last = find(dock, "pages");
                 last.step(1);
-                if (last.index !== 2 || !last.turn) return Qt.exit(54);
+                if (last.index !== 2 || !last.turning || last.turn !== 0) return Qt.exit(54);
                 Appearance.lowPower = true;
-                if (last.turn || dock.pageTurn || dock.engagement) return Qt.exit(55);
+                if (last.turning || last.turn || dock.pageTurn || dock.engagement) return Qt.exit(55);
                 break;
             case 19:
                 const tail = find(dock, "appKey", "E");

@@ -197,7 +197,11 @@ class TestThemePageRebuild(unittest.TestCase):
     def test_direct_navigation_loads_only_the_requested_controls(self):
         source = _read("ThemePage.qml")
         for tab in ("styles", "spatial", "colors", "surfaces", "desktop"):
-            self.assertIn(f'active: root._ready && root.activeTab === "{tab}"', source)
+            self.assertIn(f'key: "{tab}"', source)
+        self.assertIn('active: root._ready && (root.activeTab === tab.key || root._outgoingTab === tab.key || tab.preparing)', source)
+        self.assertIn('enabled: root.activeTab === key', source)
+        self.assertIn('onTabMixChanged: if (tabMix === 1) root._outgoingTab = ""', source)
+        self.assertIn('root.showTab(nextTab, true)', source)
         self.assertIn('if (desktopTab.active) IconThemeService.ensureAvailableThemes()', source)
         self.assertIn('Qt.callLater(root.revealTab)', source)
         self.assertIn("M3Motion.detailActiveFor(themeCard)", source)

@@ -149,8 +149,8 @@ class TestWindowShellIsReskinnedNotRewired(unittest.TestCase):
     def test_route_title_responds_to_the_current_route(self):
         source = _read("ControlCenterWindow.qml")
         self.assertIn("M3Tokens.type.baseline.titleLarge", source)
-        self.assertIn("fadeOutAnim", source)
-        self.assertIn("switchAnim", source)
+        self.assertIn("visible: enabled || !!pageLoader.item", source)
+        self.assertNotIn("fadeOutAnim", source)
         self.assertIn("SettingsPageHost {", source)
 
     def test_route_title_shim_steps_aside_for_self_titled_pages(self):
@@ -161,18 +161,16 @@ class TestWindowShellIsReskinnedNotRewired(unittest.TestCase):
 
     def test_switch_animation_is_direction_aware_and_container_level(self):
         source = _read("ControlCenterWindow.qml")
-        self.assertIn("animationsEnabled: false", source,
-                      "the host swaps layers instantly; the container animates")
-        self.assertIn("asynchronous: true", source,
-                      "next page incubates in parallel during fade-out")
-        self.assertIn("pageLoader.holdPresentation = true", source)
-        self.assertIn("id: fadeOutAnim", source)
-        self.assertIn("id: switchAnim", source)
-        self.assertIn("pageSlideTranslate", source)
-        self.assertIn('schemeOverride: "standard"', source,
-                      "common page transitions stay non-bouncy per M3 transitions.md")
-        self.assertIn("M3.EffectsAnim {", source)
-        self.assertIn("M3.SpatialAnim {", source)
+        self.assertIn("animationsEnabled: !paneSlideAnim.running", source)
+        self.assertIn("asynchronous: true", source)
+        self.assertIn("navigationDepth: root.currentPage", source)
+        self.assertIn("M3Motion.revealDepth(root._detailProgress)", source)
+        host = _read("SettingsPageHost.qml")
+        self.assertIn("surface.exchange(", host)
+        self.assertIn("nextLayer.navigationDepth - currentLayer.navigationDepth", host)
+        self.assertIn("enabled: active && root.ready", host)
+        self.assertIn("onMixChanged: if (mix === 1) root.releaseRetiring()", host)
+        self.assertNotIn("Behavior on opacity", host, "only one timeline controls the two pages")
 
     def test_route_descriptions_bridge_through_the_catalog(self):
         source = _read("ControlCenterWindow.qml")

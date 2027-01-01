@@ -32,6 +32,9 @@ NexusPageBase {
     property bool presentationActive: false
     property var pendingDeleteTemplate: null
     property string activeTab: "styles"
+    property string _requestedTab: "styles"
+    property string _outgoingTab: ""
+    onTabMixChanged: if (tabMix === 1) root._outgoingTab = ""
     property bool _ready: false
     property bool _templatesActivated: false
 
@@ -70,7 +73,7 @@ NexusPageBase {
 
     readonly property int activeTabIndex: {
         for (let i = 0; i < root.tabOptions.length; ++i) {
-            if (root.tabOptions[i].value === root.activeTab)
+            if (root.tabOptions[i].value === root._requestedTab)
                 return i;
         }
         return 0;
@@ -100,24 +103,41 @@ NexusPageBase {
         font.letterSpacing: M3Tokens.type.baseline.labelLarge.tracking
     }
 
-    function showTab(tab) {
+    function showTab(tab, immediate = false) {
         const valid = tab === "styles" || tab === "spatial" || tab === "surfaces" || tab === "desktop" || tab === "templates" ? tab : "colors";
+        if (valid === root._requestedTab && !immediate)
+            return;
         if (valid !== "templates" && templatesTabLoader.item)
             templatesTabLoader.item.dismissAddForm();
-        if (valid === "templates")
-            root._templatesActivated = true;
-        if (root.activeTab === valid)
-            return;
         if (desktopTab.item)
             desktopTab.item.closeChildWindows();
         if (stylesTab.item)
             stylesTab.item.closeChildWindows();
         if (spatialTab.item)
             spatialTab.item.closeChildWindows();
+
         const previousIndex = root.activeTabIndex;
-        root.activeTab = valid;
-        if (root._ready)
-            root.presentTab(root.activeTabIndex > previousIndex ? 1 : -1);
+        root._requestedTab = valid;
+        Qt.callLater(root.revealTab);
+        if (immediate || !root._ready) {
+            // Search resolves anchors synchronously, even during a turn.
+            root.finishTab();
+            root.commitTab();
+        } else if (valid === root.activeTab) {
+            root.settleTab();
+        } else {
+            root.presentTab(root.activeTabIndex > previousIndex ? 1 : -1, root.commitTab);
+        }
+    }
+
+    function commitTab() {
+        if (root.activeTab === root._requestedTab)
+            return;
+        if (root._requestedTab === "templates")
+            root._templatesActivated = true;
+        root._outgoingTab = root.tabMix < 1 ? root.activeTab : "";
+        root.activeTab = root._requestedTab;
+        root.flickable.cancelFlick();
         root.flickable.contentY = root.flickable.originY;
         Qt.callLater(root.revealTab);
     }
@@ -180,13 +200,13 @@ NexusPageBase {
     function syncTabFromSearch() {
         const id = SettingsSearch.searchTarget ? String(SettingsSearch.searchTarget.id || "") : "";
         if (id.indexOf("theme.section.") === 0)
-            root.showTab(root.tabForAnchor(id));
+            root.showTab(root.tabForAnchor(id), true);
     }
 
     function openSearchPath(path, serial) {
         const targetId = SettingsSearch.searchTarget ? String(SettingsSearch.searchTarget.id || "") : "";
         const nextTab = root.tabForAnchor(targetId);
-        root.showTab(nextTab);
+        root.showTab(nextTab, true);
         if (nextTab === "templates" && !templatesTabLoader.item)
             return "loading";
         return "ready";
@@ -546,146 +566,185 @@ NexusPageBase {
                 }
             }
 
-            Loader {
-                id: stylesTab
-                active: root._ready && root.activeTab === "styles"
-                visible: active
-                Layout.fillWidth: true
-                onLoaded: SettingsSearch.retrySearch()
-                sourceComponent: ThemeStylesTab {
-                    onCustomize: root.showTab("surfaces")
-                    onRevealRequested: target => root.revealControl(target)
-                }
-            }
-
-            Loader {
-                id: spatialTab
-                active: root._ready && root.activeTab === "spatial"
-                visible: active
-                Layout.fillWidth: true
-                onLoaded: SettingsSearch.retrySearch()
-                sourceComponent: ThemeSpatialTab {
-                    onRevealRequested: target => root.revealControl(target)
-                }
-            }
-
-            Loader {
-                id: colorsTab
-                active: root._ready && root.activeTab === "colors"
-                visible: active
-                Layout.fillWidth: true
-                onLoaded: SettingsSearch.retrySearch()
-                sourceComponent: ColumnLayout {
-                    spacing: M3Tokens.dp(2)
-
-                    InlineStatusBanner {
-                        Layout.fillWidth: true
-                        visible: UiPreferences.systemThemeLastError !== ""
-                        tone: "error"
-                        message: I18n.tr("Unable to sync the system color scheme")
-                        PopupToolTip {
-                            extraVisibleCondition: systemThemeErrorHover.hovered
-                            text: UiPreferences.systemThemeLastError
-                        }
-                        HoverHandler {
-                            id: systemThemeErrorHover
-                        }
-                    }
-
-                    RowLayout {
-                        Layout.topMargin: M3Tokens.padding.extraSmall
-                        Layout.bottomMargin: M3Tokens.padding.small
-                        Layout.fillWidth: true
-                        spacing: M3Tokens.spacing.medium
-
-                        ThemePreviewCard {
-                            title: I18n.tr("Light")
-                            mode: "light"
-                            darkPreview: false
-                            onClicked: ThemeService.setThemeMode("light")
-                        }
-
-                        ThemePreviewCard {
-                            title: I18n.tr("Dark")
-                            mode: "dark"
-                            darkPreview: true
-                            onClicked: ThemeService.setThemeMode("dark")
-                        }
-                    }
-
-                    ThemeColorSchemeSection {}
-                }
-            }
-
-            Loader {
-                id: surfacesTab
-                active: root._ready && root.activeTab === "surfaces"
-                visible: active
-                Layout.fillWidth: true
-                onLoaded: {
-                    CompositorDriver.refreshConfig();
-                    SettingsSearch.retrySearch();
-                }
-                sourceComponent: ColumnLayout {
-                    spacing: M3Tokens.dp(2)
-
-                    ThemeMotionSection {}
-
-                    ThemeTransparencySection {}
-
-                    ThemeSurfacesSection {}
-                }
-            }
-
-            Loader {
-                id: desktopTab
-                active: root._ready && root.activeTab === "desktop"
-                visible: active
-                Layout.fillWidth: true
-                onLoaded: {
-                    CompositorDriver.refreshConfig();
-                    deferredThemeScanTimer.restart();
-                    SettingsSearch.retrySearch();
-                }
-                sourceComponent: ColumnLayout {
-                    function closeChildWindows() {
-                        profileSection.closeChildWindows();
-                    }
-
-                    spacing: M3Tokens.dp(2)
-
-                    ThemeProfileSection {
-                        id: profileSection
-                        parentModal: root.parentModal
-                    }
-
-                    ThemeSystemAppearanceSection {}
-
-                    ThemeFontsSection {}
-                }
-            }
-
-            // Preserve any open template editor until the settings page closes.
+            // Stack only the incoming and retiring controls in the same
+            // rectangle. The tab strip and scroll viewport keep their size.
             Item {
+                id: deck
                 Layout.fillWidth: true
-                visible: root.activeTab === "templates"
-                implicitHeight: templatesTabLoader.item ? templatesTabLoader.item.implicitHeight : 0
+                implicitHeight: Math.max(stylesTab.implicitHeight, spatialTab.implicitHeight,
+                    colorsTab.implicitHeight, surfacesTab.implicitHeight, desktopTab.implicitHeight,
+                    templatesPanel.visible ? templatesPanel.implicitHeight : 0)
 
-                SettingsSearchAnchor {
-                    target: templatesTabLoader
-                    anchorId: "theme.section.matugen-template-generation"
+                function portionFor(key) {
+                    if (key === root.activeTab)
+                        return root._outgoingTab ? root.tabMix : 1;
+                    return key === root._outgoingTab ? 1 - root.tabMix : 0;
                 }
 
-                Loader {
-                    id: templatesTabLoader
+                component TabPanel: PageSlice {
+                    id: tab
+                    required property string key
+                    property alias sourceComponent: loader.sourceComponent
+                    readonly property alias active: loader.active
+                    readonly property alias item: loader.item
+                    signal loaded
+                    width: deck.width
+                    // Incubate only the requested destination during lift.
+                    // While two faces overlap, defer any third request.
+                    readonly property bool preparing: root._requestedTab === key && root.activeTab !== key
+                        && (!root._outgoingTab || root._outgoingTab === root.activeTab)
+                    readonly property bool ready: root.activeTab === key && loader.status === Loader.Ready
+                    onReadyChanged: if (ready) tab.loaded()
+                    implicitHeight: root.activeTab === key || root._outgoingTab === key ? loader.implicitHeight : 0
+                    visible: root.activeTab === key || root._outgoingTab === key || preparing
+                    warming: preparing
+                    enabled: root.activeTab === key && root._requestedTab === key
+                    portion: deck.portionFor(key)
+                    fromEnd: root.activeTab === key ? root.tabForward : !root.tabForward
 
-                    active: root.activeTab === "templates" || root._templatesActivated
-                    visible: root.activeTab === "templates"
-                    width: parent.width
+                    Loader {
+                        id: loader
+                        width: parent.width
+                        asynchronous: tab.preparing
+                        active: root._ready && (root.activeTab === tab.key || root._outgoingTab === tab.key || tab.preparing)
+                    }
+                }
+
+                TabPanel {
+                    id: stylesTab
+                    key: "styles"
                     onLoaded: SettingsSearch.retrySearch()
-                    sourceComponent: ThemeTemplatesTab {
-                        parentModal: root.parentModal
-                        onDeleteRequested: template => root.requestTemplateDeletion(template)
+                    sourceComponent: ThemeStylesTab {
+                        onCustomize: root.showTab("surfaces")
+                        onRevealRequested: target => root.revealControl(target)
+                    }
+                }
+
+                TabPanel {
+                    id: spatialTab
+                    key: "spatial"
+                    onLoaded: SettingsSearch.retrySearch()
+                    sourceComponent: ThemeSpatialTab {
+                        onRevealRequested: target => root.revealControl(target)
+                    }
+                }
+
+                TabPanel {
+                    id: colorsTab
+                    key: "colors"
+                    onLoaded: SettingsSearch.retrySearch()
+                    sourceComponent: ColumnLayout {
+                        spacing: M3Tokens.dp(2)
+
+                        InlineStatusBanner {
+                            Layout.fillWidth: true
+                            visible: UiPreferences.systemThemeLastError !== ""
+                            tone: "error"
+                            message: I18n.tr("Unable to sync the system color scheme")
+                            PopupToolTip {
+                                extraVisibleCondition: systemThemeErrorHover.hovered
+                                text: UiPreferences.systemThemeLastError
+                            }
+                            HoverHandler {
+                                id: systemThemeErrorHover
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.topMargin: M3Tokens.padding.extraSmall
+                            Layout.bottomMargin: M3Tokens.padding.small
+                            Layout.fillWidth: true
+                            spacing: M3Tokens.spacing.medium
+
+                            ThemePreviewCard {
+                                title: I18n.tr("Light")
+                                mode: "light"
+                                darkPreview: false
+                                onClicked: ThemeService.setThemeMode("light")
+                            }
+
+                            ThemePreviewCard {
+                                title: I18n.tr("Dark")
+                                mode: "dark"
+                                darkPreview: true
+                                onClicked: ThemeService.setThemeMode("dark")
+                            }
+                        }
+
+                        ThemeColorSchemeSection {}
+                    }
+                }
+
+                TabPanel {
+                    id: surfacesTab
+                    key: "surfaces"
+                    onLoaded: {
+                        CompositorDriver.refreshConfig();
+                        SettingsSearch.retrySearch();
+                    }
+                    sourceComponent: ColumnLayout {
+                        spacing: M3Tokens.dp(2)
+
+                        ThemeMotionSection {}
+
+                        ThemeTransparencySection {}
+
+                        ThemeSurfacesSection {}
+                    }
+                }
+
+                TabPanel {
+                    id: desktopTab
+                    key: "desktop"
+                    onLoaded: {
+                        CompositorDriver.refreshConfig();
+                        deferredThemeScanTimer.restart();
+                        SettingsSearch.retrySearch();
+                    }
+                    sourceComponent: ColumnLayout {
+                        function closeChildWindows() {
+                            profileSection.closeChildWindows();
+                        }
+
+                        spacing: M3Tokens.dp(2)
+
+                        ThemeProfileSection {
+                            id: profileSection
+                            parentModal: root.parentModal
+                        }
+
+                        ThemeSystemAppearanceSection {}
+
+                        ThemeFontsSection {}
+                    }
+                }
+
+                // Preserve any open template editor until the settings page closes.
+                PageSlice {
+                    id: templatesPanel
+                    width: parent.width
+                    enabled: root.activeTab === "templates"
+                    visible: enabled || root._outgoingTab === "templates"
+                    portion: deck.portionFor("templates")
+                    fromEnd: root.activeTab === "templates" ? root.tabForward : !root.tabForward
+                    implicitHeight: templatesTabLoader.item ? templatesTabLoader.item.implicitHeight : 0
+
+                    SettingsSearchAnchor {
+                        target: templatesTabLoader
+                        anchorId: "theme.section.matugen-template-generation"
+                    }
+
+                    Loader {
+                        id: templatesTabLoader
+
+                        active: root.activeTab === "templates" || root._templatesActivated
+                        visible: templatesPanel.visible
+                        width: parent.width
+                        onLoaded: SettingsSearch.retrySearch()
+                        sourceComponent: ThemeTemplatesTab {
+                            parentModal: root.parentModal
+                            onDeleteRequested: template => root.requestTemplateDeletion(template)
+                        }
                     }
                 }
             }

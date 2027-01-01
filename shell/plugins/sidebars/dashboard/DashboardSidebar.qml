@@ -32,7 +32,37 @@ Item {
     readonly property string originEdge: root.onLeft ? "left" : "right"
     readonly property bool framed: PersonalizationConfig.sidebarFramed
     readonly property string defaultView: SidebarPolicy.defaultView(root.roleId)
-    readonly property string activeView: WidgetState.sidebarView(root.roleId) || root.defaultView
+    readonly property string requestedView: WidgetState.sidebarView(root.roleId) || root.defaultView
+    property string activeView: ""
+    property string retiringView: ""
+
+    function retains(view) {
+        return root.contentRetained && root.retiringView === view && viewHost.mix < 1;
+    }
+
+    function ink(view) {
+        if (root.activeView === view)
+            return root.retiringView ? viewHost.mix : 1;
+        return root.retains(view) ? 1 - viewHost.mix : 0;
+    }
+
+    function commitView() {
+        if (root.activeView === root.requestedView)
+            return;
+        root.retiringView = viewHost.mix < 1 ? root.activeView : "";
+        root.activeView = root.requestedView;
+    }
+
+    onRequestedViewChanged: {
+        if (!root.activeView)
+            return;
+        if (root.requestedView === root.activeView)
+            return viewHost.settle();
+        const tabs = SidebarPolicy.views(root.roleId);
+        const direction = tabs.findIndex(tab => tab.id === root.requestedView)
+            - tabs.findIndex(tab => tab.id === root.activeView);
+        viewHost.exchange(root.LayoutMirroring.enabled ? -direction : direction, root.commitView);
+    }
     readonly property bool isInfoView: root.activeView === "info"
     readonly property bool isToolsView: root.activeView === "tools"
     readonly property bool isWeatherView: SidebarPolicy.viewPrimaryOnly(root.roleId, root.activeView) && root.activeView === "weather"
@@ -140,6 +170,7 @@ Item {
     }
 
     Component.onCompleted: {
+        root.activeView = root.requestedView;
         root.scheduleAvailableHeightRefresh();
         if (requestedOpen)
             preparePresentation();
@@ -242,26 +273,24 @@ Item {
         }
 
         // 1. Active tab body (Weather rises full-bleed behind the translucent tab row)
-        Item {
+        PageDepth {
             id: viewHost
             z: 1
             anchors.fill: parent
             enabled: root.contentOperational
+            strength: 0.72
+            motionEnabled: root.contentOperational && revealController.settled && !grip.tracking && !grip.distance
+            onMixChanged: if (mix === 1) root.retiringView = ""
 
             // --- Notifications ---
-            Item {
+            PageSlice {
                 id: notifPaneWrap
                 anchors.fill: parent
                 anchors.topMargin: tabBar.height
-                opacity: root.isInfoView ? 1 : 0
-                visible: opacity > 0
-
-                Behavior on opacity {
-                    enabled: root.panelPresented && M3Motion.activeFor(root)
-                    M3.EffectsAnim {
-                        speed: M3Motion.fast
-                    }
-                }
+                portion: root.ink("info")
+                fromEnd: root.activeView === "info" ? viewHost.forward : !viewHost.forward
+                enabled: root.isInfoView && root.requestedView === "info"
+                visible: portion > 0
 
                 Loader {
                     id: notificationLoader
@@ -270,52 +299,42 @@ Item {
                     anchors.leftMargin: M3Tokens.padding.large
                     anchors.rightMargin: M3Tokens.padding.large
                     anchors.bottomMargin: M3Tokens.padding.large
-                    active: root.contentRetained && root.isInfoView
+                    active: root.contentRetained && root.isInfoView || root.retains("info")
                     sourceComponent: notificationListComponent
                 }
             }
 
             // --- Tools (Planner / Pomodoro / Stopwatch) ---
-            Item {
+            PageSlice {
                 id: toolsPaneWrap
                 anchors.fill: parent
                 anchors.topMargin: tabBar.height
-                opacity: root.isToolsView ? 1 : 0
-                visible: opacity > 0
-
-                Behavior on opacity {
-                    enabled: root.panelPresented && M3Motion.activeFor(root)
-                    M3.EffectsAnim {
-                        speed: M3Motion.fast
-                    }
-                }
+                portion: root.ink("tools")
+                fromEnd: root.activeView === "tools" ? viewHost.forward : !viewHost.forward
+                enabled: root.isToolsView && root.requestedView === "tools"
+                visible: portion > 0
 
                 Loader {
                     id: toolsLoader
                     anchors.fill: parent
-                    active: root.contentRetained && root.isToolsView
+                    active: root.contentRetained && root.isToolsView || root.retains("tools")
                     sourceComponent: toolsPaneComponent
                 }
             }
 
             // --- Weather (full-bleed sky canvas masked once to exact outer container radius) ---
-            Item {
+            PageSlice {
                 id: weatherPaneWrap
                 anchors.fill: parent
-                opacity: root.isWeatherView ? 1 : 0
-                visible: opacity > 0
-
-                Behavior on opacity {
-                    enabled: root.panelPresented && M3Motion.activeFor(root)
-                    M3.EffectsAnim {
-                        speed: M3Motion.fast
-                    }
-                }
+                portion: root.ink("weather")
+                fromEnd: root.activeView === "weather" ? viewHost.forward : !viewHost.forward
+                enabled: root.isWeatherView && root.requestedView === "weather"
+                visible: portion > 0
 
                 Item {
                     id: weatherMaskWrap
                     anchors.fill: parent
-                    layer.enabled: root.panelPresented && root.isWeatherView && weatherLoader.item !== null
+                    layer.enabled: root.panelPresented && weatherPaneWrap.visible && weatherLoader.item !== null
                     layer.effect: OpacityMask {
                         maskSource: Rectangle {
                             width: weatherMaskWrap.width
@@ -328,7 +347,11 @@ Item {
                     Loader {
                         id: weatherLoader
                         anchors.fill: parent
-                        active: root.contentRetained && root.isWeatherView
+                        // Keep a preloaded sky alive across the handoff. mix
+                        // changes before the new active view is committed.
+                        active: root.contentRetained && root.isWeatherView || root.retains("weather")
+                            || (viewHost.canTurn && root.requestedView === "weather"
+                                && (!root.retiringView || root.retiringView === root.activeView))
                         asynchronous: true
                         source: "weather/WeatherView.qml"
                         onLoaded: {

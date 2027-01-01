@@ -113,6 +113,30 @@ QtObject {
         return root.detailEnabled && root.activeFor(item);
     }
 
+    // Explicit curves replace EffectsAnim's inherited cubic spline. Merely
+    // assigning easing.type leaves the base bezierCurve binding in place.
+    readonly property var linearClock: [0, 0, 1, 1, 1, 1]
+    readonly property var smoothContact: [0.37, 0, 0.63, 1, 1, 1]
+
+    // Smoothstep on either side of the crest gives the same pose and
+    // velocity at the join. Reversals start at the rendered signed angle.
+    function turnPose(t, start, target, crest = 0.4) {
+        const rising = t <= crest;
+        const u = rising ? t / crest : (t - crest) / (1 - crest);
+        const amount = u * u * (3 - 2 * u);
+        return rising ? start + (target - start) * amount : target * (1 - amount);
+    }
+
+    // Nyxuri variant. The same pose at the same reveal fraction, even when
+    // a drawer changes direction. Both endpoints have zero slope. The
+    // camera applies the user's intensity once, after gesture arbitration.
+    function revealDepth(opacity, pull = 0) {
+        const u = Number.isFinite(opacity) ? Math.max(0, Math.min(1, opacity)) : 0;
+        const contact = Number.isFinite(pull) ? Math.max(0, Math.min(1, pull)) : 0;
+        const lift = 4 * u * (1 - u);
+        return Math.max(contact, lift * lift);
+    }
+
     // Nyxuri Variant: step duration for slider/input boundary rejection shake.
     readonly property int shakeStepDuration: 45
     // Material 3 two-phase ripple timings (adapted from QmlMaterial ripple_motion.cpp).

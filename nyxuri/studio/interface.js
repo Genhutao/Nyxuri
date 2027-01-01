@@ -194,12 +194,12 @@ const pageTurn=(()=>{
     const expressive=fx.shellDetailMotion==="expressive";
     const travel=Math.min(1.16,fx.shellTravelScale*(expressive?1:.63));
     const depth=Math.min(1.2,fx.shellSpatialDepth*travel);
-    const time=Math.round(Math.min(660,Math.max(162,(expressive?455:338)*100/p.speed)));
+    const time=Math.round(Math.min(690,Math.max(210,(expressive?535:392)*100/p.speed)));
     return {
       x:vertical?0:direction,y:vertical?direction:0,travel,depth,
       blur:(p.blur?fx.shellDefocusScale*depth:0)+"px",
       shake:fx.shellShakeScale*travel*(p.motion==="standard"?.38:1),
-      time:time+"ms",delay:Math.round(time*.075*fx.shellStaggerScale)+"ms"
+      time:time+"ms",delay:Math.round(time*.035*fx.shellStaggerScale)+"ms"
     };
   }
   function clear(job) {

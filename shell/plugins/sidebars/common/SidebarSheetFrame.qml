@@ -90,16 +90,18 @@ Item {
         id: relief
 
         anchors.fill: parent
-        open: root.presentDepth
+        // The panel owns the clock, including reversals during dismissal.
+        // Switching the target must never restart a separate entrance.
+        open: false
+        driven: M3Motion.revealDepth(root.localEffects, root.pull)
         fullPage: true
         edge: root.originEdge
         radius: root.framed ? root.sheetRadius : M3Tokens.shape.extraLarge
         intensity: 0.86
-        pull: root.pull
         opacity: root.localEffects
         scale: root.animScale
         readonly property real settle: {
-            if (!root.presentDepth || root.pull || !M3Motion.shakeScale || progress <= 0 || progress >= 0.32)
+            if (!root.presentDepth || root.localEffects <= 0.5 || root.pull || !M3Motion.shakeScale || progress <= 0 || progress >= 0.32)
                 return 0;
             const u = progress / 0.32;
             return Math.sin(3 * Math.PI * u) * Math.sin(Math.PI * u) * M3Tokens.dp(1.5)

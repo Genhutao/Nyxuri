@@ -378,9 +378,18 @@ class SettingsNavigationQmlTest(unittest.TestCase):
     def test_keyboard_navigation_and_visible_software_rows(self):
         self.run_probe(QML_TEST_RUNNER)
 
-    def run_probe(self, runner):
+    @unittest.skipUnless(QML_RUNNER.is_file(), "Qt 6 QML runner unavailable")
+    def test_two_live_faces_cover_the_viewport_during_handoff(self):
+        self.run_probe(QML_RUNNER, animated=True)
+
+    def run_probe(self, runner, *, animated=False):
         with TempEnv() as env:
             imports, probe = make_settings_probe(env.home)
+            if animated:
+                appearance = imports / "qs/commons/Appearance.qml"
+                appearance.write_text(appearance.read_text(encoding="utf-8").replace(
+                    "bool animationsEnabled: false", "bool animationsEnabled: true"), encoding="utf-8")
+                probe.write_text(PAGE_HANDOFF, encoding="utf-8")
             if runner == QML_TEST_RUNNER:
                 fixture = Path(__file__).with_name("tst_settings_navigation.qml")
                 shutil.copyfile(fixture, env.home / fixture.name)
@@ -393,7 +402,87 @@ class SettingsNavigationQmlTest(unittest.TestCase):
                      "QML2_IMPORT_PATH": str(imports), "QT_QUICK_BACKEND": "software"},
                 text=True, capture_output=True, timeout=30,
             )
+            self.assertEqual(result.args, command)
         output = result.stdout + result.stderr
         self.assertEqual(result.returncode, 0, output)
         for diagnostic in ("ReferenceError", "Binding loop detected", "TypeError", "Cannot assign"):
             self.assertNotIn(diagnostic, output)
+
+
+PAGE_HANDOFF = """
+import QtQuick
+Window {
+    id: win
+    width: 641
+    height: 473
+    visible: true
+    SettingsPageHost {
+        id: host
+        anchors.fill: parent
+        asynchronous: false
+        presentationActive: true
+        vertical: true
+        route: "first"
+        source: Qt.resolvedUrl("SchemaSettingsPage.qml")
+    }
+    Timer { running: true; interval: 7000; onTriggered: Qt.exit(90) }
+    Timer {
+        running: true
+        repeat: true
+        interval: 20
+        property int step: 0
+        property int samples: 0
+        property bool raisedOld: false
+        onTriggered: {
+            switch (step) {
+            case 0:
+                if (!host.ready) return;
+                host.holdPresentation = true;
+                host.navigationDepth = 1;
+                host.route = "second";
+                break;
+            case 1:
+                if (!host.pendingLayer?.loadedReady) return;
+                if (host.ready || !host.currentLayer.visible || host.currentLayer.enabled
+                        || host.currentLayer.portion !== 1 || host.turnProgress !== 0) return Qt.exit(51);
+                host.holdPresentation = false;
+                if (host.turnProgress || host.item.settingsRoute !== "first") return Qt.exit(52);
+                break;
+            case 2:
+                if (!host.ready) {
+                    if (host.turnProgress > 0 && host.currentLayer.portion === 1) raisedOld = true;
+                    return;
+                }
+                if (host.retiringLayer) {
+                    const a = host.retiringLayer, b = host.currentLayer;
+                    if (a.enabled || !b.enabled || a.fromEnd === b.fromEnd || a.vertical !== b.vertical
+                            || a.revealed + b.revealed !== a.span || a.page.width !== win.width
+                            || b.page.height !== win.height) return Qt.exit(53);
+                    ++samples;
+                    return;
+                }
+                if (host.turnProgress) return;
+                if (!raisedOld || !samples || host.item.settingsRoute !== "second"
+                        || host.currentLayer.portion !== 1) return Qt.exit(54);
+                host.vertical = false;
+                host.navigationDepth = 0;
+                host.route = "first";
+                samples = 0;
+                break;
+            case 3:
+                if (host.turnProgress >= 0 && !host.ready) return;
+                if (host.retiringLayer) {
+                    if (host.currentLayer.fromEnd || host.currentLayer.vertical
+                            || host.currentLayer.revealed + host.retiringLayer.revealed !== win.width)
+                        return Qt.exit(55);
+                    ++samples;
+                }
+                if (!host.ready || host.turnProgress) return;
+                if (!samples || host.retiringLayer || host.item.settingsRoute !== "first") return Qt.exit(56);
+                return Qt.exit(0);
+            }
+            ++step;
+        }
+    }
+}
+"""

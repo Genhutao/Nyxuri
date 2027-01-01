@@ -841,8 +841,8 @@ function render() {
     button("locale",tr("EN","中文"),"","btn locale")+
     button("appearance",tr("定制界面","Customize interface"),"tuning","round")+
     button("theme",dark?tr("切到浅色界面","Light editor"):tr("切到深色界面","Dark editor"),dark?"sun":"moon","round")+
-    (programs?"":`<span class="vert"></span>`+button("import",tr("导入","Import"),"upload","btn border")+
-    button("export",tr("导出","Export"),"download","btn primary"));
+    `<span class="vert"></span>`+button("import",tr("导入","Import"),"upload","btn border",programs?"disabled":"")+
+    button("export",tr("导出","Export"),"download","btn primary",programs?"disabled":"");
   $("heading").hidden=programs;
   const label=esc(state.profile.name);
   $("heading").innerHTML=`<div class="row titlerow"><h1 title="${label}">${label}</h1>

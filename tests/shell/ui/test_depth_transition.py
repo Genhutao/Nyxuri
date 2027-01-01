@@ -414,6 +414,8 @@ Window {
     id: win
     width: 960
     height: 640
+    property string route: "first"
+    property bool sawLift: false
     visible: true
     property int hits: 0
     TestEvent { id: hand }
@@ -463,8 +465,9 @@ Window {
             case 1:
                 if (page.progress < 0.75) return;
                 if (page.signedProgress >= 0) return Qt.exit(25);
+                const outgoing = page.signedProgress;
                 page.arrive(1);
-                if (page.signedProgress !== 1) return Qt.exit(26);
+                if (page.signedProgress !== outgoing) return Qt.exit(26);
                 break;
             case 2:
                 const pose = page.signedProgress;
@@ -472,11 +475,11 @@ Window {
                 if (page.signedProgress !== pose) return Qt.exit(27);
                 break;
             case 3:
-                if (page.raised) return;
+                if (page.busy) return;
                 win.tap();
                 if (!win.flat() || win.hits !== 2 || !control.activeFocus) return Qt.exit(28);
                 page.arrive(-1);
-                if (!page.raised) return Qt.exit(29);
+                if (page.raised || !page.busy || page.angle !== 0) return Qt.exit(29);
                 Appearance.reducedMotion = true;
                 if (!win.flat()) return Qt.exit(30);
                 page.arrive(1);
@@ -486,6 +489,60 @@ Window {
                 page.visible = false;
                 page.visible = true;
                 if (!win.flat()) return Qt.exit(32);
+                page.exchange(1, () => win.route = "obsolete");
+                page.exchange(1, () => win.route = "second");
+                if (!win.flat() || win.route !== "first") return Qt.exit(33);
+                break;
+            case 4:
+                if (!page.raised) return;
+                if (win.route === "first") {
+                    if (page.mix !== 1 || page.progress >= 0.8) return Qt.exit(34);
+                    win.sawLift = true;
+                    return;
+                }
+                if (!win.sawLift || win.route !== "second" || !(page.mix < 1)) return Qt.exit(35);
+                const handoff = page.signedProgress;
+                page.exchange(1, () => win.route = "obsolete");
+                page.exchange(-1, () => win.route = "third");
+                if (page.signedProgress !== handoff || win.route !== "second") return Qt.exit(36);
+                break;
+            case 5:
+                if (win.route === "obsolete") return Qt.exit(37);
+                if (page.busy) return;
+                if (!win.flat() || page.mix !== 1 || win.route !== "third") return Qt.exit(38);
+                page.exchange(1, () => win.route = "reduced");
+                Appearance.reducedMotion = true;
+                if (!win.flat() || win.route !== "reduced" || page.busy) return Qt.exit(39);
+                page.exchange(1, () => win.route = "instant");
+                if (win.route !== "instant" || page.busy || page.mix !== 1) return Qt.exit(40);
+                if (M3Motion.revealDepth(0) || M3Motion.revealDepth(1)
+                    || M3Motion.revealDepth(0.5) !== 1 || M3Motion.revealDepth(0.01) > 0.003
+                    || M3Motion.revealDepth(0.02, 0.6) !== 0.6) return Qt.exit(41);
+                Appearance.reducedMotion = false;
+                page.exchange(1, () => win.route = "cancelled");
+                break;
+            case 6:
+                if (!page.raised) return;
+                const lifted = page.signedProgress;
+                page.settle();
+                if (page.signedProgress !== lifted) return Qt.exit(42);
+                break;
+            case 7:
+                if (page.busy) return;
+                if (!win.flat() || win.route !== "instant") return Qt.exit(43);
+                page.prepare(-1);
+                if (page.raised) return Qt.exit(44);
+                break;
+            case 8:
+                if (page.busy) return;
+                const lead = page.signedProgress;
+                if (!(lead < 0 && lead > -0.25) || !page.raised || page.mix !== 1) return Qt.exit(45);
+                page.exchange(-1, () => win.route = "complete");
+                if (page.signedProgress !== lead) return Qt.exit(46);
+                break;
+            case 9:
+                if (page.busy) return;
+                if (!win.flat() || win.route !== "complete") return Qt.exit(47);
                 Qt.exit(80);
                 break;
             }

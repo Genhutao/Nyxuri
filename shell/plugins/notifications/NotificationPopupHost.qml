@@ -118,8 +118,11 @@ Scope {
                     DepthTransition {
                         id: arrival
                         anchors.fill: parent
-                        open: notifReveal.open
-                        pull: content.pull
+                        open: false
+                        // A dismissed row loses its live actions immediately.
+                        // Its retained pixels should keep following the swipe.
+                        readonly property real swipeDepth: Math.min(0.55, Math.abs(notifReveal.slideOffset) / Math.max(1, content.width))
+                        driven: notifReveal.fadeOnly ? 0 : M3Motion.revealDepth(notifReveal.visualOpacity, swipeDepth)
                         edge: notifReveal.originEdge
                         radius: cardBackground.radius
 

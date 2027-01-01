@@ -30,24 +30,32 @@
   block-size:100%;object-fit:none;object-position:right bottom;
   mix-blend-mode:normal;backface-visibility:hidden;background:var(--paper);overflow:clip
 }
-:root[data-turn=pages]::view-transition-old(studio-page) {animation:page-away calc(.74 * var(--turn-time)) ease-in both}
+:root[data-turn=pages]::view-transition-old(studio-page) {animation:page-away var(--turn-time) linear both}
 :root[data-turn=pages]::view-transition-new(studio-page) {animation:page-arrive var(--turn-time) var(--turn-delay) linear both}
 @keyframes page-away {
-  0% {transform:none;filter:none;opacity:1;animation-timing-function:cubic-bezier(.3,.02,.48,.94)}
-  100% {
-    transform:translate3d(calc(-48% * var(--turn-x) * var(--turn-travel)),calc(-44% * var(--turn-y) * var(--turn-travel)),calc(-370px * var(--turn-depth)))
-      rotateY(calc(30deg * var(--turn-x) * var(--turn-depth))) rotateX(calc(-22deg * var(--turn-y) * var(--turn-depth)));
-    opacity:0;filter:blur(calc(6 * var(--turn-blur))) brightness(.8);border-radius:var(--r-large)
+  0% {transform:none;filter:none;opacity:1;border-radius:0;animation-timing-function:cubic-bezier(.42,0,.78,.5)}
+  23% {
+    transform:translate3d(calc(-4% * var(--turn-x) * var(--turn-travel)),calc(-4% * var(--turn-y) * var(--turn-travel)),calc(-65px * var(--turn-depth)))
+      rotateY(calc(7deg * var(--turn-x) * var(--turn-depth))) rotateX(calc(-6deg * var(--turn-y) * var(--turn-depth)));
+    opacity:1;filter:none;border-radius:var(--r-large);
+    box-shadow:0 12px 32px #11152e40;
+    animation-timing-function:cubic-bezier(.32,.18,.34,1)
+  }
+  39% {opacity:.94}
+  76%,100% {
+    transform:translate3d(calc(-60% * var(--turn-x) * var(--turn-travel)),calc(-58% * var(--turn-y) * var(--turn-travel)),calc(-370px * var(--turn-depth)))
+      rotateY(calc(37deg * var(--turn-x) * var(--turn-depth))) rotateX(calc(-29deg * var(--turn-y) * var(--turn-depth)));
+    opacity:0;filter:blur(calc(5 * var(--turn-blur))) brightness(.84);border-radius:var(--r-large)
   }
 }
 @keyframes page-arrive {
-  0% {
-    transform:translate3d(calc(87% * var(--turn-x) * var(--turn-travel)),calc(86% * var(--turn-y) * var(--turn-travel)),calc(-330px * var(--turn-depth)))
-      rotateY(calc(-53deg * var(--turn-x) * var(--turn-depth))) rotateX(calc(39deg * var(--turn-y) * var(--turn-depth)));
+  0%,12% {
+    transform:translate3d(calc(95% * var(--turn-x) * var(--turn-travel)),calc(94% * var(--turn-y) * var(--turn-travel)),calc(-330px * var(--turn-depth)))
+      rotateY(calc(-48deg * var(--turn-x) * var(--turn-depth))) rotateX(calc(36deg * var(--turn-y) * var(--turn-depth)));
     border-radius:var(--r-large);opacity:0;filter:blur(calc(3 * var(--turn-blur)));
-    animation-timing-function:cubic-bezier(.29,.5,.34,1)
+    animation-timing-function:cubic-bezier(.34,.04,.26,1)
   }
-  0%,23% {
+  12%,39% {
     border-radius:var(--r-large);
     box-shadow:calc(-1px * var(--turn-x)) calc(-1px * var(--turn-y)) var(--card),
       calc(-4px * var(--turn-x) * var(--turn-depth)) calc(-4px * var(--turn-y) * var(--turn-depth)) var(--tint),
@@ -55,15 +63,15 @@
       calc(-15px * var(--turn-x) * var(--turn-depth)) calc(-15px * var(--turn-y) * var(--turn-depth)) var(--on),
       calc(-24px * var(--turn-x)) calc(-24px * var(--turn-y)) 48px #11152e55
   }
-  13% {opacity:1}
-  48% {filter:none}
-  66% {border-radius:0;box-shadow:none}
-  72% {
+  40% {opacity:1}
+  53% {filter:none}
+  79% {border-radius:0;box-shadow:none}
+  84% {
     transform:translate3d(calc(-3px * var(--turn-x) * var(--turn-shake)),calc(-3px * var(--turn-y) * var(--turn-shake)),0)
       rotateY(calc(.42deg * var(--turn-x) * var(--turn-shake))) rotateX(calc(-.36deg * var(--turn-y) * var(--turn-shake)));
     animation-timing-function:ease-out
   }
-  86% {transform:translate(calc(.9px * var(--turn-x) * var(--turn-shake)),calc(.9px * var(--turn-y) * var(--turn-shake)))}
+  93% {transform:translate(calc(.9px * var(--turn-x) * var(--turn-shake)),calc(.9px * var(--turn-y) * var(--turn-shake)))}
   100% {transform:none;opacity:1;filter:none;box-shadow:none;border-radius:0}
 }
 :root[data-turn=enter] body {overflow-x:clip}
@@ -145,6 +153,15 @@ dialog[data-modal=appearance]>.buttons {position:sticky;bottom:0;z-index:1;backg
 #style-message {font-size:13px;color:var(--on)}
 #style-message:empty {display:none}
 #tools .locale {min-width:39px;padding-inline:8px}
+/* Reserve the desktop actions' width so a page change cannot shift the
+   navigation buttons under the pointer or change their container breakpoint. */
+:root:is([data-page=apps],[data-page=store]) #tools :is(.vert,.border,.primary) {visibility:hidden}
+@media (max-width:810px) {
+  :root:is([data-page=apps],[data-page=store]) #tools :is(.vert,.border,.primary) {display:none}
+}
+@media (min-width:1060px) {
+  :root[data-nav=side]:is([data-page=apps],[data-page=store]) #tools :is(.vert,.border,.primary) {display:none}
+}
 .topbar {gap:14px}
 nav {gap:4px}
 nav button {gap:7px;padding:0 15px;white-space:nowrap;min-width:0}

@@ -6,11 +6,17 @@
 
 ## 让页面随导航转动
 
-从 `qs.ui` 引入 `PageDepth`，把需要移动的内容放进视口。焦点管理、导航和全局快捷键留给原宿主。
-在页面交接时调用旧页的 `depart(direction)`、新页的 `arrive(direction)`，向前传 1，向后传 -1。
-垂直切页设 `vertical: true`。需要跟随手势时绑定 `position`，范围为 -1 到 1，回到 0 时落平。
-宿主负责取消手势并清零外部进度。`reset()` 只清理内部动画。已有外层整页转场时关闭内层的 `motionEnabled`。
-单个控件可用 `DepthTransition`，面板的背景模糊锚点留在变换外。
+从 `qs.ui` 引入 `PageDepth`，用一个视口包住两页。异步加载时可先调用
+`prepare(direction)` 让旧页轻微抬起。目标可显示时调用
+`exchange(direction, commit)`。向前传 1，向后传 -1，垂直切页设 `vertical: true`。
+`commit` 在抬升途中调用一次，负责移交输入与路由。若此时 `mix < 1`，保留只读旧页到 `mix` 回到 1。
+用两个 `PageSlice` 分别承载新旧页，新页绑定 `portion: viewport.mix` 和 `fromEnd: viewport.forward`，
+旧页绑定互补比例与反向边缘。只有一页时将 `portion` 固定在 1。两页的 `vertical` 与视口一致。
+
+交接前连续请求只保留最后的目标。返回当前页时用 `settle()` 取消待交接的请求并回正。
+隐藏、关闭动效或调用 `reset()` 会立即提交最后一个有效请求并清理动画。回调需验证目标仍属于当前导航。
+路由已即时切换的场景可以单独用 `arrive(direction)`。手势直接绑定有符号的 `position`，范围为 -1 到 1，
+松开后由宿主清零。已有外层整页转场时，关闭内层的 `motionEnabled`，避免同一内容叠加两次透视。
 
 ## 1. 扩展模型
 

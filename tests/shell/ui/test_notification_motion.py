@@ -177,6 +177,9 @@ Window {
             case 0:
                 win.hidden();
                 NotificationService.post("First", false);
+                const opening = panel.contentItem.children[0].item;
+                const initial = win.find(opening, item => item.swipeDepth !== undefined);
+                win.check(initial && !initial.lifted && initial.angle === 0, "first frame must start flat");
                 break;
             case 1:
                 if (!reveal?.settled || win.find(reveal, item => item.lifted === true)) return;
@@ -188,6 +191,8 @@ Window {
                 single.swipeOffset = single.width * 0.24;
                 win.check(Math.abs(content.pull - 0.24) < 0.001 &&
                     win.find(reveal, item => item.lifted === true && item.angle > 0), "gesture lifts only banner");
+                const face = win.find(reveal, item => item.swipeDepth !== undefined);
+                win.check(Math.abs(face.driven - content.pull) < 0.001, "swipe must own settled pose");
                 win.check(!win.find(reveal, item => item.blurEnabled === true), "no stationary blur behind a tipped banner");
                 win.check(Math.abs(reveal.parent.x - parked - single.swipeOffset) < 0.01, "move the face, not only its clipped text");
                 single.swipeOffset = 0;
@@ -253,6 +258,7 @@ Window {
             case 6:
                 if (!reveal?.settled) return;
                 win.check(reveal.fadeOnly && reveal.visualProgress === 1, "reduced motion");
+                win.check(!win.find(reveal, item => item.lifted === true), "no depth in reduced motion");
                 NotificationService.popupList = [];
                 break;
             case 7:

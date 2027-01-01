@@ -113,7 +113,11 @@ Item {
         onPressed: mouse => {
             settle.stop();
             root.dismissing = false;
-            startDistance = Math.max(0, root.distance);
+            // Recover the pointer's uncompressed position. Grabbing the
+            // rebound on the far side of zero must not snap it to rest.
+            const slack = M3Tokens.dp(14);
+            startDistance = root.distance >= 0 ? root.distance
+                : slack * root.distance / Math.max(0.01, slack + root.distance);
             pointerStart = input.mapToItem(root.parent, mouse.x, mouse.y).x;
         }
         onPositionChanged: mouse => {

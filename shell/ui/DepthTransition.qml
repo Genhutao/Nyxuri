@@ -238,6 +238,7 @@ Item {
                 target: plate
                 property: "energy"
                 speed: M3Motion.fast
+                easing.bezierCurve: M3Motion.smoothContact
                 to: 1
                 onFinished: plate.land()
             }
@@ -246,7 +247,7 @@ Item {
                 target: plate
                 property: "energy"
                 to: 0
-                easing.type: Easing.InOutCubic
+                easing.bezierCurve: M3Motion.smoothContact
                 onFinished: Qt.callLater(root._retire)
             }
 
