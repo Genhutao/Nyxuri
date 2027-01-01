@@ -592,6 +592,7 @@ function saveFile(part) {
   document.body.append(link); link.click(); link.remove();
 }
 function show(name,title,content,buttons="") {
+  surfaceMotion.stop();
   if (!dialog.open) focusOwner=remember();
   modal=name;
   dialog.dataset.modal=name;
@@ -601,6 +602,7 @@ function show(name,title,content,buttons="") {
   if (!dialog.open) dialog.showModal();
 }
 function closeDialog() {
+  surfaceMotion.stop();
   if (modal==="appearance") restoreUI();
   modal="";
   pending=null;
@@ -735,8 +737,11 @@ async function readStudioZip(bytes) {
   const names=["README.txt","nyxuri-profile.json","80-studio.toml","nyxuri-"+candidate.prefs.scene+".webp","studio-project.json"];
   if (files.some(([name],i)=>name!==names[i])) invalid();
   const profileOnly=parseProfile(decoder.decode(files[1][1]));
+  // Compare against the exact axes supplied by this version of the writer.
+  // Only after that check may an older bundle inherit the pointer tilt default.
+  const source=JSON.parse(projectText);
   if (profileOnly.prefs || JSON.stringify(profileOnly.profile)!==JSON.stringify(candidate.profile) ||
-      decoder.decode(files[2][1])!==preferences(candidate.prefs,JSON.parse(projectText).studioVersion===1)) invalid();
+      decoder.decode(files[2][1])!==preferences(source.prefs,source.studioVersion===1)) invalid();
   return candidate;
 }
 function compareImport(candidate) {
@@ -824,6 +829,7 @@ function returnFocus(mark) {
   if (target && !target.disabled) target.focus({preventScroll:true});
 }
 function render() {
+  surfaceMotion.stop();
   const mark=remember();
   const root=document.documentElement;
   root.lang=tr("zh-CN","en");
@@ -1044,6 +1050,7 @@ setInterval(clock,30000);
 /* MODULES */
 function startStudio() {
   restore();save();
+  surfaceMotion.start();
   // The companion owns its initial page and keeps a fixed document URL.
   if (host.active) return render();
   function openPreview(initial) {

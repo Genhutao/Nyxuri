@@ -286,6 +286,14 @@ ButtonMouseArea {
             z: 2
 
             index: root.workspaceIndexInGroup
+            // Software has no colorizer. Change ink when the rolling
+            // indicator reaches a glyph, not when the compositor reports
+            // the target and the glyph is still on its previous surface.
+            function covers(slot) {
+                const center = (slot + 0.5) * root.workspaceButtonWidth;
+                return center >= indicatorRectangle.indicatorPosition
+                    && center <= indicatorRectangle.indicatorPosition + indicatorRectangle.indicatorLength;
+            }
         }
 
         /////////////////// Hover ///////////////////
@@ -302,6 +310,20 @@ ButtonMouseArea {
             pressed: root.containsPress
             rippleEnabled: root.motionAllowed
             color: root.activeIndicatorColor
+            property real contact: root.travel && root.pointerOver
+                ? 2 * ((root.vertical ? root.mouseY : root.mouseX) / root.workspaceButtonWidth - root.pointerIndex - 0.5) : 0
+            Behavior on contact {
+                enabled: !root.pointerOver && root.travel && M3Motion.pointerAmount > 0
+                M3.EffectsAnim { speed: M3Motion.fast }
+            }
+            transform: Rotation {
+                origin.x: interactionIndicator.width / 2
+                origin.y: interactionIndicator.height / 2
+                axis.x: root.vertical ? -1 : 0
+                axis.y: root.vertical ? 0 : 1
+                axis.z: 0
+                angle: M3Motion.planeAngle(root.activeWorkspaceSize, interactionIndicator.contact, 9, M3Motion.pointerAmount)
+            }
         }
 
         /////////////////// Numbers ///////////////////
@@ -357,7 +379,8 @@ ButtonMouseArea {
 
                         applicationId: wsApp.biggestWindow?.appId ?? wsApp.biggestWindow?.app_id ?? ""
                         iconPath: wsApp.biggestWindow?.iconPath ?? ""
-                        ink: wsApp.index === root.workspaceIndexInGroup ? root.activeInk : root.contentColor
+                        ink: (!root.effects ? activeIndicator.covers(wsApp.index) : wsApp.index === root.workspaceIndexInGroup)
+                            ? root.activeInk : root.contentColor
                         implicitSize: Math.round(root.workspaceIconSize / 2) * 2
 
                         Behavior on opacity {
@@ -466,7 +489,7 @@ ButtonMouseArea {
         id: wsNum
         property bool hasBiggestWindow: !!root.biggestWindow[index]
         property color contentColor: {
-            if (!root.effects && wsNum.index === root.workspaceIndexInGroup)
+            if (!root.effects && activeIndicator.covers(wsNum.index))
                 return root.activeInk;
             const occupied = root.occupied[wsNum.index] && wsId !== root.fakeWorkspace;
             if (occupied && root.occupiedColorMode !== "none")
@@ -595,6 +618,32 @@ ButtonMouseArea {
                 + (root.workspaceButtonWidth - root.activeWorkspaceSize) / 2
             property real indicatorLength: Math.abs(idxPair.idx1 - idxPair.idx2) * root.workspaceButtonWidth + root.activeWorkspaceSize
             property real indicatorThickness: root.activeWorkspaceSize
+            // Drive the leading bevel from the two live spring positions.
+            // Direction follows their separation through reversals instead
+            // of jumping to the last requested workspace index.
+            readonly property real roll: root.travel && !root.altStyle
+                ? M3Motion.planeAngle(indicatorLength, (idxPair.idx1 - idxPair.idx2) / Math.max(0.01, idxPair.stretch), 11) : 0
+            transform: Rotation {
+                origin.x: indicatorRect.width / 2
+                origin.y: indicatorRect.height / 2
+                axis.x: root.vertical ? -1 : 0
+                axis.y: root.vertical ? 0 : 1
+                axis.z: 0
+                angle: root.effects ? indicatorRect.roll : 0
+            }
+            readonly property Gradient bevel: Gradient {
+                orientation: root.vertical ? Gradient.Vertical : Gradient.Horizontal
+                GradientStop {
+                    position: 0
+                    color: ColorUtils.mix(root.activeInk, indicatorRect.color, Math.max(0, -indicatorRect.roll) / 110)
+                }
+                GradientStop { position: 0.5; color: indicatorRect.color }
+                GradientStop {
+                    position: 1
+                    color: ColorUtils.mix(root.activeInk, indicatorRect.color, Math.max(0, indicatorRect.roll) / 110)
+                }
+            }
+            gradient: roll ? bevel : null
 
             contentLayer: StyledRectangle.ContentLayer.Group
             radius: indicatorThickness / 2

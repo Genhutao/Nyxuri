@@ -125,10 +125,10 @@ Singleton {
     signal sessionOpenRequested(var screen)
     signal sessionCloseRequested
     signal sessionToggleRequested(var screen)
-    signal settingsOpenRequested(string pageId)
+    signal settingsOpenRequested(string pageId, string originEdge)
     signal settingsCloseRequested
     signal settingsToggleRequested(string pageId)
-    signal settingsSearchRequested(string searchId)
+    signal settingsSearchRequested(string searchId, string originEdge)
 
     // A secure power action must be confirmed by the session lock within this
     // window. Otherwise it is dropped, so it can never fire on an unrelated
@@ -160,10 +160,10 @@ Singleton {
         return true;
     }
 
-    function requestSettingsOpen(pageId) {
+    function requestSettingsOpen(pageId, originEdge = "top") {
         if (root.settingsHost)
-            return root.settingsHost.open(pageId || "");
-        root.settingsOpenRequested(pageId || "");
+            return root.settingsHost.open(pageId || "", originEdge);
+        root.settingsOpenRequested(pageId || "", originEdge);
         return true;
     }
 
@@ -181,8 +181,8 @@ Singleton {
         return true;
     }
 
-    function requestSettingsSearch(searchId) {
-        root.settingsSearchRequested(searchId || "");
+    function requestSettingsSearch(searchId, originEdge = "top") {
+        root.settingsSearchRequested(searchId || "", originEdge);
         return true;
     }
 

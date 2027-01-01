@@ -235,7 +235,7 @@ FocusScope {
                 accessibleName: I18n.tr("Settings")
                 onClicked: {
                     WidgetState.closeAllPopups();
-                    ActionGateway.requestSettingsOpen();
+                    ActionGateway.requestSettingsOpen("", PersonalizationConfig.sidebarSide(root.roleId));
                 }
             }
 

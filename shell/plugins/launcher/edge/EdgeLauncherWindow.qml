@@ -224,7 +224,7 @@ PanelWindow {
         if (!action)
             return;
         if (action.provider === "settings")
-            ActionGateway.requestSettingsSearch(action.sourceId);
+            ActionGateway.requestSettingsSearch(action.sourceId, "bottom");
         else if (action.provider === "actions")
             SpotlightCatalog.execute(action.sourceId);
         else if (action.provider === "web")
@@ -233,9 +233,9 @@ PanelWindow {
             if (ActionGateway.clipboardHost)
                 ActionGateway.clipboardHost.open();
         } else if (action.provider === "settings.open")
-            ActionGateway.requestSettingsOpen();
+            ActionGateway.requestSettingsOpen("", "bottom");
         else if (action.provider === "location.open")
-            ActionGateway.requestSettingsOpen("language-region.section.region-weather-location");
+            ActionGateway.requestSettingsOpen("language-region.section.region-weather-location", "bottom");
         else if (action.provider === "theme.light" || action.provider === "theme.dark")
             ThemeService.setThemeMode(action.provider === "theme.dark" ? "dark" : "light");
     }
@@ -397,6 +397,15 @@ PanelWindow {
             antialiasing: true
             color: root.drawerFillColor
             clip: true
+
+            PointerRelief {
+                anchors.fill: parent
+                anchors.margins: M3Tokens.dp(3)
+                anchors.bottomMargin: -root.skirtRadius
+                z: 1
+                radius: Math.max(0, root.skirtRadius - anchors.margins)
+                reveal: drawerReveal
+            }
 
             MouseArea {
                 anchors.fill: parent

@@ -9,6 +9,58 @@
 :root.contrast {--shadow:none}
 :root.contrast :is(button,a,input[type=search],.muted,small) {font-weight:650}
 :root.reduce * {animation:none!important;transition:none!important;scroll-behavior:auto!important}
+/* One lit face and, briefly, the one being left. Decorative content moves
+   independently of the buttons, form controls, text and drag handles. */
+:where([data-follow]) {
+  position:relative;
+  --lean-x:calc(var(--follow-x) * var(--follow-lift));
+  --lean-y:calc(var(--follow-y) * var(--follow-lift));
+  --light-at:calc(50% + 50% * var(--follow-x)) calc(50% + 50% * var(--follow-y));
+  --light-color:var(--brand);
+  --glow:radial-gradient(ellipse 250px 175px at var(--light-at),
+    color-mix(in srgb,var(--light-color) calc(11% * var(--follow-light)),transparent),transparent 94%);
+}
+:is(#preview,.feature,.scene)[data-follow] {--light-color:white}
+[data-follow]:not(dialog)::after {
+  content:"";position:absolute;inset:1px;z-index:1;pointer-events:none;
+  border-radius:inherit;background:var(--glow);
+  transform:perspective(1300px) rotateX(calc(2.4deg * var(--lean-y))) rotateY(calc(-2.8deg * var(--lean-x)));
+  box-shadow:inset calc(1.5px * var(--lean-x)) calc(1.5px * var(--lean-y)) 0
+    color-mix(in srgb,var(--light-color) calc(26% * var(--follow-light)),transparent)
+}
+dialog[data-follow] {
+  background-image:var(--glow);
+  box-shadow:calc(-7px * var(--lean-x)) calc(20px - 7px * var(--lean-y)) 90px #11163338
+}
+:is(.shop-card,.program-entry,.key,.option)[data-follow] {
+  isolation:isolate
+}
+:is(.shop-card,.program-entry,.key,.option)[data-follow]::before {
+  content:"";position:absolute;inset:1px;pointer-events:none;z-index:-1;
+  background:inherit;border-radius:inherit;
+  transform:perspective(1000px) rotateX(calc(3.5deg * var(--lean-y))) rotateY(calc(-4deg * var(--lean-x)));
+  box-shadow:calc(-3px * var(--lean-x)) calc(-3px * var(--lean-y))
+    color-mix(in srgb,var(--brand) calc(20% * var(--follow-light)),transparent),
+    calc(-6px * var(--lean-x)) calc(-6px * var(--lean-y)) 16px
+    color-mix(in srgb,var(--ink) calc(8% * var(--follow-light)),transparent)
+}
+:is(#preview,.feature)[data-follow]>img {
+  pointer-events:none;
+  transform:perspective(1750px) rotateX(calc(2deg * var(--lean-y))) rotateY(calc(-2.4deg * var(--lean-x)))
+    translate(calc(-4px * var(--lean-x)),calc(-3px * var(--lean-y))) scale(calc(1 + .035 * var(--follow-lift)))
+}
+#preview[data-follow] .bigtime {
+  pointer-events:none;transform:translate(calc(5px * var(--lean-x)),calc(3px * var(--lean-y)))
+}
+:is(.style-option,.look-sample)[data-follow]>span,
+dialog[data-follow]>.stack>.store-identity>.mark,
+:is(.shop-card,.program-entry,.option,.plugin,.wish-item,#detail,#quick-entry>button)[data-follow] :is(.program-icon,.mark,.tile),
+.key[data-follow] .keycap,
+:is(#nav,#tools) button[data-follow]>svg,.brand[data-follow]>svg {
+  pointer-events:none;
+  transform:perspective(480px) translate3d(calc(2px * var(--lean-x)),calc(2px * var(--lean-y)),calc(16px * var(--follow-lift)))
+    rotateX(calc(9deg * var(--lean-y))) rotateY(calc(-11deg * var(--lean-x)))
+}
 /* Only the viewport moves. Keep navigation stationary and usable, even when
    a list behind it is far taller than the screen. No layer survives the turn. */
 :root[data-turn] {overflow-y:var(--turn-overflow)}

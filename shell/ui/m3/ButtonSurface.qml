@@ -93,7 +93,7 @@ MorphSurface {
     property var _pose: null
     readonly property bool _requestPose: (root.hovered || ((root.keyHeld || !!root.contactArea?.pressed)
         && M3Motion.pressScale > 0)) && root.width > 0
-        && root.height > 0 && root._detailsActive() && M3Motion.spatialAmount > 0
+        && root.height > 0 && root._detailsActive() && M3Motion.pointerAmount > 0
     shadowBias: root.elevation > 0 && root._pose ? root._pose.dx * root._pose.strength : 0
 
     function _removePose() {
@@ -136,7 +136,7 @@ MorphSurface {
             readonly property bool down: root.pressed && M3Motion.pressScale > 0
             onDownChanged: if (root._pose === pose) pose.follow(pose.down)
             readonly property bool available: root.width > 0 && root.height > 0
-                && root._detailsActive() && M3Motion.spatialAmount > 0
+                && root._detailsActive() && M3Motion.pointerAmount > 0
             readonly property point contact: root.contactArea && root.contactArea.containsMouse && !root.keyHeld
                 ? Qt.point(2 * (root.contactArea.mouseX + root.contactArea.x) / Math.max(1, root.width) - 1,
                     2 * (root.contactArea.mouseY + root.contactArea.y) / Math.max(1, root.height) - 1) : Qt.point(0, 0)
@@ -145,7 +145,7 @@ MorphSurface {
             readonly property real dy: Math.max(-1, Math.min(1, pose.sample.y))
             readonly property real responseScale: pose.glyph ? Math.max(0, Math.min(1, 5 * pose.glyph.scale - 4)) : 1
             readonly property real lift: pose.glyph ? Math.min(M3Tokens.dp(2), pose.glyph.width * 0.075)
-                * pose.strength * pose.responseScale * M3Motion.spatialAmount : 0
+                * pose.strength * pose.responseScale * M3Motion.pointerAmount : 0
             readonly property Translate shift: Translate {
                 x: pose.dx * pose.lift
                 y: (pose.dy * 0.7 - 0.3) * pose.lift
@@ -157,11 +157,11 @@ MorphSurface {
             axis.y: pose.dx
             axis.z: 0
             angle: pose.glyph && pose.available ? M3Motion.planeAngle(pose.glyph.width,
-                Math.min(1, Math.hypot(axis.x, axis.y)) * pose.strength * pose.responseScale, 12) : 0
+                Math.min(1, Math.hypot(axis.x, axis.y)) * pose.strength * pose.responseScale, 12, M3Motion.pointerAmount) : 0
 
             // The highlight never exceeds the state's M3 opacity. It moves
             // across the face by redistributing that opacity toward the pointer.
-            readonly property real shade: Math.min(1, M3Motion.spatialAmount * (0.3 + 0.7 * pose.strength))
+            readonly property real shade: Math.min(1, M3Motion.pointerAmount * (0.3 + 0.7 * pose.strength))
             readonly property Gradient ramp: Gradient {
                 orientation: Gradient.Horizontal
                 GradientStop {

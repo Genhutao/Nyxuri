@@ -22,7 +22,7 @@ def tray_tree(home: Path) -> tuple[Path, Path]:
         (folder / (name + ".qml")).write_text("import QtQuick\n" + source, encoding="utf-8")
 
     for name in ("StyledFlickable", "StyledScrollBar", "WheelScrollController", "StyledRectangularShadow",
-                 "m3/RevealContainer"):
+                 "PointerRelief", "m3/RevealContainer"):
         shutil.copyfile(SHELL_DIR / ("ui/" + name + ".qml"), ui / (name + ".qml"))
     for name in ("SysTrayMenu.qml", "SysTrayMenuEntry.qml", "DocktoPanel.qml", "PanelModel.js",
                  "ActiveWindow.qml", "Taskbar.qml"):

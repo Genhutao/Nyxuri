@@ -744,6 +744,7 @@ Item {
             id: osdComponent
             DiOsd {
                 di: root
+                turn: contentLoader.shift
             }
         }
 

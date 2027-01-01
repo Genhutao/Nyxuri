@@ -72,6 +72,7 @@ ColumnLayout {
     }
 
     readonly property real tabMix: viewport.mix
+    readonly property real tabTurn: viewport.signedProgress
     readonly property bool tabForward: viewport.forward
 
     function presentTab(direction, commit) {

@@ -5,7 +5,7 @@
 var effectKeys = Object.freeze([
     "shellDetailMotion", "shellTravelScale", "shellPressScale", "shellStaggerScale",
     "shellShakeScale", "shellDefocusScale",
-    "shellFocusWidth", "shellStateLayerScale", "shellSpatialDepth", "shellSpatialView"
+    "shellFocusWidth", "shellStateLayerScale", "shellSpatialDepth", "shellPointerTilt", "shellSpatialView"
 ]);
 var maxLength = 4096;
 var format = "nyxuri.spatial";

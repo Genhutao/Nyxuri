@@ -82,7 +82,7 @@ suspendEnabled = false
 
 ### 空间与交互偏好
 
-这十项保存在 `[effects]`，沿用 Schema 8。切换内置或已保存的样式时，它们保持原值。
+这十一项保存在 `[effects]`，沿用 Schema 8。切换内置或已保存的样式时，它们保持原值。
 `ThemeService` 将各项绑定到 `Appearance`。开启减弱动态效果，或低电量且未接电时，
 控件停止附加动效并保留原参数，焦点环宽度和状态层透明度仍然生效。接电不会改写用户偏好。
 手写 TOML 中的倍率、线宽只接受有限数值，超出范围时取最近边界。选项只接受字符串。
@@ -99,6 +99,7 @@ suspendEnabled = false
 | `shellFocusWidth` | 焦点环主线宽度 | 1–4 dp | 2 |
 | `shellStateLayerScale` | 状态层不透明度倍率 | 0.5–1.5 | 1 |
 | `shellSpatialDepth` | 立体动效深度与预览层间距倍率 | 0–1.5 | 1 |
+| `shellPointerTilt` | 指针引起的倾斜和反光倍率 | 0–1.5 | 1 |
 | `shellSpatialView` | 桌面动效与预览的投影方式 | `perspective`、`flat` | `perspective` |
 
 `SpatialValues.js` 把当前值导出为 JSON，外层为 `{"format":"nyxuri.spatial","version":1,"effects":{…}}`。
@@ -141,7 +142,9 @@ Shell 与 Studio 都拒绝解码后重名的键、小数点任一侧缺少数字
 
 透视视角下，指针靠近时钟等展示卡片边缘时，卡面会向对应方向轻倾。
 网络、磁盘和日历卡片用随指针移动的明暗变化，菜单按钮、输入区域和模糊区域保持原位。
-倾角跟随 `shellSpatialDepth` 和细节动效的位移强度，按压反馈另受按压强度控制。
+悬停倾角取决于 `shellPointerTilt`、`shellSpatialDepth` 和细节动效的位移强度，按压反馈另受按压强度控制。
+指针倾斜为零时保留切页、窗口开合、工作区切换和预览的主动拖转。Studio 接受缺少指针字段的旧版完整工程，
+校验原始数据后再补默认值。旧空间片段按缺键规则合并。
 切换 `shellSpatialView` 时，卡片和按钮共用 `M3Motion.projection`。切回平面时先回正，再卸载反馈。
 途中改回透视会从当前角度继续。图层间距为零、位移倍率为零、关闭细节动效或减弱动态效果时立即回正。
 

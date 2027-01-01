@@ -22,6 +22,7 @@ Item {
     id: diOsdRoot
 
     required property Item di
+    property real turn: 0
     anchors.fill: parent
 
     readonly property bool volume: di.osdKind === "volume"
@@ -75,6 +76,7 @@ Item {
     }
 
     component Emblem: MaterialShapeWrappedMaterialSymbol {
+        id: emblem
         Layout.alignment: Qt.AlignCenter
         wrappedShape: MaterialShapeCanvas.Shape.Cookie12Sided
         color: diOsdRoot.muted ? M3Tokens.color.m3secondaryContainer : M3Tokens.color.m3primary
@@ -89,6 +91,14 @@ Item {
         iconSize: Math.max(1, Math.round(Math.min(limit - 2 * padding,
             Math.max(M3Tokens.type.baseline.labelMedium.size, requested))))
         rotation: diOsdRoot.tilt
+        transform: Rotation {
+            origin.x: emblem.width / 2
+            origin.y: emblem.height / 2
+            axis.x: di.vertical ? -1 : 0
+            axis.y: di.vertical ? 0 : 1
+            axis.z: 0
+            angle: M3Motion.planeAngle(emblem.width, diOsdRoot.turn, 12)
+        }
         scale: hit.pressed && diOsdRoot.motionAllowed ? 1 - M3Motion.pressScale * 0.08 : 1
         Behavior on scale {
             enabled: diOsdRoot.motionAllowed && M3Motion.pressScale > 0

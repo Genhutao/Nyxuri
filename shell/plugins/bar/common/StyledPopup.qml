@@ -270,6 +270,14 @@ LazyLoader {
                 border.width: 1
                 border.color: Appearance.colors.colLayer0Border
 
+                PointerRelief {
+                    anchors.fill: parent
+                    anchors.margins: M3Tokens.dp(3)
+                    z: 1
+                    radius: Math.max(0, popupBackground.radius - anchors.margins)
+                    reveal: popupReveal
+                }
+
                 Component.onCompleted: {
                     if (popupWindow.innerContent) {
                         popupWindow.innerContent.parent = popupBackground;

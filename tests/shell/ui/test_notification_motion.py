@@ -66,7 +66,7 @@ QtObject {
     install("qs.commons.i18n", "I18n", "QtObject { function tr(value) { return value; } }", singleton=True)
     for name in (
         "StyledScrollBar", "StyledListView", "StyledFlickable", "WheelScrollController",
-        "HorizontalFadeFlickable", "StyledRectangularShadow", "TransitionBlur", "DepthTransition",
+        "HorizontalFadeFlickable", "StyledRectangularShadow", "TransitionBlur", "DepthTransition", "PointerRelief",
     ):
         install("qs.ui", name, SHELL_DIR / "ui" / (name + ".qml"))
     install("qs.ui.m3", "RevealContainer", SHELL_DIR / "ui/m3/RevealContainer.qml")

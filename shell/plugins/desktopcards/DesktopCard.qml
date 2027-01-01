@@ -86,7 +86,7 @@ Item {
         readonly property bool engaged: pointer.hovered || pressed || root.dragging
         readonly property bool allowed: root.acceptsInput && root.feedbackAllowed && !menu.visible
             && root.width > 0 && root.height > 0 && M3Motion.detailActiveFor(root)
-            && M3Motion.spatialAmount > 0
+            && M3Motion.pointerAmount > 0
 
         anchors.fill: parent
         enabled: false

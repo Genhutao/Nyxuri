@@ -24,6 +24,7 @@ class ClipboardSplitStructureTest(unittest.TestCase):
     def test_window_composes_sibling_components(self):
         window = WINDOW.read_text(encoding="utf-8")
         for name in (
+            "ClipboardPanelSurface",
             "ClipboardHeaderBar",
             "ClipboardCategoryBar",
             "ClipboardEntryList",

@@ -22,7 +22,7 @@ const document = {
   addEventListener() {}
 };
 const navigator = {language:"zh-CN"};
-const matchMedia = () => ({matches:false});
+let matchMedia = () => ({matches:false});
 const setInterval = () => {};
 """
 
@@ -208,6 +208,68 @@ assert.equal(restored.draw(ctx,plan),false);
 assert.equal(blits.length,3);
 """)
 
+    def test_mouse_follow_coalesces_moves_settles_and_respects_policy(self):
+        env = self.enterContext(TempEnv())
+        self.run_studio(env, setup=r"""
+const pointer={matches:true}, quiet={matches:false};
+matchMedia=query=>query.includes("(pointer:fine)")?pointer:
+  query.includes("forced-colors")?quiet:{matches:false};
+""", probe=r"""
+const window={addEventListener(){}}, listeners={}, queue=new Map();
+let seq=0,reads=0,time=0;
+const requestAnimationFrame=fn=>{queue.set(++seq,fn);return seq};
+const cancelAnimationFrame=id=>queue.delete(id);
+document.documentElement={dataset:{},addEventListener(){}};
+document.addEventListener=(name,fn)=>{listeners[name]=fn};
+const item=()=>({
+  isConnected:true,dataset:{},style:{
+    setProperty(k,v){this[k]=v},removeProperty(k){delete this[k]}
+  },
+  getBoundingClientRect(){reads++;return {left:0,top:0,right:100,bottom:60,width:100,height:60}}
+});
+const a=item(), b=item();
+const move=(node,x=80,pointerType="mouse")=>listeners.pointermove({
+  target:{closest:()=>node},clientX:x,clientY:30,pointerType
+});
+function tick() {
+  assert.equal(queue.size,1);
+  const [id,fn]=queue.entries().next().value;
+  queue.delete(id);fn(time+=16);
+}
+function settle() {
+  for (let i=0;i<50 && queue.size;i++) tick();
+  assert.equal(queue.size,0);
+}
+ui=makeSkin("atelier","light");
+surfaceMotion.start();
+move(a,10);move(a,90);
+assert.equal(reads,0);
+settle();
+assert.equal(reads,1);
+assert.equal(+a.style["--follow-x"],.8);
+assert.ok(+a.style["--follow-lift"]>0);
+move(b);tick();
+assert.equal(a.dataset.follow,"");
+assert.equal(b.dataset.follow,"");
+move(a);settle();
+assert.equal(b.dataset.follow,undefined);
+listeners.pointerdown();
+assert.equal(a.dataset.follow,undefined);
+assert.equal(a.style["--follow-x"],undefined);
+for(const key of ["shellPointerTilt","shellSpatialDepth","shellTravelScale"]) {
+  state.prefs={...defaults};
+  writeSpatial(state.prefs,{[key]:0}); move(a);settle();
+  assert.equal(a.dataset.follow,undefined);
+}
+state.prefs={...defaults};
+move(a,40,"touch");
+quiet.matches=true;move(a);
+quiet.matches=false;pointer.matches=false;move(a);
+pointer.matches=true;ui.contrast=true;move(a);
+ui.contrast=false;state.prefs.reduce=true;move(a);
+assert.equal(queue.size,0);
+""")
+
     def test_page_turn_keeps_only_the_latest_route_and_honours_early_input(self):
         env = self.enterContext(TempEnv())
         self.run_studio(env, r"""
@@ -361,7 +423,7 @@ assert.equal(appData.portable,true);
         ) + r"""
 const schema=Defs.SCHEMA, factory=Spatial.defaults(schema);
 assert.deepEqual(spatialValues(state.prefs),factory);
-assert.equal(Object.keys(factory).length,10);
+assert.equal(Object.keys(factory).length,11);
 for (const key of Object.keys(factory)) {
   const spec=schema.effects[key];
   const good=spec.type==="enum"?spec.values:[spec.min, spec.max, (spec.min+spec.max)/2];
@@ -417,7 +479,7 @@ assert.equal({}.polluted,undefined);
   const controls={
     shellDetailMotion:"expressive",shellTravelScale:1e-7,shellPressScale:1.5,shellStaggerScale:.875,
     shellShakeScale:1.1,shellDefocusScale:0,shellFocusWidth:4,shellStateLayerScale:.5,
-    shellSpatialDepth:1.25,shellSpatialView:"flat"
+    shellSpatialDepth:1.25,shellPointerTilt:.7,shellSpatialView:"flat"
   };
   assert.deepEqual(studioProject(),{studioVersion:2,...original});
   assert.deepEqual(parseProfile(JSON.stringify(studioProject())),original);
@@ -444,6 +506,18 @@ assert.equal({}.polluted,undefined);
   assert.deepEqual(await readStudioZip(bytes),state);
   fs.writeFileSync("spatial.zip",bytes);
   const toml=preferences(state.prefs), effects=Toml.parse(toml).effects;
+  const prior=clone(project);
+  delete prior.prefs.spatial.shellPointerTilt;
+  const priorZip=async settings=>new Uint8Array(await zip([
+    ["README.txt","ok"],["nyxuri-profile.json",JSON.stringify(prior.profile)],
+    ["80-studio.toml",settings],["nyxuri-vesper.webp",new Uint8Array()],
+    ["studio-project.json",JSON.stringify(prior)]]).arrayBuffer());
+  const oldToml=toml.replace("\nshellPointerTilt = 0.7","");
+  const upgraded=await readStudioZip(await priorZip(oldToml));
+  assert.deepEqual(upgraded.prefs.spatial,{...controls,shellPointerTilt:1});
+  await assert.rejects(readStudioZip(await priorZip(toml)));
+  delete prior.prefs.spatial.shellSpatialDepth;
+  assert.throws(()=>parseProfile(JSON.stringify(prior)));
   for (const [key,value] of Object.entries(controls)) assert.equal(effects[key],value);
   assert.equal(effects.shellReducedMotion,true);
   assert.throws(()=>readStyle(toml));
@@ -479,7 +553,7 @@ assert.equal({}.polluted,undefined);
             project = json.loads(archive.read("studio-project.json"))
             effects = tomllib.loads(archive.read("80-studio.toml").decode())["effects"]
             self.assertEqual(project["studioVersion"], 3)
-            self.assertEqual(len(project["prefs"]["spatial"]), 10)
+            self.assertEqual(len(project["prefs"]["spatial"]), 11)
             for key, value in project["prefs"]["spatial"].items():
                 self.assertEqual(effects[key], value, key)
             profile = json.loads(archive.read("nyxuri-profile.json"))

@@ -98,6 +98,7 @@ QtObject {
 }""")
     register("Quickshell")
     write("qs/ui/StyledRectangularShadow.qml", "import QtQuick\nItem { property Item target }")
+    shutil.copyfile(SHELL_DIR / "ui/PointerRelief.qml", imports / "qs/ui/PointerRelief.qml")
     register("qs/ui")
     write("Qt5Compat/GraphicalEffects/OpacityMask.qml", """import QtQuick
 Item { property Item source; property Item maskSource; property bool invert }""")

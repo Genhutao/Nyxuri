@@ -651,15 +651,13 @@ PanelWindow {
             level: 2
         }
 
-        Rectangle {
+        ClipboardPanelSurface {
             id: panelSurface
             anchors.fill: parent
-            radius: M3Tokens.shape.extraLarge
-            antialiasing: true
-            color: Appearance.applyAlpha(M3Tokens.color.m3surfaceContainerLow, PersonalizationConfig.spotlightOpacity >= 0 ? PersonalizationConfig.spotlightOpacity : PersonalizationConfig.shellBackgroundOpacity)
-            border.width: M3Tokens.size.divider
-            border.color: M3Tokens.surfaceBorder(M3Tokens.color.m3outlineVariant)
-            clip: true
+            reveal: panelReveal
+            concealed: root.concealed
+            layoutMode: root.layoutMode
+            category: root.activeCategory
 
             ColumnLayout {
                 anchors.fill: parent

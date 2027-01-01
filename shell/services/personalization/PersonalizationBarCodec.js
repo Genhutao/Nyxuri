@@ -138,6 +138,7 @@ function normalizedTransition(value) { return root.normalizedTransition(value); 
                 "shellFocusWidth": root.shellFocusWidth,
                 "shellStateLayerScale": root.shellStateLayerScale,
                 "shellSpatialDepth": root.shellSpatialDepth,
+                "shellPointerTilt": root.shellPointerTilt,
                 "shellSpatialView": root.shellSpatialView,
                 "shellGlobalBorderEnabled": root.shellGlobalBorderEnabled,
                 "shellGlobalBorderOpacity": root.shellGlobalBorderOpacity,
@@ -402,6 +403,7 @@ function normalizedTransition(value) { return root.normalizedTransition(value); 
         root.shellFocusWidth = normalizedBoundedReal(effects.shellFocusWidth, 2.0, 1, 4);
         root.shellStateLayerScale = normalizedBoundedReal(effects.shellStateLayerScale, 1.0, 0.5, 1.5);
         root.shellSpatialDepth = normalizedBoundedReal(effects.shellSpatialDepth, 1.0, 0, 1.5);
+        root.shellPointerTilt = normalizedBoundedReal(effects.shellPointerTilt, 1.0, 0, 1.5);
         root.shellSpatialView = effects.shellSpatialView === "flat" ? "flat" : "perspective";
         root.shellGlobalBorderEnabled = effects.shellGlobalBorderEnabled === true;
         root.shellGlobalBorderOpacity = normalizedBoundedReal(effects.shellGlobalBorderOpacity, 0.35, 0, 1);

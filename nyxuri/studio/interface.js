@@ -180,6 +180,121 @@ function initUI() {
   if(Array.isArray(data)) skinShelf=data.filter(x=>x&&cleanLabel(x.name)&&validSkin(x.value)).slice(0,8);
 }
 
+// Follow the pointer on decorative layers only. Keep the controls and the
+// rectangle used to normalise the pointer fixed, including while changing rows.
+const surfaceMotion=(()=>{
+  const fine=matchMedia("(hover:hover) and (pointer:fine)");
+  const quiet=matchMedia("(prefers-reduced-motion:reduce), (forced-colors:active), (prefers-contrast:more)");
+  const targets=[
+    "#nav button","#tools button",".brand","#preview",".scene",".style-option",".look-sample",
+    ".feature",".category",".shop-card",".program-entry",".plugin",".key",".option",
+    "#inspector","#detail","#sp-inspector","#quick-entry>button",".wish-item","dialog[open]"
+  ].join(",");
+  const properties=["--follow-x","--follow-y","--follow-lift","--follow-light"];
+  let live,retiring,point,frame=0,last=0;
+  function clear(item) {
+    if (!item) return;
+    delete item.node.dataset.follow;
+    for (const key of properties) item.node.style.removeProperty(key);
+  }
+  function stop() {
+    if (frame) cancelAnimationFrame(frame);
+    clear(live);clear(retiring);
+    frame=last=0;
+    live=retiring=point=null;
+  }
+  function schedule() {
+    if (!frame) frame=requestAnimationFrame(paint);
+  }
+  function change(node) {
+    if (live?.node===node) return;
+    if (retiring?.node===node) {
+      [live,retiring]=[retiring,live];
+      return;
+    }
+    if (live) {
+      clear(retiring);
+      retiring=live;
+      live=null;
+    }
+    if (node) {
+      const p=state.prefs,fx=spatialValues(p);
+      if (fx.shellSpatialView==="flat" || fx.shellDetailMotion==="off" ||
+          !fx.shellSpatialDepth || !fx.shellTravelScale || !fx.shellPointerTilt) return stop();
+      const depth=Math.min(1.5,fx.shellSpatialDepth*fx.shellTravelScale*fx.shellPointerTilt);
+      const amount=fx.shellDetailMotion==="expressive"?1:.62;
+      live={node,weight:0,depth:depth*amount,light:fx.shellStateLayerScale*amount*Math.min(1,depth)};
+      node.dataset.follow="";
+    }
+  }
+  function draw(item) {
+    const {node,weight,x,y,depth,light}=item;
+    node.style.setProperty("--follow-x",x.toFixed(3));
+    node.style.setProperty("--follow-y",y.toFixed(3));
+    node.style.setProperty("--follow-lift",(weight*depth).toFixed(3));
+    node.style.setProperty("--follow-light",(weight*light).toFixed(3));
+  }
+  function paint(time) {
+    frame=0;
+    const dt=last?Math.min(50,Math.max(1,time-last)):16;
+    const gain=1-Math.exp(-dt*state.prefs.speed/4000);
+    if (point) {
+      const {node,x,y}=point;
+      point=null;
+      const r=node?.isConnected && node.getBoundingClientRect();
+      change(r && r.width && r.height && x>=r.left && x<=r.right && y>=r.top && y<=r.bottom?node:null);
+      if (live) {
+        const axis=v=>Math.max(-1,Math.min(1,v*2-1));
+        live.tx=axis((x-r.left)/r.width);live.ty=axis((y-r.top)/r.height);
+        live.x??=live.tx;live.y??=live.ty;
+      }
+    }
+    if (retiring) {
+      retiring.weight*=1-gain;
+      if (retiring.weight<.008 || !retiring.node.isConnected) {
+        clear(retiring);retiring=null;
+      } else draw(retiring);
+    }
+    let moving=false;
+    if (live) {
+      if (!live.node.isConnected) return stop();
+      const approach=(from,to)=>{
+        if (Math.abs(to-from)<.003) return to;
+        moving=true;
+        return from+(to-from)*gain;
+      };
+      live.weight=approach(live.weight,1);
+      live.x=approach(live.x,live.tx);
+      live.y=approach(live.y,live.ty);
+      draw(live);
+    }
+    last=time;
+    if (moving || retiring) schedule();
+    else last=0;
+  }
+  function move(e) {
+    const skin=editing||ui;
+    if (e.pointerType!=="mouse" || e.buttons || !fine.matches || quiet.matches ||
+        skin?.reduced || skin?.contrast || state.prefs.reduce || document.hidden ||
+        document.documentElement.dataset.turn || document.fullscreenElement) return stop();
+    const node=e.target.closest?.(targets);
+    if (!node && !live && !point) return;
+    point={node,x:e.clientX,y:e.clientY};
+    schedule();
+  }
+  function start() {
+    if (!document.documentElement || typeof requestAnimationFrame!=="function") return;
+    document.addEventListener("pointermove",move,{passive:true});
+    for (const name of ["pointerdown","pointercancel","keydown","scroll","visibilitychange","fullscreenchange"])
+      document.addEventListener(name,stop,{capture:true,passive:true});
+    document.documentElement.addEventListener("pointerleave",stop);
+    for (const query of [fine,quiet]) query.addEventListener?.("change",stop);
+    window.addEventListener("blur",stop);
+    window.addEventListener("resize",stop);
+  }
+  return {start,stop};
+})();
+
 // Only an explicit page change can take a viewport snapshot. No DOM copies,
 // extra canvas, persisted image or animation when editing within a page.
 const pageTurn=(()=>{

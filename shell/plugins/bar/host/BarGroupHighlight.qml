@@ -15,11 +15,13 @@ Item {
     required property bool pressed
     required property point position
     property var _last: null
+    readonly property bool follows: root.motionAllowed && M3Motion.travelEnabled
+    readonly property real cursor: root.vertical ? root.position.y : root.position.x
 
     readonly property var bounds: {
         if (!root.visible || !root.enabled || (!root.hovered && !root.pressed))
             return null;
-        const cursor = root.vertical ? root.position.y : root.position.x;
+        const cursor = root.cursor;
         let previous = null;
         for (let i = 0; i < root.members.count; ++i) {
             const slot = root.members.itemAt(i);
@@ -33,10 +35,12 @@ Item {
                 if (!previous)
                     return next;
                 const join = (previous.start + previous.length + start) / 2;
-                if (!root.motionAllowed || !M3Motion.travelEnabled || root.pressed)
+                // Press and hover share the painted pose. The member's own
+                // pointer handler still owns the exact, untransformed slot.
+                if (!root.follows)
                     return cursor < join ? previous : next;
                 const radius = Math.min(previous.length / 2, length / 2, M3Tokens.spacing.medium * M3Motion.travelScale);
-                const t = Math.max(0, Math.min(1, 0.5 + (cursor - join) / (radius * 2)));
+                const t = Math.max(0, Math.min(1, 0.5 + (cursor - join) / Math.max(0.01, radius * 2)));
                 const mix = t * t * (3 - 2 * t);
                 return {
                     start: previous.start + (start - previous.start) * mix,
@@ -48,9 +52,20 @@ Item {
         }
         return previous;
     }
+    // Keep the last local contact during the tint's exit, rather than
+    // tilting back toward (0, 0) as the pointer leaves the capsule.
+    property real contact: root.bounds
+        ? Math.max(-1, Math.min(1, 2 * (root.cursor - root.bounds.start) / root.bounds.length - 1)) : 0
+    Behavior on contact {
+        enabled: !root.bounds && root.follows && M3Motion.pointerAmount > 0
+        M3.EffectsAnim { speed: M3Motion.fast }
+    }
+    readonly property real inclination: root.follows && root._last
+        ? M3Motion.planeAngle(root._last.length, root.contact, 9, M3Motion.pointerAmount) : 0
     onBoundsChanged: if (root.bounds) root._last = root.bounds
 
     M3.StateLayer {
+        id: wash
         readonly property real along: root._last?.length ?? 0
         readonly property real cross: root._last?.cross ?? 0
         readonly property real start: root._last?.start ?? 0
@@ -63,5 +78,22 @@ Item {
         pressed: root.pressed && !!root.bounds
         rippleEnabled: root.motionAllowed
         color: root.ink
+        transform: Rotation {
+            origin.x: wash.width / 2
+            origin.y: wash.height / 2
+            axis.x: root.vertical ? -1 : 0
+            axis.y: root.vertical ? 0 : 1
+            axis.z: 0
+            angle: root.inclination
+        }
+        // Redistribute the existing M3 state tint toward the contact.
+        // The endpoints are solid in flat mode and never exceed its alpha.
+        readonly property real bias: root.inclination / 9
+        readonly property Gradient ramp: Gradient {
+            orientation: root.vertical ? Gradient.Vertical : Gradient.Horizontal
+            GradientStop { position: 0; color: Qt.alpha(root.ink, root.ink.a * (1 - 0.8 * Math.max(0, wash.bias))) }
+            GradientStop { position: 1; color: Qt.alpha(root.ink, root.ink.a * (1 + 0.8 * Math.min(0, wash.bias))) }
+        }
+        lighting: root.inclination ? wash.ramp : null
     }
 }

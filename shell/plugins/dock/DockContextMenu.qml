@@ -161,6 +161,14 @@ Loader {
                 readonly property real shelf: DockService.dockHeight + DockService.edgeMargin
                 maxWidth: Math.max(1, (popupWindow.screen?.width || 800) - 2 * popupWindow.settledMargin - (root.isVertical ? shelf : 0))
                 maxHeight: Math.max(1, (popupWindow.screen?.height || 600) - 2 * popupWindow.settledMargin - (root.isVertical ? 0 : shelf))
+                PointerRelief {
+                    anchors.fill: parent
+                    anchors.margins: M3Tokens.dp(3)
+                    z: 1
+                    radius: Math.max(0, realContent.radius - anchors.margins)
+                    reveal: menuReveal
+                }
+
                 onDismissRequested: popupWindow.close()
             }
         }

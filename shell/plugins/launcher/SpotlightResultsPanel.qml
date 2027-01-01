@@ -414,4 +414,14 @@ PageDepth {
             }
         }
     }
+
+    PointerRelief {
+        anchors.fill: parent
+        anchors.margins: M3Tokens.dp(3)
+        radius: Math.max(0, root.radius - anchors.margins)
+        tracking: root.presented && root.expanded
+        transition: root.progress
+        transfer: root.busy ? root.mix : root.reveal
+        originEdge: root.busy ? (root.forward ? "right" : "left") : "top"
+    }
 }

@@ -15,7 +15,7 @@ Rectangle {
     property real contact: 0
     property real engagement: 0
     readonly property real reflection: root.visible && root.engagement > 0 && M3Motion.detailActiveFor(root)
-        ? Math.min(1, root.engagement * M3Motion.spatialAmount) : 0
+        ? Math.min(1, root.engagement * M3Motion.pointerAmount) : 0
 
     radius: M3Tokens.resolvedRadius(M3Tokens.corner(Math.min(Math.round(dockHeight * 0.36), 24)), width, height)
     color: Qt.alpha(M3Tokens.color.m3surfaceContainerLow, nativeBlurActive ? 0.64 : 0.9)

@@ -238,8 +238,12 @@ Window {
                 VolumeService.sinkVolume = 0.66;
                 if (face().item.valueText !== "66" || meter().value !== 0.66) { Qt.exit(24); return; }
             } else if (step === 4) {
+                const live = face().shift;
+                const alpha = face().opacity;
                 NotificationService.popupList = [{}];
                 if (island.activeContentId !== "notification") { Qt.exit(25); return; }
+                if (Math.abs(face().shift - live) > 0.001 || Math.abs(face().opacity - alpha) > 0.001)
+                    return Qt.exit(40);
                 VolumeService.sinkVolume = 0.2;
                 NotificationService.popupList = [];
                 if (face().item.valueText !== "20") { Qt.exit(26); return; }
@@ -280,13 +284,14 @@ Window {
         onTriggered: {
             if (!interrupted && face().retiring) {
                 interrupted = true;
+                const before = face().opacity;
                 VolumeService.sinkVolume = 0.7;
-                if (face().retiring || face().opacity !== 1 || face().item.valueText !== "70") {
+                if (face().retiring || Math.abs(face().opacity - before) > 0.001 || face().item.valueText !== "70") {
                     Qt.exit(27); return;
                 }
                 Appearance.animationsEnabled = false;
                 VolumeService.sinkVolume = 0.5;
-                if (face().animated || meter().ink !== 0.5) { Qt.exit(28); return; }
+                if (face().animated || face().opacity !== 1 || face().shift || meter().ink !== 0.5) { Qt.exit(28); return; }
             } else if (island.activeContentId === "idle") {
                 Qt.exit(interrupted && !face().retiring && !meter() && face().opacity === 1 ? 0 : 29);
             }

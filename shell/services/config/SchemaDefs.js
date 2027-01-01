@@ -349,6 +349,7 @@ var SCHEMA = {
         shellFocusWidth: { type: "real", strictType: true, min: 1, max: 4, default: 2.0 },
         shellStateLayerScale: { type: "real", strictType: true, min: 0.5, max: 1.5, default: 1.0 },
         shellSpatialDepth: { type: "real", strictType: true, min: 0, max: 1.5, default: 1.0 },
+        shellPointerTilt: { type: "real", strictType: true, min: 0, max: 1.5, default: 1.0 },
         shellSpatialView: { type: "enum", strictType: true, values: ["perspective", "flat"], default: "perspective" },
         shellGlobalBorderEnabled: { type: "bool", default: false },
         shellGlobalBorderOpacity: { type: "real", min: 0, max: 1, default: 0.35 },

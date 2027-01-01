@@ -20,6 +20,7 @@ ConnectedRect {
     property real stepSize: 0
     property real wheelStep: stepSize > 0 ? stepSize : (to - from) / 20
     property bool modified: false
+    property bool reserveResetSpace: false
     property string resetTooltip: ""
     readonly property bool compact: width < Math.max(M3Tokens.dp(326), M3Tokens.scaledSize(318))
 
@@ -35,7 +36,7 @@ ConnectedRect {
     }
 
     Layout.fillWidth: true
-    implicitHeight: column.implicitHeight + M3Tokens.padding.medium * 2
+    implicitHeight: column.implicitHeight + (root.reserveResetSpace ? M3Tokens.padding.small : M3Tokens.padding.medium) * 2
     opacity: enabled ? 1 : M3Tokens.stateOpacity.disabledContent
 
     RowLayout {
@@ -80,14 +81,20 @@ ConnectedRect {
                 StyledText {
                     id: valueLabel
 
+                    Layout.minimumWidth: root.reserveResetSpace ? M3Tokens.scaledSize(44) : 0
+                    horizontalAlignment: Text.AlignRight
                     color: M3Tokens.color.m3onSurfaceVariant
                     font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.labelMedium.size)
                     font.weight: M3Tokens.type.baseline.labelMedium.weight
                 }
 
                 Loader {
+                    // Keep the track under the pointer when the first edit
+                    // makes the reset button appear. Only load it on demand.
                     active: root.modified
-                    visible: active
+                    visible: active || root.reserveResetSpace
+                    Layout.preferredWidth: root.reserveResetSpace ? M3Tokens.size.controlXS : -1
+                    Layout.preferredHeight: root.reserveResetSpace ? M3Tokens.size.controlXS : -1
                     Layout.alignment: Qt.AlignVCenter
                     sourceComponent: M3.IconButton {
                         id: resetBtn

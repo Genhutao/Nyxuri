@@ -43,8 +43,8 @@ while IFS= read -r -d '' shader; do
     output_file="$output_dir/$(basename -- "$shader").qsb"
     mkdir -p -- "$output_dir"
     options=(--qt6)
-    # Match the portable Qt 6.4+ shader archive used by the spatial mesh.
-    if [[ "$shader" == */ui/shaders/*/spatial_sweep.* ]]; then
+    # Match the portable Qt 6.4+ shader archive used by UI materials.
+    if [[ "$shader" == */ui/shaders/* ]]; then
         options+=(--qsbversion 64)
     fi
     "${qsb_command}" "${options[@]}" -o "${output_file}" "${shader}"

@@ -178,7 +178,9 @@ Extract the full `Nyxuri-Windows.zip` and open `Nyxuri.exe` on Windows 10 or 11 
 
 ### Try a page turn
 
-Open Settings → Theme on Linux and switch between Styles, Spatial and Colors. The page tilts into view and settles flat. In Surfaces & Motion, select Expressive to make the turn more pronounced, then adjust depth, defocus and shake. Choose Flat or reduce motion to remove perspective.
+Open Settings → Theme on Linux and switch between Styles, Spatial and Colors. The page tilts into view and settles flat. In Spatial, choose Expressive and adjust layer depth, pointer tilt, defocus and shake.
+
+Move the pointer between opposite corners. The panel's rim and reflection follow it while buttons and text fields stay in place. Set Pointer tilt to 0% to keep page turns without the hover effect. Choose 2D or reduce motion to disable perspective. The Windows companion and offline Studio include the same slider.
 
 Open Spatial to rotate the preview, select a layer or tap a shape to watch it lift and settle. Windows users can run `Nyxuri.exe --motion`. The offline Studio opens the same demo at `Nyxuri-Studio.html#motion`. It renders surfaces on demand with WebGL2 and falls back to Canvas.
 

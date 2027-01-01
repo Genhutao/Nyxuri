@@ -21,7 +21,7 @@ Rectangle {
     property real carry: root.dragging ? 1 : 0
     readonly property real dx: Math.max(-1, Math.min(1, 2 * root.sample.x / Math.max(1, root.width) - 1))
     readonly property real dy: Math.max(-1, Math.min(1, 2 * root.sample.y / Math.max(1, root.height) - 1))
-    readonly property real depth: M3Motion.spatialAmount * root.progress
+    readonly property real depth: M3Motion.pointerAmount * root.progress
     readonly property real compression: root.pressure * M3Motion.pressScale
     readonly property real liftScale: root.width > 1.6 * root.height ? 1
         : 1 + root.depth * (0.006 + 0.007 * root.carry - 0.013 * root.compression)
@@ -35,7 +35,7 @@ Rectangle {
         axis.y: root.dx
         axis.z: 0
         angle: M3Motion.planeAngle(Math.max(root.width, root.height),
-            root.progress * Math.min(1, Math.hypot(root.dx, root.dy)) * (1 - 0.4 * root.compression - 0.25 * root.carry) / 1.5, 4.2)
+            root.progress * Math.min(1, Math.hypot(root.dx, root.dy)) * (1 - 0.4 * root.compression - 0.25 * root.carry) / 1.5, 4.2, M3Motion.pointerAmount)
     }
 
     // Keep the last in-bounds contact on exit, including when Qt clears a

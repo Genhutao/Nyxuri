@@ -53,6 +53,9 @@ QtObject {
     readonly property bool projecting: root._projectionMotion.running
     readonly property real spatialAmount: root.travelEnabled
         ? Math.min(1.5, root._axis("spatialDepth") * root.travelScale) * root.projection : 0
+    // Nyxuri variant. Keep pointer relief independent from deliberate turns.
+    readonly property real pointerAmount: root.spatialAmount > 0
+        ? Math.min(1.5, root.spatialAmount * root._axis("pointerTilt")) : 0
     property real _projection: 0
     property bool _projectionReady: false
     readonly property NumberAnimation _projectionMotion: NumberAnimation {
@@ -88,12 +91,14 @@ QtObject {
     // Retain touch geometry in the stationary owner. Apply this angle only
     // to the artwork or a transient reveal. Limit perspective displacement
     // on large surfaces as well as the maximum pitch of a small icon.
-    function planeAngle(span, progress, maximum) {
+    // Pointer-only feedback can opt into pointerAmount. Route and window
+    // changes continue to use the independent spatial depth preference.
+    function planeAngle(span, progress, maximum, amount = root.spatialAmount) {
         if (!progress || !Number.isFinite(progress) || !(span > 0) || !Number.isFinite(span)
-                || !(maximum > 0) || !Number.isFinite(maximum))
+                || !(maximum > 0) || !Number.isFinite(maximum) || !(amount > 0) || !Number.isFinite(amount))
             return 0;
         const slope = Math.min(maximum, 12, 1650 / span);
-        return Math.max(-slope, Math.min(slope, slope * Math.max(-1, Math.min(1, progress)) * root.spatialAmount));
+        return Math.max(-slope, Math.min(slope, slope * Math.max(-1, Math.min(1, progress)) * amount));
     }
 
     function _axis(name) {

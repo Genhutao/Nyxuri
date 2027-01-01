@@ -8,6 +8,7 @@ const spatialUI=(()=>{
   ];
   const axes=()=>[
     ["shellSpatialDepth",tr("图层间距","Layer depth")],
+    ["shellPointerTilt",tr("指针倾斜","Pointer tilt")],
     ["shellTravelScale",tr("位移幅度","Travel")],
     ["shellStaggerScale",tr("错峰间隔","Stagger")],
     ["shellDefocusScale",tr("过渡模糊","Defocus")],
@@ -813,6 +814,7 @@ const spatialUI=(()=>{
     if (!root) mount();
     syncGroup("mode",prefs.shellDetailMotion);
     $("sp-shellSpatialDepth").disabled=prefs.shellSpatialView==="flat";
+    $("sp-shellPointerTilt").disabled=prefs.shellSpatialView==="flat";
     $("sp-shellDefocusScale").disabled=!state.prefs.blur;
     root.querySelector("[data-toggle=reduce]").setAttribute("aria-checked",String(state.prefs.reduce));
     root.querySelector("[data-sp=clear]").disabled=!hasSpatial(state.prefs);

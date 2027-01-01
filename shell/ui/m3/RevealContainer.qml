@@ -31,7 +31,7 @@ Item {
 
     property real slideDistance: M3Tokens.spacing.medium
     property real collapsedScale: 0.94
-    // Angle at the start of a grow reveal, about its actual source edge.
+    // Peak pitch of a grow reveal, about its actual source edge.
     // The window itself, input region and final resting plane stay fixed.
     property real entryTilt: 7
     property bool fadeOnSlide: false
@@ -61,7 +61,7 @@ Item {
         : root._shouldFade ? Math.max(0, Math.min(1, root._effects)) : 1
     readonly property real planeAngle: root.controllerOnly || root.fadeOnly || root.revealMode !== "grow"
         || !root.visible || !root.presented || root.settled ? 0
-        : M3Motion.planeAngle(Math.max(root.width, root.height), 1 - root._spatial, root.entryTilt)
+        : M3Motion.planeAngle(Math.max(root.width, root.height), M3Motion.revealDepth(root._spatial), root.entryTilt)
     readonly property real animatedRadius: (root.sourceRadius >= 0 && root.targetRadius >= 0)
         ? Math.max(0, root.sourceRadius + (root.targetRadius - root.sourceRadius) * Math.max(0, root.visualProgress))
         : root.targetRadius

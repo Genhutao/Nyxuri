@@ -21,7 +21,7 @@ Loader {
 
     property bool _retained: false
     active: (root.engaged || root._retained) && root.permitted && root.width > 0 && root.height > 0
-        && M3Motion.detailActiveFor(root) && M3Motion.spatialAmount > 0
+        && M3Motion.detailActiveFor(root) && M3Motion.pointerAmount > 0
     enabled: false
     onLoaded: root._retained = true
     onActiveChanged: if (!active && root._retained) Qt.callLater(root.clearInactive)
@@ -43,7 +43,7 @@ Loader {
 
         property point sample: Qt.point(0.5, 0.5)
         property real progress: 0
-        readonly property real intensity: Math.min(1, plane.progress * M3Motion.spatialAmount)
+        readonly property real intensity: Math.min(1, plane.progress * M3Motion.pointerAmount)
         readonly property real dx: Math.max(-1, Math.min(1, 2 * plane.sample.x - 1))
         readonly property real dy: Math.max(-1, Math.min(1, 2 * plane.sample.y - 1))
         readonly property real distance: Math.hypot(plane.dx, plane.dy)
@@ -57,7 +57,7 @@ Loader {
             axis.x: -plane.dy
             axis.y: plane.distance > 0 ? plane.dx : 1
             axis.z: 0
-            angle: M3Motion.planeAngle(plane.span, Math.min(1, plane.distance) * plane.progress, root.maximum)
+            angle: M3Motion.planeAngle(plane.span, Math.min(1, plane.distance) * plane.progress, root.maximum, M3Motion.pointerAmount)
         }
 
         // Follow samples directly. Keep the last good point during exit and

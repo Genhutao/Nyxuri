@@ -144,6 +144,16 @@ Scope {
                                 && notifReveal.visualOpacity > 0.01 && notifReveal.visualOpacity < 0.98
                             layer.effect: TransitionBlur { progress: notifReveal.visualOpacity }
 
+                            PointerRelief {
+                                anchors.fill: parent
+                                anchors.margins: M3Tokens.dp(3)
+                                z: 1
+                                radius: Math.max(0, cardBackground.radius - anchors.margins)
+                                reveal: notifReveal
+                                tracking: notifReveal.settled && !content.inMotion
+                                transition: arrival.progress
+                            }
+
                             NotificationContent {
                                 id: content
                                 anchors.fill: parent

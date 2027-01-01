@@ -121,9 +121,28 @@ Window {
                 }
                 if (!pill.fraction) return Qt.exit(16);
                 if (!pair || Math.abs(pair.idx1 - pair.idx2) > 0.65001) return Qt.exit(39);
+                const active = descendant(ws, "indexPair").indicatorRectangle;
+                if (Math.abs(active.roll) > 11 || active.roll * (pair.idx1 - pair.idx2) < 0) return Qt.exit(48);
                 move(group, 14, group.height/2);
                 if (pill.revealed || !highlight || !highlight.bounds) return Qt.exit(17);
                 const first = highlight.bounds.start;
+                const seam = group.width / 2;
+                move(group, seam - 4, group.height/2);
+                const offset = highlight.bounds.start;
+                const pitch = highlight.inclination;
+                if (pitch <= 0 || offset <= first) return Qt.exit(49);
+                hand.mousePress(group, seam - 4, group.height/2, Qt.LeftButton, Qt.NoModifier, 0);
+                if (Math.abs(highlight.bounds.start - offset) > 0.01 || Math.abs(highlight.inclination - pitch) > 0.01)
+                    return Qt.exit(50);
+                hand.mouseRelease(group, 0, 0, Qt.LeftButton, Qt.NoModifier, 0);
+                move(group, seam + 4, group.height/2);
+                if (highlight.inclination >= 0) return Qt.exit(51);
+                Appearance.pointerTilt = 0;
+                if (highlight.inclination || M3Motion.planeAngle(24, 1, 11) <= 0) return Qt.exit(53);
+                Appearance.pointerTilt = 1;
+                Appearance.reducedMotion = true;
+                if (highlight.inclination || active.roll) return Qt.exit(52);
+                Appearance.reducedMotion = false;
                 move(group, group.width/2, group.height/2);
                 const between = highlight.bounds.start;
                 move(group, group.width-14, group.height/2);

@@ -10,7 +10,7 @@ from tests.shell.ui.test_m3e_controls import COMMONS_FILES, M3_FILES, QML_RUNNER
 from tests.utils import SHELL_DIR, TempEnv
 
 
-def make_projection_probe(home: Path) -> tuple[Path, Path]:
+def make_projection_probe(home: Path, *, details=False) -> tuple[Path, Path]:
     imports = home / "imports"
     qs = imports / "qs"
     controls = "plugins/sidebars/quicksettings"
@@ -47,10 +47,12 @@ def make_projection_probe(home: Path) -> tuple[Path, Path]:
     write("qs/commons/i18n/I18n", "function tr(key) { return key; }", singleton=True)
     service("WidgetState", """
         property string view: "settings"
+        property bool opened: true
+        function isSidebarOpen(role) { return opened; }
         function sidebarView(role) { return view; }
         function closeAllPopups() {}
         function setSidebarView(role,next) { view=next; }
-        function setSidebarOpen(role,open) {}
+        function setSidebarOpen(role,open) { opened=open; }
     """)
     service("DisplayColor", "function setConsumer(id, enabled) {}")
     service("ActionGateway", """
@@ -67,6 +69,14 @@ def make_projection_probe(home: Path) -> tuple[Path, Path]:
         property bool promotePending: false""")
     service("PersonalizationConfig", """
         property bool ready: true
+        property bool keepSidebarsLoaded: false
+        property bool shellBlurEnabled: true
+        property bool sidebarBlurEnabled: true
+        property bool sidebarMediaCardCompact: false
+        property real sidebarWidth: 420
+        property real sidebarOpacity: 1
+        property real shellBackgroundOpacity: 1
+        function sidebarSide(role) { return "right"; }
         property string shellSpatialView: "perspective"
         property var writes: []
         function setValue(key, value, persist) {
@@ -91,12 +101,64 @@ Item {
     signal subViewRequested(string view, bool openSidebar)
     implicitHeight: 100
 }""")
+    if details:
+        for name in (
+            "ui/DepthTransition.qml", "ui/PageDepth.qml", "ui/PageSlice.qml", "ui/TransitionBlur.qml",
+            "ui/StyledRectangularShadow.qml", "ui/PointerRelief.qml", "ui/m3/RevealContainer.qml",
+            "plugins/sidebars/common/FloatingCardSurface.qml", "plugins/sidebars/common/SidebarGrip.qml",
+            "plugins/sidebars/common/VolumeSlider.qml", controls + "/QuickSettingsLayout.js",
+            controls + "/QuickSettingsSidebar.qml", controls + "/QuickDetailHost.qml", controls + "/AudioContent.qml",
+        ):
+            shutil.copyfile(SHELL_DIR / name, qs / name)
+        write("qs/ui/ThemeIcon", "import QtQuick\nImage { property string iconSource }")
+        service("MediaService", "property bool active: false")
+        service("ScreenBarLayout", "function reservation(screen, edge) { return 0; }")
+        service("VolumeService", """
+            property bool ready: true
+            property bool outputAvailable: true
+            property string sinkName: "Speakers"
+            property string lastError: ""
+            property real sinkVolume: 0.6
+            property bool sinkMuted: false
+            property var sink: null
+            property var outputDevices: []
+            property var playbackStreams: []
+            function nodeIconName(node) { return "volume_up"; }
+            function nodeSupportingText(node) { return ""; }
+            function setSinkVolume(level) { sinkVolume=level; }
+        """)
+        write("qs/" + controls + "/MediaPlayerCard", """import QtQuick
+Item { property bool activeTracking; property bool expanded; property real cardRadius }""")
+        for cls in ("Network", "Bluetooth", "Microphone", "NightMode"):
+            write("qs/" + controls + "/" + cls + "Content", """import QtQuick
+Item {
+    property string roleId
+    property real outerPadding
+    property bool foreground
+    property bool displayActive
+    property real desiredContentHeight: 280
+}""")
+        write("qs/" + controls + "/AndroidQuickPanel", """import QtQuick
+import qs.ui.m3 as M3
+Loader {
+    id: tiles
+    signal subViewRequested(string view, bool openSidebar)
+    property bool editMode: false
+    property bool canUndo: false
+    sourceComponent: Row {
+        M3.Button { text: "Output"; onClicked: tiles.subViewRequested("audio", false) }
+        M3.Button { text: "Power"; onClicked: tiles.subViewRequested("idle", false) }
+    }
+}""")
     for name in ("Quickshell", "Qt5Compat/GraphicalEffects", "qs/commons", "qs/commons/i18n",
                  "qs/ui", "qs/ui/m3", "qs/services", "qs/" + controls):
         folder = imports / name
         _write_qmldir(folder, name.replace("/", "."), list(folder.glob("*.qml")))
 
     probe = home / "Probe.qml"
+    if details:
+        shutil.copyfile(Path(__file__).with_name("QuickDetailProbe.qml"), probe)
+        return imports, probe
     probe.write_text("""import QtQuick
 import QtTest
 import Quickshell.Services.UPower
@@ -291,11 +353,11 @@ Window {
     return imports, probe
 
 
+@unittest.skipUnless(QML_RUNNER.is_file(), "Qt 6 QML runner unavailable")
 class QuickProjectionTest(unittest.TestCase):
-    @unittest.skipUnless(QML_RUNNER.is_file(), "Qt 6 QML runner unavailable")
-    def test_header_geometry_projection_and_single_write(self):
+    def run_probe(self, *, details=False):
         with TempEnv() as env:
-            imports, probe = make_projection_probe(env.home)
+            imports, probe = make_projection_probe(env.home, details=details)
             command = [str(QML_RUNNER), "-I", str(imports), str(probe)]
             result = subprocess.run(
                 command, cwd=env.home, capture_output=True, text=True, encoding="utf-8", timeout=15,
@@ -308,3 +370,9 @@ class QuickProjectionTest(unittest.TestCase):
         for warning in ("TypeError", "ReferenceError", "Binding loop", "Cannot assign", "Unable to assign",
                         "Detected recursive rearrange", "Cannot set activeFocusOnTab"):
             self.assertNotIn(warning, output)
+
+    def test_header_geometry_projection_and_single_write(self):
+        self.run_probe()
+
+    def test_detail_motion_navigation_focus_and_release(self):
+        self.run_probe(details=True)

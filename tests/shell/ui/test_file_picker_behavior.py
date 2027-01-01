@@ -17,7 +17,7 @@ def _picker_imports(home: Path, *, virtual_files: bool = True) -> Path:
         *(SHELL_DIR / "ui/m3" / name for name in M3_FILES),
         *(SHELL_DIR / "ui" / (name + ".qml") for name in (
             "MaterialSymbol", "StyledGridView", "StyledFlickable", "StyledScrollBar",
-            "WheelScrollController", "WallpaperActions",
+            "WheelScrollController", "WallpaperActions", "PointerRelief",
         )),
         *(SHELL_DIR / "services").glob("FilePicker*.qml"),
         SHELL_DIR / "services/FilePickerMath.js",

@@ -18,6 +18,13 @@
 路由已即时切换的场景可以单独用 `arrive(direction)`。手势直接绑定有符号的 `position`，范围为 -1 到 1，
 松开后由宿主清零。已有外层整页转场时，关闭内层的 `motionEnabled`，避免同一内容叠加两次透视。
 
+## 让装饰层接续页面交接
+
+在固定的面板容器内添加 `PointerRelief`，让它和内容共用父项。用 `anchors.fill: parent` 和内缩边距留出描边空间。
+使用 `M3.RevealContainer` 时，给 `reveal` 传入该控制器。自管转场把抬升幅度绑定给 `transition`，
+把新页的可见比例绑定给 `transfer`，两者范围均为 0 到 1。可用 `tracking` 在拖拽或收起期间暂停跟随。
+没有现成进度时，先指定 `originEdge`，等窗口可见后调用 `arrive()`。快速反向会从上一帧的姿态和光点接续。
+
 ## 1. 扩展模型
 
 ```

@@ -338,7 +338,7 @@ Item {
             headerBackdrop: root.headerBackdrop
             headerHeight: root.headerHeight
             contentMargin: root.contentMargin
-            onEditRequested: ActionGateway.requestSettingsOpen("language-region.section.region-weather-location")
+            onEditRequested: ActionGateway.requestSettingsOpen("language-region.section.region-weather-location", PersonalizationConfig.dashboardSidebarSide)
             onRefreshRequested: root.weatherSource.refresh()
         }
 

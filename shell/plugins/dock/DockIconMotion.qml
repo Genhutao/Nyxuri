@@ -33,7 +33,7 @@ Item {
         if (!root.moving || !root.floating || root.proximity <= 0 || !root.lensOffset)
             return 0;
         const turn = Math.max(-1, Math.min(1, 1.8 * root.lensOffset * root.proximity));
-        return M3Motion.planeAngle(root.width, turn, 12);
+        return M3Motion.planeAngle(root.width, turn, 12, M3Motion.pointerAmount);
     }
     // Open a small gap toward the picked slot. Only the artwork fans out,
     // never the list's press targets, tooltip anchors or drag coordinates.

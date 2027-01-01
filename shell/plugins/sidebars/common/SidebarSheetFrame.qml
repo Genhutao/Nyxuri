@@ -147,6 +147,17 @@ Item {
                 scale: root.uiScale
                 transformOrigin: Item.TopLeft
             }
+
+            PointerRelief {
+                anchors.fill: parent
+                anchors.margins: M3Tokens.dp(3)
+                visible: root.framed
+                radius: Math.max(0, sheetSurface.radius - anchors.margins)
+                originEdge: relief.edge
+                transition: relief.progress
+                transfer: root.localEffects
+                tracking: root.active && !root.pull && root.localEffects >= 0.98
+            }
         }
     }
 }

@@ -133,7 +133,7 @@ class PreferencePersistenceTest(unittest.TestCase):
                 'shellDetailMotion=["off"]\nshellTravelScale="0.5"\nshellPressScale=[0.1]\n' +
                 'shellStaggerScale=nan\nshellShakeScale=-inf\nshellDefocusScale=+inf\n' +
                 'shellFocusWidth=true\nshellStateLayerScale={toString="oops"}\n' +
-                'shellSpatialDepth=[]\nshellSpatialView={valueOf="flat",toString="flat"}\n');
+                'shellSpatialDepth=[]\nshellPointerTilt=true\nshellSpatialView={valueOf="flat",toString="flat"}\n');
             const config=store(user);
             const loaded=Spatial.snapshot(config.rawConfig.effects);
             const count=config.overrideCount;
@@ -159,20 +159,20 @@ class PreferencePersistenceTest(unittest.TestCase):
     def test_reset_respects_valid_drop_in_and_clamped_declarations(self):
         result = _probe(self, r"""
             const user=Toml.parse('[effects]\nshellTravelScale=9\nshellFocusWidth=3\n[plugins.demo]\nenabled=true\n');
-            const drop={label:"conf.d/80-studio.toml",data:Toml.parse('[effects]\nshellSpatialDepth=0.4\n')};
-            const config=store(user,{effects:{shellTravelScale:1.5,shellFocusWidth:2},plugins:{demo:{size:20}}},[drop]);
+            const drop={label:"conf.d/80-studio.toml",data:Toml.parse('[effects]\nshellSpatialDepth=0.4\nshellPointerTilt=0.35\n')};
+            const config=store(user,{effects:{shellTravelScale:1.5,shellFocusWidth:2,shellPointerTilt:0},plugins:{demo:{size:20}}},[drop]);
             config.saveNow();
             const first=config.text;
             config.resetAllOverrides();
             config.saveNow();
             const e=config.rawConfig.effects;
             console.log(JSON.stringify({first,second:config.text,values:[e.shellTravelScale,e.shellFocusWidth,
-                e.shellSpatialDepth],source:user.effects.shellTravelScale,plugins:config.rawConfig.plugins}));
+                e.shellSpatialDepth,e.shellPointerTilt],source:user.effects.shellTravelScale,plugins:config.rawConfig.plugins}));
         """)
         self.assertEqual(tomllib.loads(result["first"]), {
-            "effects": {"shellFocusWidth": 2}, "plugins": {"demo": {"size": 20}},
+            "effects": {"shellFocusWidth": 2, "shellPointerTilt": 0}, "plugins": {"demo": {"size": 20}},
         })
         self.assertEqual(tomllib.loads(result["second"]), {})
-        self.assertEqual(result["values"], [1.5, 3, .4])
+        self.assertEqual(result["values"], [1.5, 3, .4, .35])
         self.assertEqual(result["source"], 9)
         self.assertEqual(result["plugins"], {"demo": {"enabled": True}})

@@ -118,6 +118,11 @@ Singleton {
     }
     Binding {
         target: Appearance
+        property: "pointerTilt"
+        value: PersonalizationConfig.shellPointerTilt
+    }
+    Binding {
+        target: Appearance
         property: "spatialView"
         value: PersonalizationConfig.shellSpatialView
     }

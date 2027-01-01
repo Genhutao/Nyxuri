@@ -15,7 +15,7 @@ DEFAULTS = {
     "shellDetailMotion": "subtle", "shellTravelScale": 1, "shellPressScale": 1,
     "shellStaggerScale": 1, "shellFocusWidth": 2, "shellStateLayerScale": 1,
     "shellShakeScale": 1, "shellDefocusScale": 1,
-    "shellSpatialDepth": 1, "shellSpatialView": "perspective",
+    "shellSpatialDepth": 1, "shellPointerTilt": 1, "shellSpatialView": "perspective",
 }
 
 
@@ -143,7 +143,7 @@ class SpatialValues(unittest.TestCase):
             const base = Engine.buildLayeredConfig(defaults, [{label: "declared", data: user}], {}).userBase;
             const chosen = {
                 shellDetailMotion: "expressive", shellTravelScale: 1.5, shellPressScale: 0, shellStaggerScale: 0.4,
-                shellFocusWidth: 4, shellStateLayerScale: 0.5, shellSpatialDepth: 0, shellSpatialView: "flat",
+                shellFocusWidth: 4, shellStateLayerScale: 0.5, shellSpatialDepth: 0, shellPointerTilt: 0.35, shellSpatialView: "flat",
                 shellShakeScale: 0.24, shellDefocusScale: 0
             };
             Codec.loadFromObject(Engine.deepMerge(base, {effects: {...chosen, shellFontScale: 1.25}}));

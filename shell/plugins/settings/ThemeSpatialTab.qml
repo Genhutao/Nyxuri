@@ -21,6 +21,7 @@ ColumnLayout {
     readonly property var titles: ({
         shellSpatialView: I18n.tr("Projection"),
         shellSpatialDepth: I18n.tr("Layer depth"),
+        shellPointerTilt: I18n.tr("Pointer tilt"),
         shellDetailMotion: I18n.tr("Detail motion"),
         shellTravelScale: I18n.tr("Travel distance"),
         shellShakeScale: I18n.tr("Boundary feedback"),
@@ -81,6 +82,7 @@ ColumnLayout {
         stepSize: 1
         value: Math.round(root.settings.current[slider.field] * slider.divisor)
         valueLabel: value + "%"
+        reserveResetSpace: true
         modified: root.settings.current[slider.field] !== slider.configuredValue
         resetTooltip: I18n.tr("Restore configured value")
         onMoved: next => root.settings.change(slider.field, next / slider.divisor, false)
@@ -170,10 +172,18 @@ ColumnLayout {
         rowSpacing: M3Tokens.spacing.medium
 
         PreferenceGroup {
+            Layout.alignment: Qt.AlignTop
+
             Setting {
                 field: "shellSpatialDepth"
                 icon: "layers"
                 enabled: root.settings.editable && root.settings.current.shellSpatialView === "perspective"
+            }
+            Setting {
+                field: "shellPointerTilt"
+                icon: "arrow_selector_tool"
+                enabled: root.settings.editable && root.settings.current.shellSpatialView === "perspective"
+                    && root.settings.current.shellSpatialDepth > 0
             }
             Setting {
                 field: "shellTravelScale"
@@ -190,6 +200,8 @@ ColumnLayout {
             }
         }
         PreferenceGroup {
+            Layout.alignment: Qt.AlignTop
+
             Setting {
                 field: "shellPressScale"
                 icon: "touch_app"

@@ -10,6 +10,7 @@ CLIPBOARD_SERVICE_MODULES = (
 )
 
 CLIPBOARD_WINDOW_MODULES = (
+    "ClipboardPanelSurface.qml",
     "ClipboardHeaderBar.qml",
     "ClipboardCategoryBar.qml",
     "ClipboardEntryList.qml",

@@ -96,6 +96,16 @@ Item {
                 scale: root.uiScale
                 transformOrigin: Item.TopLeft
             }
+
+            PointerRelief {
+                anchors.fill: parent
+                anchors.margins: M3Tokens.dp(3)
+                radius: Math.max(0, surface.radius - anchors.margins)
+                originEdge: relief.edge
+                transition: relief.progress
+                transfer: root.animOpacity
+                tracking: root.active && !root.pull && root.animOpacity >= 0.98
+            }
         }
     }
 }

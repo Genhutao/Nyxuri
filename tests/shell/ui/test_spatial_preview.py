@@ -165,6 +165,7 @@ def make_preview_probe(home: Path) -> tuple[Path, Path]:
         property string shellDetailMotion: "subtle"
         property string shellSpatialView: "perspective"
         property real shellSpatialDepth: 1
+        property real shellPointerTilt: 1
         property real shellTravelScale: 1
         property real shellPressScale: 1
         property real shellStaggerScale: 1

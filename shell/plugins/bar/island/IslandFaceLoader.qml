@@ -16,34 +16,48 @@ Loader {
 
     property bool _mounted: false
     property real _presence: 1
-    property real _offset: 0
+    property real _phase: 1
+    property real _start: 0
+    property real _side: 1
+    property string _previous: ""
     readonly property bool animated: root.motionAllowed && M3Motion.detailActiveFor(root)
     readonly property bool moving: root.animated && M3Motion.travelEnabled
-    readonly property real shift: root.moving ? root._offset : 0
+    readonly property real shift: root.moving && root._phase < 1
+        ? M3Motion.turnPose(root._phase, root._start, root._side) : 0
 
-    opacity: root.animated ? root._presence : 1
+    // A single live face and a stationary hit target. The transient turn
+    // belongs to the artwork, including when the provider changes mid-turn.
+    opacity: root.animated ? root._presence * (1 - 0.14 * Math.abs(root.shift)) : 1
     enabled: root.opacity > 0.1
-    transform: Translate {
-        x: root.vertical ? 0 : root.shift
-        y: root.vertical ? root.shift : 0
-    }
 
-    Component.onCompleted: root._mounted = true
+    Component.onCompleted: {
+        root._previous = root.faceKey;
+        root._mounted = true;
+    }
     onVerticalChanged: settle()
     onAnimatedChanged: if (!root.animated) settle()
     onMovingChanged: {
         if (!root.moving) {
             slide.stop();
-            root._offset = 0;
+            root._phase = 1;
         }
     }
     onFaceKeyChanged: {
+        const last = root._previous;
+        root._previous = root.faceKey;
         if (!root._mounted || !root.animated || root.retiring)
             return;
         retreat.stop();
-        arrive.restart();
-        if (root.moving)
+        if (root._presence < 1)
+            arrive.restart();
+        if (root.moving) {
+            const channels = ["osd/volume", "osd/brightness", "osd/keyboard"];
+            const start = root.shift;
+            slide.stop();
+            root._start = start;
+            root._side = channels.indexOf(root.faceKey) < channels.indexOf(last) ? -1 : 1;
             slide.restart();
+        }
     }
     onRetiringChanged: {
         if (!root._mounted || !root.animated)
@@ -54,7 +68,7 @@ Loader {
         } else if (!arrive.running && (retreat.running || root._presence < 1)) {
             // An auto-repeat keystroke during the last frames of dismissal.
             retreat.stop();
-            root._presence = 1;
+            arrive.start();
         }
     }
 
@@ -63,7 +77,7 @@ Loader {
         slide.stop();
         retreat.stop();
         root._presence = 1;
-        root._offset = 0;
+        root._phase = 1;
     }
 
     M3.EffectsAnim {
@@ -71,19 +85,16 @@ Loader {
         target: root
         property: "_presence"
         speed: M3Motion.fast
-        from: 0.56
         to: 1
     }
-    M3.SpatialAnim {
+    M3.EffectsAnim {
         id: slide
         target: root
-        property: "_offset"
-        speed: M3Motion.fast
-        schemeOverride: "standard"
-        // Start inside the pill. In particular, an edge-to-edge material
-        // avatar must never slide through the capsule's rounded leading end.
-        from: Math.min(M3Tokens.spacing.extraSmall * M3Motion.travelScale, M3Tokens.spacingRaw.extraSmall)
-        to: 0
+        property: "_phase"
+        duration: M3Motion.scaledDuration(M3Motion.effectsSpec(M3Motion.normal).duration)
+        easing.bezierCurve: M3Motion.linearClock
+        from: 0
+        to: 1
     }
     M3.EffectsAnim {
         id: retreat

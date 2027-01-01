@@ -60,34 +60,72 @@ Item {
     readonly property bool showMedia: panelPresented && mediaBudget >= Math.ceil(M3Tokens.dp(124) * uiScale) && !!MediaService.active
     readonly property real mediaHeight: Math.ceil((mediaCard ? mediaCard.implicitHeight : 0) * uiScale)
     readonly property real primaryNaturalHeight: Math.ceil((quickSettingsLoader.item ? quickSettingsLoader.item.desiredHeight : 0) * uiScale)
-    readonly property real secondaryNaturalHeight: Math.ceil((subViewLoader.item && subViewLoader.item.desiredContentHeight > 0 ? subViewLoader.item.desiredContentHeight : M3Tokens.dp(320)) * uiScale)
+    readonly property Item detailPage: subViewLoader.item?.page ?? null
+    // An interrupted turn can request the retiring face again. Its data
+    // subscriptions stay asleep until it really owns the visible slot.
+    readonly property string liveDetail: subViewLoader.item?.route === root.activeSubView ? root.activeSubView : ""
+    // WidgetPanel measures visible scroll children. Apply their natural
+    // height after layout, outside the binding that shows the card. Changing
+    // the active face or hiding the stack invalidates the pending sample.
+    readonly property real measuredDetail: detailPage?.desiredContentHeight ?? 0
+    property real detailHeight: 0
+    readonly property real secondaryNaturalHeight: Math.ceil((detailHeight || M3Tokens.dp(320)) * uiScale)
+    function measureDetail() {
+        if (root.hasSubView && root.panelPresented && root.liveDetail && root.measuredDetail > 0)
+            root.detailHeight = root.measuredDetail;
+        else if (!root.detailPage)
+            root.detailHeight = 0;
+    }
+    onMeasuredDetailChanged: Qt.callLater(root.measureDetail)
+    onDetailPageChanged: Qt.callLater(root.measureDetail)
+    onLiveDetailChanged: Qt.callLater(root.measureDetail)
     readonly property real columnHeight: Math.max(0, availableTotalHeight - (mediaHeight > 0 ? mediaHeight + cardGap : 0))
     readonly property var stack: LayoutMath.stack(columnHeight, primaryNaturalHeight, hasSubView ? Math.max(minDetailHeight, secondaryNaturalHeight) : 0, cardGap, minPrimaryHeight, minDetailHeight)
     readonly property real primaryTopY: Math.round(root.topClearance)
-    readonly property real secondaryTopY: primaryTopY + (primaryHeight > 0 ? primaryHeight + cardGap : 0)
+    // The gap itself opens and closes with the cards. On compact outputs
+    // the last few pixels of the primary card no longer move the whole stack.
+    readonly property real detailGap: Math.min(cardGap, primaryHeight, Math.max(0, M3Motion.travelEnabled ? Math.round(secondaryMotion.sample) : stack.secondary))
+    readonly property real secondaryTopY: primaryTopY + primaryHeight + detailGap
     readonly property real maxSecondaryHeight: primaryHeight <= 0 ? columnHeight
-        : Math.max(0, (mediaHeight > 0 ? availableTotalHeight - mediaHeight - cardGap * 2 : columnHeight - cardGap) - primaryHeight)
-    readonly property real mediaTopY: Math.round(secondaryHeight > 0 ? secondaryTopY + secondaryHeight + cardGap : primaryTopY + primaryHeight + cardGap)
-    readonly property real primaryHeight: Math.max(0, Math.min(columnHeight, Math.round(animatedPrimary)))
-    readonly property real secondaryHeight: Math.max(0, Math.min(maxSecondaryHeight, Math.round(animatedSecondary)))
-    property real animatedPrimary: stack.primary
-    property real animatedSecondary: stack.secondary
+        : Math.max(0, (mediaHeight > 0 ? availableTotalHeight - mediaHeight - cardGap * 2 : columnHeight - cardGap)
+            - primaryHeight + (cardGap - detailGap))
+    readonly property real mediaTopY: secondaryTopY + secondaryHeight + cardGap
+    readonly property bool animateStack: root.contentOperational && revealController.settled && M3Motion.travelEnabled && M3Motion.activeFor(root)
+    // The settled stack is already bounded. Reading live viewport limits
+    // first during an instant resize can hide the very content being measured.
+    readonly property real primaryHeight: M3Motion.travelEnabled ? Math.max(0, Math.min(columnHeight, Math.round(primaryMotion.sample))) : stack.primary
+    readonly property real secondaryHeight: M3Motion.travelEnabled ? Math.max(0, Math.min(maxSecondaryHeight, Math.round(secondaryMotion.sample))) : stack.secondary
+    readonly property real detailExposure: Math.max(0, Math.min(1, presenceMotion.sample))
 
-    Behavior on animatedPrimary {
-        enabled: root.contentOperational && revealController.settled && M3Motion.travelEnabled && M3Motion.activeFor(root)
-        M3.SpatialAnim {
-            speed: M3Motion.fast
-            schemeOverride: "standard"
-        }
-    }
+    // A Behavior owns its nested animation even after being disabled. Own
+    // the samples here so reduced motion cancels in flight, with no replay.
+    component CardTravel: M3.SpatialAnim {
+        id: axis
+        required property real destination
+        required property bool animate
+        property real sample: 0
 
-    Behavior on animatedSecondary {
-        enabled: root.contentOperational && revealController.settled && M3Motion.travelEnabled && M3Motion.activeFor(root)
-        M3.SpatialAnim {
-            speed: M3Motion.fast
-            schemeOverride: "standard"
+        target: axis
+        property: "sample"
+        speed: M3Motion.fast
+        schemeOverride: "standard"
+
+        function retarget() {
+            axis.stop();
+            if (!axis.animate || axis.destination === axis.sample) {
+                axis.sample = axis.destination;
+                return;
+            }
+            axis.from = axis.sample;
+            axis.to = axis.destination;
+            axis.start();
         }
+        onDestinationChanged: retarget()
+        onAnimateChanged: if (!axis.animate) retarget()
     }
+    CardTravel { id: primaryMotion; destination: root.stack.primary; animate: root.animateStack }
+    CardTravel { id: secondaryMotion; destination: root.stack.secondary; animate: root.animateStack }
+    CardTravel { id: presenceMotion; destination: root.hasSubView ? 1 : 0; animate: root.animateStack }
 
     readonly property alias blurBackgroundItem: primarySurface.blurItem
     readonly property var blurBackgroundItems: [primarySurface.blurItem, secondarySurface.blurItem, mediaSurface.blurItem]
@@ -113,11 +151,11 @@ Item {
     }
 
     function focusDetail() {
-        if (!root.contentOperational || !root.hasSubView || !subViewLoader.item || !secondarySurface.visible)
+        if (!root.contentOperational || !root.hasSubView || !subViewLoader.item?.ready || !secondarySurface.visible || root.detailPage.activeFocus)
             return;
-        const first = subViewLoader.item.nextItemInFocusChain(true);
+        const first = root.detailPage.nextItemInFocusChain(true);
         let ancestor = first;
-        while (ancestor && ancestor !== subViewLoader.item)
+        while (ancestor && ancestor !== root.detailPage)
             ancestor = ancestor.parent;
         if (ancestor)
             first.forceActiveFocus(Qt.TabFocusReason);
@@ -253,8 +291,9 @@ Item {
         id: secondarySurface
         pull: grip.fraction
 
-        active: root.panelPresented && root.hasSubView && root.secondaryHeight > 0
-        enabled: root.contentOperational
+        active: root.panelPresented && (root.hasSubView || root.detailExposure > 0)
+        visible: active
+        enabled: root.contentOperational && root.hasSubView && animOpacity > 0.05
         onVisibleChanged: {
             if (visible)
                 Qt.callLater(root.focusDetail);
@@ -266,8 +305,9 @@ Item {
         slideFromBelow: root.bottomInset > 0
         revealProgress: root.revealProgress
         spatialProgress: revealController.visualProgress
-        effectsProgress: revealController.visualOpacity * grip.strength
+        effectsProgress: revealController.visualOpacity * grip.strength * root.detailExposure
         staggerIndex: root.primaryHeight > 0 ? 1 : 0
+        blurEnabled: !subViewLoader.item?.raised
         defocusEnabled: root.animateBlur
         uiScale: root.uiScale
         x: root.cardX + grip.offset
@@ -278,10 +318,22 @@ Item {
         Loader {
             id: subViewLoader
 
-            anchors.fill: parent
-            active: root.contentRetained && root.panelPresented && root.hasSubView
+            // The outside card clips the collapse. Preserve the final
+            // scroll viewport until the last pixel leaves the stack.
+            width: parent.width
+            height: Math.max(parent.height, Math.min(root.minDetailHeight, root.columnHeight) / root.uiScale)
+            active: root.contentRetained && secondarySurface.active
             onLoaded: Qt.callLater(root.focusDetail)
-            sourceComponent: root.hasSubView ? (root.subViewComponents[root.activeSubView] || null) : null
+            sourceComponent: QuickDetailHost {
+                requested: root.activeSubView
+                components: root.subViewComponents
+                routes: SidebarPolicy.subviewIds(root.roleId)
+                strength: 0.68
+                radius: secondarySurface.cardRadius / root.uiScale
+                motionEnabled: root.contentOperational && revealController.settled && root.detailExposure === 1
+                    && !grip.tracking && !grip.distance
+                onReadyChanged: if (ready) Qt.callLater(root.focusDetail)
+            }
         }
     }
 
@@ -343,7 +395,7 @@ Item {
         NetworkContent {
             roleId: root.roleId
             outerPadding: M3Tokens.padding.large
-            foreground: root.contentOperational
+            foreground: root.contentOperational && root.liveDetail === "network"
         }
     }
 
@@ -352,7 +404,7 @@ Item {
         BluetoothContent {
             roleId: root.roleId
             outerPadding: M3Tokens.padding.large
-            foreground: root.contentOperational
+            foreground: root.contentOperational && root.liveDetail === "bluetooth"
         }
     }
 
@@ -361,7 +413,7 @@ Item {
         IdleContent {
             roleId: root.roleId
             outerPadding: M3Tokens.padding.large
-            foreground: root.contentOperational
+            foreground: root.contentOperational && root.liveDetail === "idle"
         }
     }
 
@@ -370,7 +422,7 @@ Item {
         AudioContent {
             roleId: root.roleId
             outerPadding: M3Tokens.padding.large
-            foreground: root.contentOperational
+            foreground: root.contentOperational && root.liveDetail === "audio"
         }
     }
 
@@ -379,7 +431,7 @@ Item {
         MicrophoneContent {
             roleId: root.roleId
             outerPadding: M3Tokens.padding.large
-            foreground: root.contentOperational
+            foreground: root.contentOperational && root.liveDetail === "microphone"
         }
     }
 
@@ -388,7 +440,7 @@ Item {
         NightModeContent {
             roleId: root.roleId
             outerPadding: M3Tokens.padding.large
-            displayActive: root.contentOperational
+            displayActive: root.contentOperational && root.liveDetail === "night"
         }
     }
 }

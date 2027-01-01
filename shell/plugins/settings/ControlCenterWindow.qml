@@ -22,6 +22,16 @@ FloatingWindow {
     id: root
 
     property bool _wasShown: false
+    property string entryEdge: "top"
+
+    function cueEntry() {
+        if (!root.visible)
+            return;
+        if (root.detailActive)
+            pageLight.arrive();
+        else
+            navLight.arrive();
+    }
     property int currentPage: 0
     property bool compactShowDetail: false
     property real _detailProgress: 0
@@ -238,6 +248,7 @@ FloatingWindow {
         }
         root._wasShown = true;
         root.visible = true;
+        Qt.callLater(root.cueEntry);
     }
 
     function hideWindow() {
@@ -511,6 +522,16 @@ FloatingWindow {
                 onRouteActivated: index => root.selectPage(index)
                 onSearchEntryActivated: entry => root.handleSearchActivation(entry)
             }
+
+            PointerRelief {
+                id: navLight
+                anchors.fill: parent
+                anchors.margins: M3Tokens.dp(6)
+                z: 2
+                originEdge: root.entryEdge
+                transition: root.isSinglePane ? M3Motion.revealDepth(root._detailProgress) : 0
+                transfer: root._detailProgress
+            }
         }
 
         // Right transparent detail canvas: edge-locked with navZone (navZone.x + navZone.width === detailPane.x).
@@ -526,6 +547,20 @@ FloatingWindow {
             opacity: root.isSinglePane ? root._detailProgress : 1
             enabled: root.detailActive
             visible: root.detailActive || root._detailProgress > 0.001
+
+            PointerRelief {
+                id: pageLight
+                anchors.fill: parent
+                anchors.margins: M3Tokens.dp(6)
+                z: 2
+                readonly property real tabTurn: pageLoader.item?.tabTurn ?? 0
+                originEdge: arrival > 0 ? root.entryEdge : detailPane.progress > 0 ? "right"
+                    : pageLoader.turnProgress ? (pageLoader.turnProgress > 0 ? "bottom" : "top")
+                    : tabTurn ? (tabTurn > 0 ? "right" : "left") : root.entryEdge
+                transition: Math.max(detailPane.progress, Math.abs(pageLoader.turnProgress), Math.abs(tabTurn))
+                transfer: detailPane.progress > 0 ? root._detailProgress : pageLoader.turnProgress
+                    ? pageLoader.turnMix : pageLoader.item?.tabMix ?? 0.5
+            }
 
             Item {
                 anchors.fill: parent

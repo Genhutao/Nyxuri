@@ -332,6 +332,8 @@ FloatingWindow {
             screen = targetScreen;
         _completionHandled = false;
         visible = true;
+        pickerLight.originEdge = "top";
+        Qt.callLater(pickerLight.arrive);
         Qt.callLater(root.restoreFocus);
     }
 
@@ -366,6 +368,10 @@ FloatingWindow {
         const normalized = normalizePath(path);
         if (normalized === "")
             return;
+        if (currentPath !== normalized) {
+            pickerLight.originEdge = currentPath.startsWith(normalized === "/" ? "/" : normalized + "/") ? "left" : "right";
+            pickerLight.arrive();
+        }
         currentPath = normalized;
         pathDraft = normalized;
         pathEditing = false;
@@ -483,6 +489,13 @@ FloatingWindow {
 
     FocusScope {
         id: dialogFocus
+
+        PointerRelief {
+            id: pickerLight
+            anchors.fill: parent
+            anchors.margins: M3Tokens.dp(5)
+            z: 2
+        }
 
         anchors.fill: parent
         focus: root.visible

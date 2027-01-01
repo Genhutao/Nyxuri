@@ -3,7 +3,7 @@
 const spatialDefaults=Object.freeze({
   shellDetailMotion:"subtle",shellTravelScale:1,shellPressScale:1,shellStaggerScale:1,
   shellShakeScale:1,shellDefocusScale:1,shellFocusWidth:2,shellStateLayerScale:1,
-  shellSpatialDepth:1,shellSpatialView:"perspective"
+  shellSpatialDepth:1,shellPointerTilt:1,shellSpatialView:"perspective"
 });
 const spatialKeys=Object.freeze(Object.keys(spatialDefaults));
 function spatialRecord(record) {
@@ -33,7 +33,9 @@ function checkedSpatial(input,base,minor=0) {
     } else if (!minor || !/^shellSpatial[A-Z][A-Za-z0-9]*$/.test(key) ||
                !(Number.isFinite(value) || typeof value==="string" || typeof value==="boolean")) return null;
   }
-  return known && (base || known===spatialKeys.length) ? values : null;
+  // The first v3 bundles contain all axes except pointer tilt.
+  const original=known===spatialKeys.length-1 && !Object.hasOwn(input,"shellPointerTilt");
+  return known && (base || original || known===spatialKeys.length) ? values : null;
 }
 function spatialValues(prefs={}) {
   return checkedSpatial(prefs?.spatial) || {...spatialDefaults};
@@ -79,5 +81,6 @@ function parseSpatial(text,base=spatialDefaults) {
 function spatialSettings(prefs) {
   const values=spatialOverrides(prefs);
   if (!values) return "";
-  return spatialKeys.map(key=>"\n"+key+" = "+JSON.stringify(values[key])).join("");
+  return spatialKeys.filter(key=>Object.hasOwn(prefs.spatial,key))
+    .map(key=>"\n"+key+" = "+JSON.stringify(values[key])).join("");
 }

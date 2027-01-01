@@ -350,6 +350,7 @@ Singleton {
     property real shellFocusWidth: 2.0
     property real shellStateLayerScale: 1.0
     property real shellSpatialDepth: 1.0
+    property real shellPointerTilt: 1.0
     property string shellSpatialView: "perspective"
     property bool shellGlobalBorderEnabled: false
     property real shellGlobalBorderOpacity: 0.35

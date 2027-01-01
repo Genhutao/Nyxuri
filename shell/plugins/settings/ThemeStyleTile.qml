@@ -85,6 +85,9 @@ M3.Surface {
     Rectangle {
         id: plate
 
+        // The swatch is a specimen. The caption, active ring, state layer
+        // and the MouseArea stay on the original grid.
+        transform: swatch.transforms
         anchors.fill: parent
         anchors.margins: root.inset
         anchors.bottomMargin: root.captionHeight
@@ -92,6 +95,18 @@ M3.Surface {
         radius: M3Tokens.innerRadius(root.radius, root.inset)
         antialiasing: true
         Accessible.ignored: true
+
+        M3.ArtworkPlane {
+            id: swatch
+            anchors.fill: parent
+            radius: plate.radius
+            maximum: 6
+            z: 1
+            permitted: root.enabled
+            engaged: tileMouse.containsMouse
+            contact: active ? Qt.point((tileMouse.mouseX - plate.x) / Math.max(1, width),
+                (tileMouse.mouseY - plate.y) / Math.max(1, height)) : Qt.point(0.5, 0.5)
+        }
 
         MaterialShapeCanvas {
             id: emblem

@@ -27,9 +27,19 @@ Scope {
         return typeof SpotlightCatalog.route !== "function";
     }
 
-    function open(pageId) {
+    // Carry only an edge through the asynchronous window load. Do not
+    // retain a source object or assume both windows have the same screen.
+    property string pendingEdge: "top"
+    function setOrigin(edge) {
+        root.pendingEdge = ["left", "right", "bottom"].includes(edge) ? edge : "top";
+        if (root.activeWindow)
+            root.activeWindow.entryEdge = root.pendingEdge;
+    }
+
+    function open(pageId, originEdge) {
         if (root._inOpen)
             return false;
+        root.setOrigin(originEdge);
         root._inOpen = true;
         try {
             if (root.active && root.activeWindow) {
@@ -65,7 +75,8 @@ Scope {
         return root.open(pageId);
     }
 
-    function openSearch(searchId) {
+    function openSearch(searchId, originEdge) {
+        root.setOrigin(originEdge);
         if (root.active && root.activeWindow) {
             SettingsBackend.openSearch(searchId || "");
             return true;
@@ -79,6 +90,7 @@ Scope {
     function handleWindowLoaded(item) {
         if (!item)
             return;
+        item.entryEdge = root.pendingEdge;
         SettingsBackend.registerWindow(item);
         if (root.pendingSearchId !== "") {
             SettingsBackend.openSearch(root.pendingSearchId);
@@ -94,8 +106,8 @@ Scope {
     Connections {
         target: ActionGateway
 
-        function onSettingsOpenRequested(pageId) {
-            root.open(pageId);
+        function onSettingsOpenRequested(pageId, originEdge) {
+            root.open(pageId, originEdge);
         }
 
         function onSettingsCloseRequested() {
@@ -106,8 +118,8 @@ Scope {
             root.toggle(pageId);
         }
 
-        function onSettingsSearchRequested(searchId) {
-            root.openSearch(searchId);
+        function onSettingsSearchRequested(searchId, originEdge) {
+            root.openSearch(searchId, originEdge);
         }
     }
 

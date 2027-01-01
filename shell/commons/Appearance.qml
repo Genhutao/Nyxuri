@@ -38,6 +38,7 @@ Singleton {
     property real focusWidth: 2.0
     property real stateLayerScale: 1.0
     property real spatialDepth: 1.0
+    property real pointerTilt: 1.0
     property string spatialView: "perspective"
     // Session condition only. Saving battery must never rewrite the theme.
     property bool lowPower: false

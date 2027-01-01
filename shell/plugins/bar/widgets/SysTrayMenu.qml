@@ -170,6 +170,14 @@ PopupWindow {
                 implicitWidth: (stackView.currentItem?.implicitWidth ?? 0) + popupBackground.padding * 2
                 implicitHeight: (stackView.currentItem?.implicitHeight ?? 0) + popupBackground.padding * 2
 
+                PointerRelief {
+                    anchors.fill: parent
+                    anchors.margins: M3Tokens.dp(3)
+                    z: 1
+                    radius: Math.max(0, popupBackground.radius - anchors.margins)
+                    reveal: menuReveal
+                }
+
                 StackView {
                     id: stackView
                     anchors {
