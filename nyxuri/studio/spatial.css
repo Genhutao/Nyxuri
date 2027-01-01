@@ -26,7 +26,13 @@
 #sp-stage .sp-layer {justify-self:center;max-width:100%}
 #sp-stage .sp-layer button {flex:auto;min-height:36px;padding-inline:11px}
 #sp-stage .sp-projection button {padding-inline:19px}
-.sp-frame {position:relative;min-width:0;min-height:clamp(275px,42cqw,47vh)}
+.sp-frame {
+  position:relative;min-width:0;min-height:clamp(275px,42cqw,47vh);
+  border-radius:max(0px,calc(var(--r-large) - 16px));
+  background:linear-gradient(165deg,color-mix(in srgb,var(--sp-accent) 7%,transparent),transparent 58%,var(--sp-hover));
+  box-shadow:inset 0 0 0 1px var(--sp-hover)
+}
+#sp-stage .sp-frame #sp-view {border-radius:inherit}
 #sp-view {display:block;position:absolute;inset:0;width:100%;height:100%;border-radius:var(--ri);touch-action:none;cursor:grab;outline-offset:-4px}
 #sp-view:active {cursor:grabbing}
 #sp-view.flat {cursor:pointer;touch-action:pan-y}

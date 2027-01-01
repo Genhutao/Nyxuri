@@ -28,9 +28,11 @@ const pose = {
 let stack = 0, faces = 0, strokes = 0, vertices = 0, runs = 0;
 const inks = new Set();
 const finite = (...v) => { assert.ok(v.every(Number.isFinite)); vertices++; };
-const gradient = (...v) => { finite(...v); return {
+const gradient = (...v) => { finite(...v); let previous = -1; return {
     addColorStop(offset, color) {
         assert.ok(offset >= 0 && offset <= 1);
+        assert.ok(offset >= previous, "reflection stops must remain ordered at extreme camera angles");
+        previous = offset;
         assert.ok(!/NaN|Infinity/.test(color));
     }
 }; };

@@ -125,7 +125,7 @@ Item {
                     horizontalAlignment: Text.AlignHCenter
                     visible: !root.compact
                     elide: Text.ElideRight
-                    role: "labelMedium"
+                    role: "labelLarge"
                     text: stage.hint
                     color: M3Tokens.color.m3onSurfaceVariant
                 }
@@ -155,6 +155,21 @@ Item {
 
             SpatialStage {
                 id: stage
+
+                // A single shaded well, below the live scene and its focus ring.
+                Rectangle {
+                    anchors.fill: parent
+                    z: -1
+                    radius: M3Tokens.innerRadius(frame.radius, M3Tokens.padding.small)
+                    antialiasing: true
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: Qt.alpha(M3Tokens.color.m3primary, 0.075) }
+                        GradientStop { position: 0.58; color: Qt.alpha(M3Tokens.color.m3surface, 0.32) }
+                        GradientStop { position: 1; color: Qt.alpha(M3Tokens.color.m3tertiary, 0.055) }
+                    }
+                    border.width: M3Tokens.size.divider
+                    border.color: M3Tokens.surfaceBorder(Qt.alpha(M3Tokens.color.m3outlineVariant, 0.32))
+                }
 
                 adjustingDepth: root.backend.previewKey === "shellSpatialDepth"
                 Layout.fillWidth: true

@@ -339,13 +339,28 @@ function createSpatialScene() {
         tile(248, -138, rail, 2, 4, 1, ink(c.fg));
     }
 
+    // A broad reflection follows the camera. Shade the existing face in one
+    // fill, without sampling the canvas or starting a second animation.
+    function satin(x, y, z, w, h, focus) {
+        const c = colors;
+        const start = point(x - w, y - h, z), end = point(x + w, y + h, z);
+        const face = g.createLinearGradient(start[0], start[1], end[0], end[1]);
+        const center = 0.42 + 0.19 * Math.sin(camera.angle) - 0.08 * Math.sin(camera.pitch);
+        const tint = mix(c.surface, c.cool, c.dark ? 0.08 : 0.15);
+        face.addColorStop(0, ink(tint));
+        face.addColorStop(center - 0.14, ink(c.surface, 0.97));
+        face.addColorStop(center, ink(mix(tint, white, c.dark ? 0.09 : 0.52)));
+        face.addColorStop(center + 0.18, ink(c.bg, 0.94));
+        face.addColorStop(1, ink(mix(c.bg, c.warm, 0.12), 0.90 + 0.09 * focus));
+        return face;
+    }
+
     function controls(depth, focus) {
         const c = colors;
         const x = 134, y = -8, z = depth * 76;
         const r = 26 * options.corner;
         const shape = slab(x, y, z, 184, 166, r, 6 * options.perspective,
-            ramp(point(x, y - 86, z), point(x, y + 86, z),
-                 [ink(c.surface, 0.99), ink(c.bg, 0.89 + 0.1 * focus)]), c.secondary);
+            satin(x, y, z, 92, 83, focus), c.secondary);
         hits.push({id: 2, points: shape});
         if (options.border)
             paint(shape, null, ink(c.fg, 0.62), 1.15 * camera.scale);
@@ -380,7 +395,7 @@ function createSpatialScene() {
         const z = depth * 53;
         const y = 128;
         const shape = slab(0, y, z, 303, 60, 30 * options.corner, options.perspective * 5,
-            ink(c.bg, 0.84 + 0.14 * focus), c.secondary);
+            satin(0, y, z, 151.5, 30, focus), c.secondary);
         hits.push({id: 3, points: shape});
         if (options.border)
             paint(shape, null, ink(c.fg, 0.62), 1.15 * camera.scale);

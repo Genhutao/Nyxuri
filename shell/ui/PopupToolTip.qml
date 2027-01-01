@@ -26,7 +26,9 @@ Item {
     font {
         family: Fonts.ui
         pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodySmall.size)
-        hintingPreference: Font.PreferNoHinting
+        hintingPreference: Fonts.hintingPreference
+        weight: Math.max(Fonts.uiWeight, M3Tokens.type.baseline.labelMedium.weight)
+        kerning: true
     }
 
     function findContextEdge(item) {
@@ -119,6 +121,7 @@ Item {
 
             TooltipContent {
                 id: tooltipContent
+                nativeGlass: Appearance.compositorBlurEnabled && Appearance.backgroundOpacity < 1
 
                 x: root.horizontalMargin
                 y: root.verticalMargin
@@ -135,7 +138,7 @@ Item {
             CompositorBlurRegion {
                 targetWindow: tooltipWindow
                 backgroundItem: tooltipContent.blurBackgroundItem
-                blurEnabled: tooltipContent.settled
+                blurEnabled: tooltipContent.settled && tooltipContent.nativeGlass
             }
         }
     }
@@ -172,6 +175,7 @@ Item {
     component TooltipContent: M3.RevealContainer {
         id: contentRoot
 
+        property bool nativeGlass: false
         property int textFormat: Text.AutoText
         required property string text
         required property real horizontalPadding
@@ -193,8 +197,14 @@ Item {
             id: backgroundRectangle
 
             anchors.fill: parent
-            color: Appearance.applyAlpha(Appearance.colors.colTooltip, Appearance.backgroundOpacity)
-            radius: M3Tokens.shape.small
+            // Keep an inverse surface legible even over a bright wallpaper.
+            color: Appearance.applyAlpha(Appearance.colors.colTooltip,
+                contentRoot.nativeGlass ? Math.max(0.88, Appearance.backgroundOpacity) : 1)
+            radius: M3Tokens.resolvedRadius(M3Tokens.shape.medium, width, height)
+            antialiasing: true
+            border.width: M3Tokens.size.divider
+            border.color: M3Tokens.surfaceBorder(Qt.alpha(Appearance.colors.colOnTooltip,
+                contentRoot.nativeGlass ? 0.19 : 0.08))
 
             Text {
                 id: tooltipText
@@ -210,7 +220,7 @@ Item {
                 elide: Text.ElideRight
                 font.family: Fonts.ui
                 font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodySmall.size)
-                font.hintingPreference: Font.PreferNoHinting
+                font.hintingPreference: Fonts.hintingPreference
             }
         }
     }
