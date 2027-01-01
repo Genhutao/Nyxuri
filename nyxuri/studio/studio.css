@@ -208,6 +208,8 @@ input[type=range]::-moz-range-thumb {height:16px;width:16px;background:var(--bra
 .search:focus-within {outline:2px solid var(--brand)}
 .search svg {width:18px;height:18px}
 select {max-width:60%;padding:7px 12px;font-size:13px;min-height:36px;cursor:pointer}
+.control:has(> select[data-select^="slot/"]) {flex-wrap:wrap;row-gap:6px}
+select[data-select^="slot/"] {margin-inline-start:auto;max-width:100%}
 input::placeholder {color:var(--muted)}
 .filters,.tabs {gap:6px;flex-wrap:wrap}
 .filters button,.tabs button {padding:10px 14px;border-radius:24px;color:var(--muted);font-size:13px}

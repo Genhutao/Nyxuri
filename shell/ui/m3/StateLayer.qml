@@ -8,7 +8,7 @@ import qs.commons
 // Enforces M3's single-state-layer rule: when rippleEnabled is true, press
 // feedback is rendered exclusively by the expanding 10% ripple (tintLayer never
 // double-stacks pressedOpacity on top of it).
-// Uses dual-stroke FocusIndicator (3dp secondary + 1dp onSecondary, 2dp offset).
+// Uses a dual-stroke FocusIndicator with a separate 1dp contrast line.
 Item {
     id: root
 
@@ -28,6 +28,8 @@ Item {
     property color pressedColor: root.color
     property color dragColor: root.color
     property color selectedColor: root.color
+    // Optional lighting belongs to the existing tint, never a second overlay.
+    property Gradient lighting: null
 
     property real hoverOpacity: M3Tokens.stateOpacity.hover
     property real focusOpacity: M3Tokens.stateOpacity.focus
@@ -52,11 +54,13 @@ Item {
     property real _endRadiusAtPress: 0
     property bool _rippleHeld: false
     property bool _rippleExplicit: false
+    property bool _staticHeld: false
     property bool _ready: false
 
-    readonly property bool _rippleActive: root.rippleEnabled && root.rippleOpacity > 0
-    // Single-state-layer rule: omit pressed tint when ripple carries the press feedback.
-    readonly property bool _tintPressed: root.pressed && !root.rippleEnabled
+    // Idle state layers allocate neither a ripple path nor animation groups.
+    // A press while motion is disabled still has a tint.
+    readonly property bool _rippleActive: root.rippleOpacity > 0
+    readonly property bool _tintPressed: root.pressed && (root._staticHeld || !root.rippleEnabled || M3Motion.pressScale === 0)
     readonly property bool active: root.enabled && (root._tintPressed || root.dragged || root.hovered || root.focused || (root.selectedEnabled && root.selected))
     readonly property color activeColor: root._tintPressed ? root.pressedColor : root.dragged ? root.dragColor : root.hovered ? root.hoverColor : root.focused ? root.focusColor : (root.selectedEnabled && root.selected) ? root.selectedColor : root.color
     readonly property real activeOpacity: root._tintPressed ? root.pressedOpacity : root.dragged ? root.dragOpacity : root.hovered ? root.hoverOpacity : root.focused ? root.focusOpacity : root.selectedOpacity
@@ -87,7 +91,8 @@ Item {
     }
 
     function _beginRipple(x, y, explicit) {
-        if (!root.rippleEnabled || !root.enabled || root.width <= 0 || root.height <= 0)
+        if (!root.rippleEnabled || !root.enabled || root.width <= 0 || root.height <= 0
+                || root.pressedOpacity <= 0 || M3Motion.pressScale === 0 || !M3Motion.detailActiveFor(root))
             return;
         const cx = root._isCircle ? root.width / 2 : x;
         const cy = root._isCircle ? root.height / 2 : y;
@@ -101,17 +106,14 @@ Item {
         root._rippleExplicit = explicit;
         root.pressX = cx;
         root.pressY = cy;
+        if (rippleLoader.item)
+            rippleLoader.item.stop();
         root._rippleHeld = true;
-        rippleHoldAnim.stop();
-        rippleReleaseAnim.stop();
         root._endRadiusAtPress = Math.max(1, root.endRadius * 1.15);
+        root.rippleProgress = 0.08;
         root.rippleOpacity = root.pressedOpacity;
-        if (M3Motion.activeFor(root)) {
-            root.rippleProgress = 0.08;
-            rippleHoldAnim.restart();
-        } else {
-            root.rippleProgress = 1.0;
-        }
+        if (rippleLoader.item)
+            rippleLoader.item.hold();
     }
 
     function startRipple(x, y) {
@@ -119,31 +121,41 @@ Item {
     }
 
     function finishRipple() {
-        if (!root._rippleHeld && !rippleHoldAnim.running)
+        if (!root._rippleHeld)
             return;
         root._rippleHeld = false;
         root._rippleExplicit = false;
-        rippleHoldAnim.stop();
-        if (!M3Motion.activeFor(root)) {
-            root.rippleProgress = 0;
-            root.rippleOpacity = 0;
-            return;
-        }
-        rippleReleaseAnim.restart();
+        if (rippleLoader.item && root._rippleActive)
+            rippleLoader.item.release();
+        else
+            root.clearRipple();
     }
 
     function clearRipple() {
+        if (rippleLoader.item)
+            rippleLoader.item.stop();
+        // A preference change during a hold must not release the button or
+        // restart a ripple when motion is restored before pointer-up.
+        if (root.pressed && (!root.rippleEnabled || M3Motion.pressScale === 0))
+            root._staticHeld = true;
         root._rippleHeld = false;
         root._rippleExplicit = false;
-        rippleHoldAnim.stop();
-        rippleReleaseAnim.stop();
         root.rippleProgress = 0;
         root.rippleOpacity = 0;
     }
 
-    Component.onCompleted: Qt.callLater(() => { if (root) root._ready = true; })
+    onRippleOpacityChanged: {
+        if (root.rippleOpacity <= 0 && !root._rippleHeld)
+            root.rippleProgress = 0;
+    }
+
+    function _enableAnimations() {
+        root._ready = true;
+    }
+    Component.onCompleted: Qt.callLater(root._enableAnimations)
 
     onPressedChanged: {
+        root._staticHeld = root.pressed && (!root.rippleEnabled || M3Motion.pressScale === 0);
         if (!root.rippleEnabled)
             return;
         if (root.pressed) {
@@ -151,47 +163,6 @@ Item {
                 root._beginRipple(root.width / 2, root.height / 2, false);
         } else if (root._rippleHeld) {
             root.finishRipple();
-        }
-    }
-
-    NumberAnimation {
-        id: rippleHoldAnim
-        target: root
-        property: "rippleProgress"
-        to: 0.45
-        duration: M3Motion.scaledDuration(M3Motion.rippleHoldDuration)
-        easing.type: Easing.OutCubic
-    }
-
-    ParallelAnimation {
-        id: rippleReleaseAnim
-
-        NumberAnimation {
-            target: root
-            property: "rippleProgress"
-            to: 1.0
-            duration: M3Motion.scaledDuration(M3Motion.rippleReleaseDuration)
-            easing.type: Easing.OutCubic
-        }
-
-        SequentialAnimation {
-            PauseAnimation {
-                duration: M3Motion.scaledDuration(M3Motion.rippleFadeDelay)
-            }
-            NumberAnimation {
-                target: root
-                property: "rippleOpacity"
-                to: 0
-                duration: M3Motion.scaledDuration(M3Motion.rippleFadeDuration)
-                easing.type: Easing.OutCubic
-            }
-        }
-
-        onFinished: {
-            if (!root._rippleHeld) {
-                root.rippleProgress = 0;
-                root.rippleOpacity = 0;
-            }
         }
     }
 
@@ -208,15 +179,20 @@ Item {
         id: tintLayer
         anchors.fill: parent
         color: root.activeColor
-        opacity: root.active ? root.activeOpacity : 0
+        gradient: root.lighting
+        // Crossfade back to hover/focus as the ripple fades. The two
+        // layers together never exceed the stronger state opacity.
+        property real strength: root.active ? root.activeOpacity : 0
+        readonly property real coverage: root._rippleActive ? Math.min(1, root.rippleOpacity / Math.max(0.001, root.pressedOpacity)) : 0
+        opacity: Math.min(1, strength * M3Tokens.stateLayerScale) * (1 - coverage)
         radius: root.radius
         topLeftRadius: root.topLeftRadius
         topRightRadius: root.topRightRadius
         bottomLeftRadius: root.bottomLeftRadius
         bottomRightRadius: root.bottomRightRadius
 
-        Behavior on opacity {
-            enabled: root._ready && M3Motion.enabled
+        Behavior on strength {
+            enabled: root._ready && root.enabled && M3Motion.detailActiveFor(root)
             EffectsAnim {
                 speed: M3Motion.fast
             }
@@ -227,7 +203,7 @@ Item {
     Loader {
         id: rippleLoader
         anchors.fill: parent
-        active: root._rippleActive && root.width > 0 && root.height > 0
+        active: root._rippleActive
         sourceComponent: rippleShapeComp
     }
 
@@ -239,7 +215,67 @@ Item {
             anchors.fill: parent
             asynchronous: false
             preferredRendererType: Shape.CurveRenderer
-            opacity: root.rippleOpacity
+            opacity: Math.min(1, root.rippleOpacity * M3Tokens.stateLayerScale)
+            readonly property bool available: root.rippleEnabled && root.enabled
+                && root.width > 0 && root.height > 0 && M3Motion.pressScale > 0 && M3Motion.detailActiveFor(root)
+
+            onAvailableChanged: {
+                if (!rippleShape.available)
+                    root.clearRipple();
+            }
+
+            function hold() {
+                rippleHoldAnim.start();
+            }
+
+            function release() {
+                rippleHoldAnim.stop();
+                rippleReleaseAnim.start();
+            }
+
+            function stop() {
+                rippleHoldAnim.stop();
+                rippleReleaseAnim.stop();
+            }
+
+            Component.onCompleted: {
+                if (root._rippleHeld)
+                    rippleShape.hold();
+            }
+
+            NumberAnimation {
+                id: rippleHoldAnim
+                target: root
+                property: "rippleProgress"
+                to: 0.45
+                duration: M3Motion.scaledDuration(M3Motion.rippleHoldDuration)
+                easing.type: Easing.OutCubic
+            }
+
+            ParallelAnimation {
+                id: rippleReleaseAnim
+
+                NumberAnimation {
+                    target: root
+                    property: "rippleProgress"
+                    to: 1.0
+                    duration: M3Motion.scaledDuration(M3Motion.rippleReleaseDuration)
+                    easing.type: Easing.OutCubic
+                }
+
+                SequentialAnimation {
+                    PauseAnimation {
+                        duration: M3Motion.scaledDuration(M3Motion.rippleFadeDelay)
+                    }
+                    NumberAnimation {
+                        target: root
+                        property: "rippleOpacity"
+                        to: 0
+                        duration: M3Motion.scaledDuration(M3Motion.rippleFadeDuration)
+                        easing.type: Easing.OutCubic
+                    }
+                }
+            }
 
             readonly property real tl: root._clampCorner(root.topLeftRadius)
             readonly property real tr: root._clampCorner(root.topRightRadius)

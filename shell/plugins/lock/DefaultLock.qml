@@ -31,7 +31,7 @@ Item {
             return;
         useSnapshot = snapshotReady;
         started = true;
-        if (snapshotReady)
+        if (snapshotReady && M3Motion.travelEnabled)
             entrance.start();
         else
             reveal = 1;

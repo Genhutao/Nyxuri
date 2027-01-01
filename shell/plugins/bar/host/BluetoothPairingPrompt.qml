@@ -59,7 +59,7 @@ PanelWindow {
                 StyledText {
                     Layout.fillWidth: true
                     text: BluetoothPairingAgent.requestLabel
-                    font.pixelSize: NexusStyle.font.titleLarge * BarScale.font
+                    font.pixelSize: M3Tokens.type.baseline.titleLarge.size * BarScale.font
                     font.weight: Font.DemiBold
                     color: Appearance.colors.colOnSurface
                 }
@@ -69,7 +69,7 @@ PanelWindow {
                 Layout.fillWidth: true
                 visible: BluetoothPairingAgent.deviceName.length > 0 || BluetoothPairingAgent.deviceAddress.length > 0
                 text: BluetoothPairingAgent.deviceName.length > 0 ? BluetoothPairingAgent.deviceName : BluetoothPairingAgent.deviceAddress
-                font.pixelSize: NexusStyle.font.bodyMedium * BarScale.font
+                font.pixelSize: M3Tokens.type.baseline.bodyMedium.size * BarScale.font
                 color: Appearance.colors.colOnSurfaceVariant
             }
 
@@ -77,7 +77,7 @@ PanelWindow {
                 Layout.alignment: Qt.AlignHCenter
                 visible: BluetoothPairingAgent.passkey.length > 0
                 text: BluetoothPairingAgent.passkey
-                font.pixelSize: NexusStyle.font.displayMedium * BarScale.font
+                font.pixelSize: M3Tokens.type.baseline.displayMedium.size * BarScale.font
                 font.weight: Font.Bold
                 font.features: {
                     "tnum": 1

@@ -15,11 +15,16 @@ Item {
     property real screenHeight: height
     readonly property real availableWidth: width
     readonly property real availableHeight: height
-    readonly property bool veryCompact: availableHeight < Metrics.lockVeryCompactBreakpoint
-    readonly property bool compact: availableHeight < Metrics.lockCompactBreakpoint
-    readonly property bool spacious: availableHeight >= Metrics.lockFetchExpandedBreakpoint
-    readonly property real centerScale: Math.min(1, root.screenHeight / 1440)
-    readonly property real centerWidth: Metrics.lockCenterWidth * centerScale
+    readonly property bool veryCompact: availableHeight < M3Tokens.lock.veryCompactBreakpoint
+    readonly property bool compact: availableHeight < M3Tokens.lock.compactBreakpoint
+    readonly property bool spacious: availableHeight >= M3Tokens.lock.fetchExpandedBreakpoint
+    readonly property real centerScale: Math.max(0.1, Math.min(1, root.screenHeight / 1440, root.availableHeight / 780))
+    readonly property real centerWidth: Math.max(1, Math.min(availableWidth,
+        Math.max(M3Tokens.dp(304), M3Tokens.lock.centerWidth * centerScale)))
+    readonly property bool showDetails: availableWidth >= centerWidth + 2 * (M3Tokens.dp(234) + M3Tokens.lock.columnGap)
+        && availableHeight >= M3Tokens.dp(390)
+    readonly property real columnGap: Math.max(0, Math.min(M3Tokens.lock.columnGap, availableHeight * 0.058))
+    readonly property real avatarSize: Math.min(root.centerWidth / 2, Math.max(0, availableHeight * 0.28))
     readonly property int clockHour24: clockTimer.now.getHours()
     readonly property int clockHour: UiPreferences.useTwelveHourClock ? ((clockHour24 + 11) % 12) + 1 : clockHour24
 
@@ -29,17 +34,18 @@ Item {
 
     RowLayout {
         anchors.fill: parent
-        spacing: Metrics.lockColumnGap
+        spacing: M3Tokens.lock.columnGap
 
         ColumnLayout {
+            visible: root.showDetails
             Layout.fillWidth: true
             Layout.fillHeight: true
-            spacing: Metrics.lockCardGap
+            spacing: M3Tokens.lock.cardGap
 
             WeatherCard {
                 Layout.fillWidth: true
-                radius: Metrics.lockCardRadiusSmall
-                topLeftRadius: Metrics.lockCardRadius
+                radius: M3Tokens.lock.cardRadiusSmall
+                topLeftRadius: M3Tokens.lock.cardRadius
                 availableHeight: root.availableHeight
             }
 
@@ -47,90 +53,108 @@ Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 detailLevel: root.spacious ? 3 : root.compact ? (root.veryCompact ? 0 : 1) : 2
-                radius: Metrics.lockCardRadiusSmall
+                radius: M3Tokens.lock.cardRadiusSmall
             }
 
             MediaCard {
                 Layout.fillWidth: true
                 compact: root.compact
-                radius: Metrics.lockCardRadiusSmall
-                bottomLeftRadius: Metrics.lockCardRadius
+                radius: M3Tokens.lock.cardRadiusSmall
+                bottomLeftRadius: M3Tokens.lock.cardRadius
             }
         }
 
         ColumnLayout {
+            Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: root.centerWidth
+            Layout.minimumWidth: 0
+            Layout.maximumWidth: root.centerWidth
             Layout.fillHeight: true
             Layout.fillWidth: false
-            spacing: Metrics.lockColumnGap
+            spacing: root.columnGap
 
-            RowLayout {
+            Item {
                 Layout.alignment: Qt.AlignHCenter
-                spacing: Metrics.spacingS
+                Layout.fillWidth: true
+                Layout.preferredHeight: digits.implicitHeight * digits.scale
+                Layout.minimumWidth: 0
+                visible: root.availableHeight > M3Tokens.dp(196)
+                RowLayout {
+                    id: digits
+                    anchors.centerIn: parent
+                    scale: Math.min(1, root.centerWidth / Math.max(1, implicitWidth))
+                    spacing: M3Tokens.lock.gapSmall
 
-                Text {
-                    Layout.alignment: Qt.AlignVCenter
-                    text: String(root.clockHour).padStart(2, "0")
-                    renderType: Fonts.renderType
-                    font.hintingPreference: Fonts.hintingPreference
-                    color: Appearance.colors.colSecondary
-                    font.family: Fonts.numeric
-                    font.pixelSize: Math.floor(Metrics.lockTimeFontSize * root.centerScale)
-                    font.bold: true
-                }
+                    Text {
+                        Layout.alignment: Qt.AlignVCenter
+                        text: String(root.clockHour).padStart(2, "0")
+                        renderType: Fonts.renderType
+                        font.hintingPreference: Fonts.hintingPreference
+                        color: Appearance.colors.colSecondary
+                        font.family: Fonts.numeric
+                        font.pixelSize: Math.floor(M3Tokens.lock.timeFontSize * root.centerScale)
+                        font.bold: true
+                    }
 
-                Text {
-                    Layout.alignment: Qt.AlignVCenter
-                    text: ":"
-                    renderType: Fonts.renderType
-                    font.hintingPreference: Fonts.hintingPreference
-                    color: Appearance.colors.colPrimary
-                    font.family: Fonts.numeric
-                    font.pixelSize: Math.floor(Metrics.lockTimeFontSize * root.centerScale)
-                    font.bold: true
-                }
+                    Text {
+                        Layout.alignment: Qt.AlignVCenter
+                        text: ":"
+                        renderType: Fonts.renderType
+                        font.hintingPreference: Fonts.hintingPreference
+                        color: Appearance.colors.colPrimary
+                        font.family: Fonts.numeric
+                        font.pixelSize: Math.floor(M3Tokens.lock.timeFontSize * root.centerScale)
+                        font.bold: true
+                    }
 
-                Text {
-                    Layout.alignment: Qt.AlignVCenter
-                    text: Qt.formatTime(clockTimer.now, "mm")
-                    renderType: Fonts.renderType
-                    font.hintingPreference: Fonts.hintingPreference
-                    color: Appearance.colors.colSecondary
-                    font.family: Fonts.numeric
-                    font.pixelSize: Math.floor(Metrics.lockTimeFontSize * root.centerScale)
-                    font.bold: true
-                }
+                    Text {
+                        Layout.alignment: Qt.AlignVCenter
+                        text: Qt.formatTime(clockTimer.now, "mm")
+                        renderType: Fonts.renderType
+                        font.hintingPreference: Fonts.hintingPreference
+                        color: Appearance.colors.colSecondary
+                        font.family: Fonts.numeric
+                        font.pixelSize: Math.floor(M3Tokens.lock.timeFontSize * root.centerScale)
+                        font.bold: true
+                    }
 
-                Text {
-                    Layout.leftMargin: Metrics.spacingS
-                    Layout.alignment: Qt.AlignVCenter
-                    visible: UiPreferences.useTwelveHourClock
-                    text: Qt.formatTime(clockTimer.now, "AP")
-                    renderType: Fonts.renderType
-                    font.hintingPreference: Fonts.hintingPreference
-                    color: Appearance.colors.colPrimary
-                    font.family: Fonts.numeric
-                    font.pixelSize: Math.floor(Metrics.lockTimeSuffixFontSize * root.centerScale)
-                    font.bold: true
+                    Text {
+                        Layout.leftMargin: M3Tokens.lock.gapSmall
+                        Layout.alignment: Qt.AlignVCenter
+                        visible: UiPreferences.useTwelveHourClock
+                        text: Qt.formatTime(clockTimer.now, "AP")
+                        renderType: Fonts.renderType
+                        font.hintingPreference: Fonts.hintingPreference
+                        color: Appearance.colors.colPrimary
+                        font.family: Fonts.numeric
+                        font.pixelSize: Math.floor(M3Tokens.lock.timeSuffixFontSize * root.centerScale)
+                        font.bold: true
+                    }
                 }
             }
 
             Text {
                 Layout.alignment: Qt.AlignHCenter
-                Layout.topMargin: -Metrics.lockOuterPadding * 2
+                Layout.maximumWidth: root.centerWidth
+                visible: root.availableHeight > M3Tokens.dp(235)
+                Layout.topMargin: -root.columnGap
                 text: Qt.formatDate(clockTimer.now, "dddd, d MMMM yyyy")
+                horizontalAlignment: Text.AlignHCenter
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: M3Tokens.type.baseline.labelSmall.size
                 renderType: Fonts.renderType
                 font.hintingPreference: Fonts.hintingPreference
                 color: Appearance.colors.colTertiary
                 font.family: Fonts.numeric
-                font.pixelSize: Math.floor(Metrics.lockDateFontSize * root.centerScale)
+                font.pixelSize: Math.floor(M3Tokens.lock.dateFontSize * root.centerScale)
                 font.bold: true
             }
 
             Item {
-                Layout.preferredWidth: root.centerWidth / 2
-                Layout.preferredHeight: root.centerWidth / 2
-                Layout.topMargin: Metrics.lockColumnGap
+                visible: root.availableHeight >= M3Tokens.dp(280)
+                Layout.preferredWidth: root.avatarSize
+                Layout.preferredHeight: root.avatarSize
+                Layout.topMargin: root.columnGap
                 Layout.alignment: Qt.AlignHCenter
 
                 Rectangle {
@@ -191,8 +215,9 @@ Item {
             AuthCard {
                 id: authCard
 
-                Layout.preferredWidth: root.centerWidth * 0.8
-                Layout.preferredHeight: Metrics.lockAuthHeight
+                Layout.preferredWidth: root.centerWidth * (root.showDetails ? 0.8 : 0.92)
+                Layout.maximumWidth: root.centerWidth
+                Layout.preferredHeight: M3Tokens.lock.authHeight
                 Layout.alignment: Qt.AlignHCenter
                 context: root.context
                 onRequestUnlock: {
@@ -203,7 +228,7 @@ Item {
 
             Item {
                 Layout.fillWidth: true
-                Layout.topMargin: -Metrics.spacingXL
+                Layout.topMargin: -Math.min(root.columnGap * 0.6, M3Tokens.lock.gapLarge)
                 implicitHeight: Math.max(errorMessage.implicitHeight, stateMessage.implicitHeight, 18)
 
                 Text {
@@ -249,7 +274,7 @@ Item {
                     scale: 0.7
                     color: Appearance.colors.colError
                     font.family: Fonts.numeric
-                    font.pixelSize: NexusStyle.font.bodyMedium
+                    font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyMedium.size)
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                     lineHeight: 1.2
@@ -431,7 +456,7 @@ Item {
                     scale: 0.7
                     color: Appearance.colors.colOnSurfaceVariant
                     font.family: Fonts.numeric
-                    font.pixelSize: NexusStyle.font.bodyLarge
+                    font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyLarge.size)
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                     lineHeight: 1.2
@@ -534,14 +559,15 @@ Item {
         }
 
         ColumnLayout {
+            visible: root.showDetails
             Layout.fillWidth: true
             Layout.fillHeight: true
-            spacing: Metrics.lockCardGap
+            spacing: M3Tokens.lock.cardGap
 
             SystemGrid {
                 Layout.fillWidth: true
-                radius: Metrics.lockCardRadiusSmall
-                topRightRadius: Metrics.lockCardRadius
+                radius: M3Tokens.lock.cardRadiusSmall
+                topRightRadius: M3Tokens.lock.cardRadius
             }
 
             NotificationCard {
@@ -549,8 +575,8 @@ Item {
                 Layout.fillHeight: true
                 compact: root.compact
                 veryCompact: root.veryCompact
-                radius: Metrics.lockCardRadiusSmall
-                bottomRightRadius: Metrics.lockCardRadius
+                radius: M3Tokens.lock.cardRadiusSmall
+                bottomRightRadius: M3Tokens.lock.cardRadius
             }
         }
     }

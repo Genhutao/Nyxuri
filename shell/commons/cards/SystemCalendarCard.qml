@@ -47,15 +47,22 @@ Rectangle {
 
         Text {
             anchors.centerIn: parent
-            text: root.monthNames[root.currentDate.getMonth()] + "  " + root.weekdayNames[root.currentDate.getDay()]
+            width: Math.max(1, parent.width - M3Tokens.spacing.medium)
+            height: parent.height * 0.78
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            fontSizeMode: Text.Fit
+            minimumPixelSize: 9
+            elide: Text.ElideRight
+            text: root.monthNames[root.currentDate.getMonth()] + " " + root.weekdayNames[root.currentDate.getDay()]
             color: Appearance.colors.colOnSecondaryContainer
             renderType: Fonts.renderType
             font.hintingPreference: Fonts.hintingPreference
             font {
                 family: root.calendarFamily
-                pixelSize: Math.min(NexusStyle.font.titleMedium, headingBand.height * 0.36)
+                pixelSize: Math.min(M3Tokens.scaledSize(M3Tokens.type.baseline.titleMedium.size), headingBand.height * 0.36)
                 weight: Font.Bold
-                letterSpacing: 0.8
+                letterSpacing: Math.min(0.8, root.width * 0.003)
                 variableAxes: root.calendarAxes
             }
         }
@@ -69,6 +76,8 @@ Rectangle {
             right: parent.right
         }
         text: String(root.currentDate.getDate())
+        fontSizeMode: Text.Fit
+        minimumPixelSize: 10
         color: Appearance.colors.colOnSurface
         renderType: Fonts.renderType
         font.hintingPreference: Fonts.hintingPreference

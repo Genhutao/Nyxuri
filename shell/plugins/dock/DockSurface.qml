@@ -28,9 +28,15 @@ PanelWindow {
     readonly property int dockHeight: DockService.dockHeight
     readonly property int effectiveEdgeMargin: (dockRoot.isFloatStyle || dockRoot.isPillStyle) ? DockService.edgeMargin : 0
     readonly property int shadowMargin: dockRoot.isPanelStyle ? 0 : Appearance.sizes.elevationMargin
-    readonly property int magnifyHeadroom: dockRoot.isFloatStyle ? Math.round(DockService.iconSize * 0.45) : 0
+    readonly property int magnifyHeadroom: dockRoot.isFloatStyle && M3Motion.travelScale > 0 ? Math.ceil(DockService.renderedIconSize * 0.45) : 0
     readonly property int inwardPad: Math.max(dockRoot.shadowMargin, dockRoot.magnifyHeadroom)
 
+    // Reserve the overview, divider, two layout gaps and the shelf's insets
+    // before allocating application slots. Use the actual Wayland extent,
+    // including any space already taken by panels on the perpendicular edges.
+    readonly property int shelfGap: dockRoot.isPanelStyle ? M3Tokens.spacing.extraSmall : M3Tokens.dp(6)
+    readonly property real appsSpace: Math.max(0, (dockRoot.isVertical ? dockRoot.height : dockRoot.width)
+        - 2 * dockRoot.shadowMargin - 16 - 2 * dockRoot.shelfGap - 1 - DockService.slotSize)
     readonly property int shelfSpan: (dockRoot.isVertical ? dockColumn.implicitHeight : dockRow.implicitWidth) + 16
     readonly property int windowCrossThickness: dockRoot.dockHeight + dockRoot.inwardPad + dockRoot.effectiveEdgeMargin
     readonly property int windowAlongSpan: dockRoot.shelfSpan + dockRoot.shadowMargin * 2
@@ -54,7 +60,7 @@ PanelWindow {
 
     property bool pointerRevealReady: false
     property bool hideHoldActive: false
-    property bool slideAnimating: false
+    readonly property bool interactive: !DockService.screenLocked && dockRoot.reveal && dockReveal.visualOpacity > 0
 
     onRawPointerHoverChanged: {
         if (!dockRoot.rawPointerHover) {
@@ -134,24 +140,7 @@ PanelWindow {
         }
     }
 
-    Timer {
-        id: slideSettleTimer
-        interval: 205
-        repeat: false
-        onTriggered: dockRoot.slideAnimating = false
-    }
-
     readonly property bool reveal: !dockRoot.hiddenForOverview && (dockRoot.wantsReveal || dockRoot.hideHoldActive)
-
-    onRevealChanged: {
-        if (dockRoot.reveal) {
-            dockRoot.slideAnimating = true;
-            slideSettleTimer.restart();
-        } else {
-            slideSettleTimer.stop();
-            dockRoot.slideAnimating = false;
-        }
-    }
 
     // Keep the layer surface mapped across ext-session-lock-v1 so DPMS and
     // suspend wakeups do not hit Quickshell unmap/remap loss.
@@ -159,6 +148,10 @@ PanelWindow {
     color: "transparent"
     WlrLayershell.namespace: "nyxuri:dock"
     WlrLayershell.layer: WlrLayer.Top
+    // Only an expanded, paged shelf accepts keyboard input on explicit
+    // interaction. Neither the edge trigger nor a short shelf claims focus.
+    WlrLayershell.keyboardFocus: dockRoot.interactive && (dockRoot.isVertical ? dockAppsVertical.overflow : dockApps.overflow)
+        ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     anchors {
         top: dockRoot.isTop || dockRoot.isVertical
@@ -172,14 +165,43 @@ PanelWindow {
     implicitWidth: dockRoot.isVertical ? dockRoot.windowCrossThickness : 0
     implicitHeight: dockRoot.isVertical ? 0 : dockRoot.windowCrossThickness
 
-    // Static two-part input mask (Noctalia dock_geometry): 2px edge trigger when hidden,
+    component OverviewButton: DockButton {
+        id: overview
+        readonly property string popupEdge: dockRoot.edge
+        enabled: dockRoot.interactive
+        implicitWidth: DockService.slotSize
+        implicitHeight: DockService.slotSize
+        accessibleName: I18n.tr("Overview")
+        onClicked: DockService.toggleOverview()
+
+        PopupToolTip {
+            visible: overview.enabled
+            text: overview.accessibleName
+            alternativeVisibleCondition: overview.buttonHovered
+            extraVisibleCondition: false
+        }
+
+        MaterialSymbol {
+            anchors.centerIn: parent
+            iconSize: Math.round(DockService.renderedIconSize * 0.56)
+            text: "apps"
+            color: M3Tokens.color.m3onSurface
+            scale: overview.down ? 1 - 0.09 * M3Motion.pressScale : 1
+            Behavior on scale {
+                enabled: M3Motion.detailActiveFor(overview)
+                M3.SpatialAnim { speed: M3Motion.fast }
+            }
+        }
+    }
+
+    // Static two-part input mask (Noctalia dock_geometry): 6px edge trigger when hidden,
     // static settled capsule + zoom headroom when revealed.
     mask: Region {
         Region {
             item: edgeTrigger
         }
         Region {
-            item: dockRoot.reveal ? dockInputArea : null
+            item: dockRoot.interactive ? dockInputArea : null
         }
     }
 
@@ -188,7 +210,7 @@ PanelWindow {
     CompositorBlurRegion {
         targetWindow: dockRoot
         backgroundItem: dockRoot.blurTargetItem
-        blurEnabled: DockService.blurEnabled && DockService.showBackground && !dockRoot.isPillStyle && dockRoot.reveal && !dockRoot.slideAnimating
+        blurEnabled: DockService.blurEnabled && DockService.showBackground && !dockRoot.isPillStyle && dockReveal.settled
         radius: dockRoot.blurTargetItem?.radius ?? 0
     }
 
@@ -232,45 +254,40 @@ PanelWindow {
         }
     }
 
-    // Visual dock container: centered along the edge, slides via GPU Translate.
+    // Keep the edge probe and the in-memory model at settled geometry. Only
+    // the artwork moves. A reversal continues from the sampled opacity and
+    // position. Publish native blur once the surface has actually settled.
+    M3.RevealContainer {
+        id: dockReveal
+        controllerOnly: true
+        animateOnMount: false
+        open: dockRoot.reveal
+        originEdge: dockRoot.edge
+        revealMode: "slide"
+        fadeOnSlide: true
+        speed: M3Motion.fast
+    }
+
     Item {
         id: dockContainer
         z: 5
-        visible: opacity > 0
+        visible: !DockService.screenLocked && opacity > 0
         width: dockRoot.isVertical ? dockRoot.windowCrossThickness : dockRoot.windowAlongSpan
         height: dockRoot.isVertical ? dockRoot.windowAlongSpan : dockRoot.windowCrossThickness
         x: dockRoot.isVertical ? 0 : Math.round((dockRoot.width - width) / 2)
         y: dockRoot.isVertical ? Math.round((dockRoot.height - height) / 2) : 0
-        opacity: dockRoot.reveal ? 1 : 0
+        opacity: dockReveal.visualOpacity
 
         HoverHandler {
             id: containerHover
-        }
-
-        Behavior on opacity {
-            enabled: Appearance.animationsEnabled
-            M3.EffectsAnim {
-                speed: M3Motion.fast
-            }
+            enabled: dockRoot.interactive
         }
 
         transform: Translate {
-            id: hideTranslate
-            x: dockRoot.reveal ? 0 : (dockRoot.isLeft ? -(dockRoot.dockHeight + dockRoot.effectiveEdgeMargin + 10) : (dockRoot.isRight ? (dockRoot.dockHeight + dockRoot.effectiveEdgeMargin + 10) : 0))
-            y: dockRoot.reveal ? 0 : (dockRoot.isTop ? -(dockRoot.dockHeight + dockRoot.effectiveEdgeMargin + 10) : (dockRoot.isBottom ? (dockRoot.dockHeight + dockRoot.effectiveEdgeMargin + 10) : 0))
-
-            Behavior on x {
-                enabled: Appearance.animationsEnabled
-                M3.SpatialAnim {
-                    speed: M3Motion.fast
-                }
-            }
-            Behavior on y {
-                enabled: Appearance.animationsEnabled
-                M3.SpatialAnim {
-                    speed: M3Motion.fast
-                }
-            }
+            readonly property real offset: (1 - dockReveal.visualProgress) *
+                (dockRoot.dockHeight + dockRoot.effectiveEdgeMargin + M3Tokens.padding.small)
+            x: dockRoot.isLeft ? -offset : dockRoot.isRight ? offset : 0
+            y: dockRoot.isTop ? -offset : dockRoot.isBottom ? offset : 0
         }
 
         Item {
@@ -285,10 +302,10 @@ PanelWindow {
                 id: dockVisualBackground
                 anchors.fill: parent
                 visible: DockService.showBackground && dockRoot.isPanelStyle
-                color: Appearance.applyAlpha(Appearance.colors.colSurfaceContainer, 0.94)
-                border.width: 1
-                border.color: Appearance.colors.colOutlineVariant
-                radius: Appearance.rounding.large
+                color: Qt.alpha(M3Tokens.color.m3surfaceContainer, 0.94)
+                border.width: M3Tokens.size.divider
+                border.color: M3Tokens.surfaceBorder(M3Tokens.color.m3outlineVariant)
+                radius: M3Tokens.resolvedRadius(M3Tokens.shape.large, width, height)
                 topLeftRadius: (dockRoot.isTop || dockRoot.isLeft) ? 0 : radius
                 topRightRadius: (dockRoot.isTop || dockRoot.isRight) ? 0 : radius
                 bottomLeftRadius: (dockRoot.isBottom || dockRoot.isLeft) ? 0 : radius
@@ -301,96 +318,62 @@ PanelWindow {
                 anchors.fill: parent
                 visible: DockService.showBackground && dockRoot.isFloatStyle
                 dockHeight: dockRoot.dockHeight
-                vertical: dockRoot.isVertical
-                nativeBlurActive: DockService.blurEnabled
+                edge: dockRoot.edge
+                engagement: !dockRoot.interactive ? 0 : dockRoot.isVertical ? dockAppsVertical.engagement : dockApps.engagement
+                contact: !floatBackground.reflection ? 0 : dockRoot.isVertical
+                    ? dockColumn.y + dockAppsVertical.y + dockAppsVertical.pointerAxis
+                    : dockRow.x + dockApps.x + dockApps.pointerAxis
+                nativeBlurActive: DockService.blurEnabled && Appearance.compositorBlurEnabled && dockReveal.settled
             }
 
             RowLayout {
                 id: dockRow
                 visible: !dockRoot.isVertical
                 anchors.centerIn: dockShelfBox
-                spacing: dockRoot.isPanelStyle ? 4 : 6
+                spacing: dockRoot.shelfGap
 
                 DockApps {
                     id: dockApps
                     enabled: !dockRoot.isVertical
                     vertical: false
+                    interactive: dockRoot.interactive
                     dockPosition: dockRoot.edge
+                    availableSpan: dockRoot.appsSpace
                 }
 
                 Rectangle {
                     Layout.alignment: Qt.AlignVCenter
                     width: 1
                     height: Math.max(20, dockRoot.dockHeight - 28)
-                    color: Appearance.applyAlpha(Appearance.colors.colOutlineVariant, 0.65)
+                    color: Qt.alpha(M3Tokens.color.m3outlineVariant, 0.65)
                 }
 
-                DockButton {
-                    vertical: false
-                    dockPosition: dockRoot.edge
-                    implicitWidth: Math.max(46, DockService.iconSize + 12)
-                    implicitHeight: Math.max(46, DockService.iconSize + 12)
-                    background.implicitWidth: implicitWidth
-                    background.implicitHeight: implicitHeight
-                    onClicked: DockService.toggleOverview()
-
-                    PopupToolTip {
-                        text: I18n.tr("Overview")
-                        alternativeVisibleCondition: parent.buttonHovered
-                        extraVisibleCondition: false
-                    }
-
-                    contentItem: MaterialSymbol {
-                        anchors.centerIn: parent
-                        iconSize: Math.round(DockService.iconSize * 0.56)
-                        text: "apps"
-                        color: Appearance.colors.colOnLayer0
-                    }
-                }
+                OverviewButton {}
             }
 
             ColumnLayout {
                 id: dockColumn
                 visible: dockRoot.isVertical
                 anchors.centerIn: dockShelfBox
-                spacing: dockRoot.isPanelStyle ? 4 : 6
+                spacing: dockRoot.shelfGap
 
                 DockApps {
                     id: dockAppsVertical
                     enabled: dockRoot.isVertical
                     vertical: true
+                    interactive: dockRoot.interactive
                     dockPosition: dockRoot.edge
+                    availableSpan: dockRoot.appsSpace
                 }
 
                 Rectangle {
                     Layout.alignment: Qt.AlignHCenter
                     width: Math.max(20, dockRoot.dockHeight - 28)
                     height: 1
-                    color: Appearance.applyAlpha(Appearance.colors.colOutlineVariant, 0.65)
+                    color: Qt.alpha(M3Tokens.color.m3outlineVariant, 0.65)
                 }
 
-                DockButton {
-                    vertical: true
-                    dockPosition: dockRoot.edge
-                    implicitWidth: Math.max(46, DockService.iconSize + 12)
-                    implicitHeight: Math.max(46, DockService.iconSize + 12)
-                    background.implicitWidth: implicitWidth
-                    background.implicitHeight: implicitHeight
-                    onClicked: DockService.toggleOverview()
-
-                    PopupToolTip {
-                        text: I18n.tr("Overview")
-                        alternativeVisibleCondition: parent.buttonHovered
-                        extraVisibleCondition: false
-                    }
-
-                    contentItem: MaterialSymbol {
-                        anchors.centerIn: parent
-                        iconSize: Math.round(DockService.iconSize * 0.56)
-                        text: "apps"
-                        color: Appearance.colors.colOnLayer0
-                    }
-                }
+                OverviewButton {}
             }
         }
     }

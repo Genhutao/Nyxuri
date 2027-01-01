@@ -8,7 +8,8 @@ import "../../../services/BarDefaults.js" as BarDefaults
 import "../common/BarWidgetFiles.js" as BarWidgetFiles
 import "../common/BarStyle.js" as BarStyle
 import "./BarPalette.js" as BarPalette
-import qs.ui.legacy
+import "../common"
+import qs.ui.m3 as M3
 
 // Unified capsule container host for every bar lane item:
 // - Single atomic widget (including 1:1 circular icon buttons)
@@ -146,7 +147,7 @@ Item {
     }
 
     // Geometry: single source of truth for capsule thickness & padding.
-    readonly property real verticalInset: (typeof root.overrides.verticalInset === "number" && root.overrides.verticalInset >= 0) ? root.overrides.verticalInset : (root.barAxes ? root.barAxes.capsuleVerticalInset : 4)
+    readonly property real verticalInset: (typeof root.overrides.verticalInset === "number" && root.overrides.verticalInset >= 0) ? root.overrides.verticalInset : (root.barAxes?.capsuleVerticalInset ?? 4)
     readonly property real baseBarCross: root.vertical ? root.verticalBarWidth : root.barThickness
     readonly property real capsuleCross: Math.max(18, root.baseBarCross - root.verticalInset * 2)
     readonly property real basePadding: {
@@ -172,7 +173,7 @@ Item {
     readonly property bool showsBackground: root.paintBackground && !root.explicitTransparentOverride && (root.explicitColorOverride || root.wantsDefaultBackground)
     readonly property color resolvedDefaultFill: root.paintMaterialPill ? root.bgColor : root.resolveTokenColor(root.styleContext.groupColor, Appearance.colors.colLayer1)
     readonly property color resolvedFillColor: !root.showsBackground ? "transparent" : (root.explicitColorOverride ? root.resolveTokenColor(root.overrides.color, root.resolvedDefaultFill) : root.resolvedDefaultFill)
-    readonly property real resolvedBgOpacity: (typeof root.overrides.opacity === "number" && root.overrides.opacity >= 0) ? root.overrides.opacity : (root.barAxes ? root.barAxes.widgetTransparency : 1.0)
+    readonly property real resolvedBgOpacity: (typeof root.overrides.opacity === "number" && root.overrides.opacity >= 0) ? root.overrides.opacity : (root.barAxes?.widgetTransparency ?? 1)
     readonly property color effectiveFillColor: root.showsBackground ? ColorUtils.transparentize(root.resolvedFillColor, 1 - Math.max(0, Math.min(1, root.resolvedBgOpacity))) : "transparent"
 
     readonly property int resolvedBorderWidth: (typeof root.overrides.borderWidth === "number" && root.overrides.borderWidth >= 0) ? Math.round(root.overrides.borderWidth) : (root.showsBackground ? PersonalizationConfig.barWidgetOutlineWidth(root.styleContext.capsuleOutlineBaseline, root.barAxes) : 0)
@@ -261,6 +262,11 @@ Item {
             return 0;
         if (root.isCircular)
             return Math.max(root.capsuleCross, root.activeContentMainSize + 4);
+        if (!root.isGroup && !root.hasManualContent && !root.hasExplicitEntryPadding && !root.hasExplicitBarPadding
+                && root.singleItem && root.singleItem.expansion !== undefined && root.singleItem.expansion < 1) {
+            const padding = 2 + (root.basePadding - 2) * Math.max(0, root.singleItem.expansion);
+            return Math.max(root.capsuleCross, root.activeContentMainSize + padding * 2);
+        }
         return Math.max(root.hasManualContent ? root.capsuleCross : 0, root.activeContentMainSize + root.basePadding * 2);
     }
     readonly property real overflowEntrySize: {
@@ -357,8 +363,25 @@ Item {
     implicitWidth: !root.hasContent ? 0 : (root.vertical ? root.baseBarCross : root.capsuleMainSize)
     implicitHeight: !root.hasContent ? 0 : (root.vertical ? root.capsuleMainSize : root.baseBarCross)
 
+    readonly property bool highlights: BarMotion.presented(root) && (root.barAxes?.hoverHighlight !== false)
+    readonly property bool motionAllowed: root.highlights && BarMotion.detailFor(root)
     HoverHandler {
         id: groupHover
+        blocking: false
+    }
+    // PointHandler observes the press passively. Member click, wheel and
+    // right-click customization remain with their original handlers.
+    PointHandler {
+        id: groupPress
+        enabled: root.highlights && (root.isGroup || singleFeedback.enabled)
+        acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+        target: null
+        onActiveChanged: {
+            if (!active || root.isGroup || !root.motionAllowed)
+                return;
+            const local = singleFeedback.mapFromItem(root, point.position);
+            singleFeedback.startRipple(local.x, local.y);
+        }
     }
 
     TapHandler {
@@ -393,12 +416,15 @@ Item {
         clip: root.paintBackground
 
         // Unified single-capsule StateLayer hover/press highlight (never double-nested).
-        StateLayer {
+        M3.StateLayer {
+            id: singleFeedback
             anchors.fill: parent
-            enabled: root.paintBackground && !root.explicitTransparentOverride && root.widgetName !== "workspaces" && !root.isGroup && (root.barAxes ? root.barAxes.hoverHighlight !== false : true)
+            enabled: root.paintBackground && !root.explicitTransparentOverride && root.widgetName !== "workspaces" && !root.isGroup && root.highlights
             hovered: groupHover.hovered
+            pressed: groupPress.active
+            rippleEnabled: root.motionAllowed
             color: root.contentColor
-            layerRadius: root.computedTL
+            radius: root.computedTL
             topLeftRadius: root.computedTL
             topRightRadius: root.computedTR
             bottomLeftRadius: root.computedBL
@@ -438,6 +464,22 @@ Item {
                 implicitHeight: groupFlow.implicitHeight
                 x: Math.round((parent.width - width) / 2)
                 y: Math.round((parent.height - height) / 2)
+
+                Loader {
+                    active: root.isGroup && root.highlights
+                    anchors.fill: parent
+                    sourceComponent: BarGroupHighlight {
+                        members: groupRepeater
+                        vertical: root.vertical
+                        motionAllowed: root.motionAllowed
+                        ink: root.contentColor
+                        hovered: groupHover.hovered
+                        pressed: groupPress.active
+                        position: (hovered || pressed)
+                            ? groupHost.mapFromItem(root, pressed ? groupPress.point.position : groupHover.point.position)
+                            : Qt.point(0, 0)
+                    }
+                }
 
                 GridLayout {
                     id: groupFlow
@@ -483,26 +525,12 @@ Item {
                             implicitHeight: slotPrefHeight
                             clip: true
 
-                            HoverHandler {
-                                id: memberHover
-                            }
-
                             TapHandler {
                                 acceptedButtons: Qt.RightButton
                                 onTapped: (point, _button) => {
                                     if (!root.widgetConsumesRightClick(memberSlot.modelData, memberSlot.memberItem) || (point.modifiers & Qt.ControlModifier))
                                         root.editRequested(capsuleBg, memberSlot.modelData.uid, false);
                                 }
-                            }
-
-                            StateLayer {
-                                anchors.centerIn: parent
-                                width: root.vertical ? Math.min(parent.width, parent.height) : parent.width
-                                height: root.vertical ? parent.height : Math.min(parent.width, parent.height)
-                                enabled: root.barAxes ? root.barAxes.hoverHighlight !== false : true
-                                hovered: memberHover.hovered
-                                color: root.contentColor
-                                layerRadius: Math.min(width, height) / 2
                             }
 
                             Loader {

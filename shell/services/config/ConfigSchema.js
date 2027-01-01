@@ -75,6 +75,14 @@ function normalizeLeaf(raw, spec, path, ctx, diagnostics) {
     if (raw === undefined || raw === null)
         return fallback;
 
+    // Opt in for typed fields without changing legacy number-string coercion.
+    // A TOML array or table must never reach Number() / String() for these.
+    if (spec.strictType && typeof raw !== typeof fallback) {
+        if (diagnostics)
+            diagnostics.push({ path: path, message: "expected " + typeof fallback + ", using default" });
+        return fallback;
+    }
+
     if (spec.type === "custom") {
         if (typeof spec.normalize === "function")
             return spec.normalize(raw, fallback, ctx, path, diagnostics);

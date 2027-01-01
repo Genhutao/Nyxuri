@@ -23,7 +23,7 @@ Item {
         id: faceLayer
 
         anchors.fill: parent
-        layer.enabled: true
+        layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
         layer.effect: MultiEffect {
             shadowEnabled: true
             shadowColor: Appearance.applyAlpha(Appearance.colors.colShadow, 0.4)

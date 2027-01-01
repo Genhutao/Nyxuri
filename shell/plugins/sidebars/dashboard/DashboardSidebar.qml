@@ -189,21 +189,38 @@ Item {
         }
     }
 
+    SidebarGrip {
+        id: grip
+
+        sheet: sheetFrame
+        onLeft: root.onLeft
+        presented: root.panelPresented
+        operational: root.contentOperational
+        exposure: revealController.visualOpacity
+        onDismissRequested: WidgetState.setSidebarOpen(root.roleId, false)
+    }
+
     SidebarSheetFrame {
         id: sheetFrame
+        presentDepth: root.panelPresented && revealController.open
+        pull: grip.fraction
         active: root.panelPresented
         framed: root.framed
         originEdge: root.originEdge
         revealProgress: root.revealProgress
-        spatialProgress: revealController.spatialProgress
-        effectsProgress: revealController.effectsProgress
+        spatialProgress: revealController.visualProgress
+        effectsProgress: revealController.visualOpacity * grip.strength
         uiScale: Math.max(0.5, Math.min(1, root.sidebarWidth / M3Tokens.dp(272)))
         contentPadding: 0
         blurEnabled: PersonalizationConfig.sidebarBlurEnabled
-        x: root.cardX
+        x: root.cardX + grip.offset
         y: root.topClearance
         width: root.sidebarWidth
         height: root.availableTotalHeight
+        layer.enabled: root.panelPresented && visible && localEffects > 0.01 && localEffects < 0.98
+            && M3Motion.defocusScale > 0 && PersonalizationConfig.shellBlurEnabled
+            && PersonalizationConfig.sidebarBlurEnabled && GraphicsInfo.api !== GraphicsInfo.Software
+        layer.effect: TransitionBlur { progress: sheetFrame.localEffects }
 
         // Single unified floating island when frameless (tabs + body share one surface & blur)
         FloatingIsland {
@@ -215,10 +232,13 @@ Item {
             originEdge: root.originEdge
             staggerIndex: 0
             revealProgress: root.revealProgress
-            spatialProgress: revealController.spatialProgress
-            effectsProgress: revealController.effectsProgress
+            // The sheet already transforms the entire subtree, including this
+            // backing surface. A second transform makes it lag behind the text.
+            spatialProgress: 1
+            effectsProgress: 1
             islandRadius: M3Tokens.shape.extraLarge
-            blurEnabled: PersonalizationConfig.sidebarBlurEnabled
+            blurEnabled: PersonalizationConfig.sidebarBlurEnabled && !sheetFrame.lifted && sheetFrame.localEffects >= 0.98
+                && Math.abs(1 - sheetFrame.localSpatial) < 0.03
         }
 
         // 1. Active tab body (Weather rises full-bleed behind the translucent tab row)

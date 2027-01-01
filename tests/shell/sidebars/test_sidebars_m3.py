@@ -137,11 +137,17 @@ def _setup_mock_qs_tree(tmp: Path) -> Path:
     )
     (ui / "qmldir").write_text(
         "module qs.ui\n"
+        "DepthTransition 1.0 DepthTransition.qml\n"
+        "PageDepth 1.0 PageDepth.qml\n"
+        "TransitionBlur 1.0 TransitionBlur.qml\n"
         "MaterialSymbol 1.0 MaterialSymbol.qml\n"
         "PopupToolTip 1.0 PopupToolTip.qml\n",
         encoding="utf-8",
     )
     (ui / "MaterialSymbol.qml").write_text((SHELL / "ui" / "MaterialSymbol.qml").read_text(encoding="utf-8"), encoding="utf-8")
+    (ui / "DepthTransition.qml").write_bytes((SHELL / "ui" / "DepthTransition.qml").read_bytes())
+    for name in ("PageDepth.qml", "TransitionBlur.qml"):
+        (ui / name).write_bytes((SHELL / "ui" / name).read_bytes())
     (ui / "PopupToolTip.qml").write_text(
         "import QtQuick\nItem {\n"
         "  property string text: ''\n"

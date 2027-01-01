@@ -81,11 +81,12 @@ var DEFAULTS = {
         showTime: true,
         timeFormat: "",
         showDate: true,
-        // Qt date pattern for the long form; empty keeps "dddd, dd/MM".
+        // Empty follows the shell's language. A Qt pattern is kept verbatim.
         dateFormat: "",
         customFont: "",
         usePrimaryColor: false,
-        clickAction: "none",
+        // The built-in click opens details only when hover popups are off.
+        clickAction: "default",
         middleClickAction: "none",
         rightClickAction: "none",
         // argv array — never a shell string (shell/AGENTS.md red line).
@@ -109,7 +110,7 @@ var DEFAULTS = {
         warningThreshold: 20,
         hideIfNotDetected: false,
         hideIfIdle: false,
-        clickAction: "none",
+        clickAction: "default",
         middleClickAction: "none",
         rightClickAction: "none",
         clickCommand: []

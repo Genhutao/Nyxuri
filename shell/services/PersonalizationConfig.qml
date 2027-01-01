@@ -341,6 +341,16 @@ Singleton {
     property string shellMotionScheme: "expressive"
     property real shellMotionSpeedScale: 1.0
     property bool shellReducedMotion: false
+    property string shellDetailMotion: "subtle"
+    property real shellTravelScale: 1.0
+    property real shellPressScale: 1.0
+    property real shellStaggerScale: 1.0
+    property real shellShakeScale: 1.0
+    property real shellDefocusScale: 1.0
+    property real shellFocusWidth: 2.0
+    property real shellStateLayerScale: 1.0
+    property real shellSpatialDepth: 1.0
+    property string shellSpatialView: "perspective"
     property bool shellGlobalBorderEnabled: false
     property real shellGlobalBorderOpacity: 0.35
     property bool shellBlurEnabled: true

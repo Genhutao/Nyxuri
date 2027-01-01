@@ -37,18 +37,24 @@ else
 fi
 
 built=0
-while IFS= read -r -d '' frag; do
-    frag_dir=$(dirname -- "$frag")
-    output_dir="$frag_dir/../qsb"
-    output_file="$output_dir/$(basename -- "$frag").qsb"
+while IFS= read -r -d '' shader; do
+    source_dir=$(dirname -- "$shader")
+    output_dir="$source_dir/../qsb"
+    output_file="$output_dir/$(basename -- "$shader").qsb"
     mkdir -p -- "$output_dir"
-    "${qsb_command}" --qt6 -o "${output_file}" "${frag}"
+    options=(--qt6)
+    # Match the portable Qt 6.4+ shader archive used by the spatial mesh.
+    if [[ "$shader" == */ui/shaders/*/spatial_sweep.* ]]; then
+        options+=(--qsbversion 64)
+    fi
+    "${qsb_command}" "${options[@]}" -o "${output_file}" "${shader}"
     echo "Built ${output_file#"${project_dir}/"}"
     built=$((built + 1))
-done < <(find "${project_dir}/plugins" "${project_dir}/services" -path '*/shaders/frag/*.frag' -print0 | sort -z)
+done < <(find "${project_dir}/plugins" "${project_dir}/services" "${project_dir}/ui" \
+    \( -path '*/shaders/frag/*.frag' -o -path '*/shaders/vert/*.vert' \) -print0 | sort -z)
 
 if [[ "$built" -eq 0 ]]; then
-    echo "No fragment shaders found under plugins/*/shaders/frag or services/shaders/frag" >&2
+    echo "No vertex or fragment shaders found" >&2
     exit 1
 fi
 echo "Compiled ${built} shader(s)"

@@ -14,8 +14,8 @@ Dialog {
     property Component contentComponent
     property Component actionsComponent
     property Item initialFocusItem
-    property real contentPadding: Metrics.spacingXL
-    property real contentSpacing: Metrics.spacingM
+    property real contentPadding: M3Tokens.dp(24)
+    property real contentSpacing: M3Tokens.spacing.medium
     property bool _materializing: false
     readonly property alias blurRegionItem: dialogSurface.blurRegionItem
 
@@ -49,7 +49,7 @@ Dialog {
 
             anchors.fill: parent
             visible: root.visible
-            radius: Appearance.rounding.extraLarge
+            radius: M3Tokens.shape.extraLarge
             color: Appearance.applyAlpha(Appearance.m3colors.m3surfaceContainerHigh, Appearance.backgroundOpacity)
             antialiasing: true
         }
@@ -74,8 +74,8 @@ Dialog {
                 text: root.dialogTitle
                 color: Appearance.colors.colOnSurface
                 font.family: Fonts.ui
-                font.pixelSize: NexusStyle.font.headlineSmall
-                font.weight: NexusStyle.font.headlineWeight
+                font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.headlineSmall.size)
+                font.weight: M3Tokens.type.emphasized.headlineSmall.weight
                 wrapMode: Text.Wrap
             }
 
@@ -85,7 +85,7 @@ Dialog {
                 text: root.messageText
                 color: Appearance.colors.colOnSurfaceVariant
                 font.family: Fonts.ui
-                font.pixelSize: NexusStyle.font.bodyMedium
+                font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyMedium.size)
                 font.weight: Font.Normal
                 wrapMode: Text.Wrap
             }

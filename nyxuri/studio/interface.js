@@ -142,7 +142,7 @@ function drawStyles() {
 }
 
 // Studio's own appearance has a separate, non-executable import/export format.
-// A fixed set of layout and readability fields drives all five pages.
+// A fixed set of layout and readability fields drives every page.
 const editorLooks={
   atelier:["#545bc0",21,100,"sans","top",false],
   bloom:["#b13f72",31,108,"sans","top",false],
@@ -179,6 +179,113 @@ function initUI() {
   const data=stored("skins.v1",[]);
   if(Array.isArray(data)) skinShelf=data.filter(x=>x&&cleanLabel(x.name)&&validSkin(x.value)).slice(0,8);
 }
+
+// Only an explicit page change can take a viewport snapshot. No DOM copies,
+// extra canvas, persisted image or animation when editing within a page.
+const pageTurn=(()=>{
+  const reduced=matchMedia("(prefers-reduced-motion:reduce)");
+  let current=null;
+  function values(from,to,vertical) {
+    const p=state.prefs, fx=spatialValues(p);
+    if (from===to || reduced.matches || ui.reduced || p.reduce || fx.shellDetailMotion==="off" ||
+        fx.shellSpatialView==="flat" || !fx.shellTravelScale || !fx.shellSpatialDepth) return null;
+    const order=["home","apps","spatial","store","library","keys"];
+    const direction=Math.sign(order.indexOf(to)-order.indexOf(from));
+    const expressive=fx.shellDetailMotion==="expressive";
+    const travel=Math.min(1.16,fx.shellTravelScale*(expressive?1:.63));
+    const depth=Math.min(1.2,fx.shellSpatialDepth*travel);
+    const time=Math.round(Math.min(660,Math.max(162,(expressive?455:338)*100/p.speed)));
+    return {
+      x:vertical?0:direction,y:vertical?direction:0,travel,depth,
+      blur:(p.blur?fx.shellDefocusScale*depth:0)+"px",
+      shake:fx.shellShakeScale*travel*(p.motion==="standard"?.38:1),
+      time:time+"ms",delay:Math.round(time*.075*fx.shellStaggerScale)+"ms"
+    };
+  }
+  function clear(job) {
+    if (current!==job) return;
+    current=null;
+    clearTimeout(job.deadline);
+    job.events.abort();
+    const root=document.documentElement;
+    delete root.dataset.turn;
+    for (const key of Object.keys(job.values)) root.style.removeProperty("--turn-"+key);
+  }
+  function interrupt(event) {
+    const job=current;
+    if (!job) return;
+    job.transition?.skipTransition();
+    job.animation?.cancel();
+    // Only the next navigation click supersedes the route. A shortcut on
+    // that same button needs the destination even before the first frame.
+    if (event && !(event.type==="pointerdown" && event.target?.closest?.("button[data-page]"))) job.apply();
+    clear(job);
+  }
+  function go(from,to,animate,commit) {
+    interrupt();
+    if (!animate || from===to || document.hidden || document.fullscreenElement ||
+        document.querySelector("dialog[open], #preview.expanded")) return commit();
+    const header=document.querySelector("header");
+    const vertical=getComputedStyle(header).position==="fixed";
+    const v=values(from,to,vertical);
+    if (!v || typeof AbortController==="undefined") return commit();
+    const root=document.documentElement;
+    const job=current={events:new AbortController(),values:v,apply(){
+      if (current!==job || job.applied) return;
+      job.applied=true;
+      commit();
+    }};
+    const opts={capture:true,passive:true,signal:job.events.signal};
+    for (const name of ["pointerdown","keydown","wheel","input","visibilitychange"])
+      document.addEventListener(name,interrupt,opts);
+    window.addEventListener("resize",interrupt,opts);
+    reduced.addEventListener?.("change",interrupt,opts);
+    const stage=$("stage"), scroll=window.scrollY;
+    v.top=(vertical?0:header.offsetHeight)+"px";
+    v.left=(vertical?header.offsetWidth:0)+"px";
+    v.overflow=root.scrollHeight>root.clientHeight?"scroll":"hidden";
+    for (const [key,value] of Object.entries(v)) root.style.setProperty("--turn-"+key,value);
+    if (document.startViewTransition) {
+      root.dataset.turn="pages";
+      // Keep the old scroll position inside the bounded snapshot. Naming
+      // the document root would also freeze hit testing on the live header.
+      stage.scrollTop=scroll;
+      try {
+        const transition=job.transition=document.startViewTransition(()=>{
+          job.apply();
+          if (current===job) stage.scrollTop=0;
+        });
+        // A stalled capture can postpone the browser's update callback for
+        // seconds. Never hold the requested page behind a missing frame.
+        job.deadline=setTimeout(()=>{
+          if (current===job && !job.applied) {
+            transition.skipTransition();
+            job.apply();
+            clear(job);
+          }
+        },200);
+        transition.ready.catch(()=>{}); // skipTransition rejects ready.
+        transition.finished.finally(()=>clear(job));
+        return;
+      } catch { /* The page can still open without a compositor snapshot. */ }
+    }
+    // Older WebViews only move the incoming document. Limit the transform
+    // to the visible area even for very long store and application lists.
+    job.apply();
+    if (!stage.animate) return clear(job);
+    root.dataset.turn="enter";
+    stage.scrollTop=0;
+    const start="perspective(1100px) translate("+v.x*v.travel*44+"px,"+v.y*v.travel*36+
+      "px) rotateY("+v.x*v.depth*-5+"deg) rotateX("+v.y*v.depth*4+"deg)";
+    try {
+      job.animation=stage.animate([{opacity:.65,transform:start},{opacity:1,transform:"none"}],
+        {duration:parseFloat(v.time)*.65,easing:"cubic-bezier(.2,.75,.2,1)"});
+      job.animation.finished.then(()=>clear(job),()=>clear(job));
+    } catch { clear(job); }
+  }
+  return {go};
+})();
+
 const appearanceTokens=(()=>{
   const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
   const hex=c=>"#"+c.map(v=>Math.round(v).toString(16).padStart(2,"0")).join("");

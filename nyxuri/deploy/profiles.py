@@ -382,13 +382,19 @@ def studio_shortcuts() -> list[dict]:
 
 def write_studio(path: Path) -> None:
     root = Path(__file__).resolve().parents[1] / "studio"
+    commons = get_env().repo_dir / "shell" / "commons"
     page = (root / "index.html").read_text(encoding="utf-8")
-    parts = ("desktop", "store", "interface")
+    parts = ("desktop", "store", "interface", "spatial")
     css = "\n".join((root / f"{part}.css").read_text(encoding="utf-8") for part in ("studio", *parts))
     js = (root / "studio.js").read_text(encoding="utf-8")
-    js = js.replace("/* MODULES */", "\n".join(
-        (root / f"{part}.js").read_text(encoding="utf-8") for part in (*parts, "quick")))
-    assets = get_env().repo_dir / "shell" / "commons" / "assets"
+    modules = [commons / "SpatialScene.js"]
+    modules.extend(root / f"{part}.js" for part in ("interaction", "volume", *parts, "quick"))
+    js = js.replace("/* MODULES */", "\n".join(file.read_text(encoding="utf-8") for file in modules))
+    shaders = commons.parent / "ui" / "shaders"
+    sweep = [(shaders / kind / f"spatial_sweep.{kind}").read_text(encoding="utf-8")
+             for kind in ("vert", "frag")]
+    js = js.replace("/* SPATIAL_SHADERS */null", json.dumps(sweep).replace("<", "\\u003c"))
+    assets = commons / "assets"
 
     def encoded(file: Path) -> str:
         return "data:image/webp;base64," + base64.b64encode(file.read_bytes()).decode()

@@ -59,7 +59,7 @@ Item {
                 color: Appearance.colors.colPrimary
                 colSymbol: Appearance.colors.colOnPrimary
                 text: "notifications"
-                iconSize: (di.isMaterial ? 20 : 14) * BarScale.iconFor(di.widgetBar)
+                iconSize: (di.isMaterial ? 20 : 14) * BarScale.iconFor(di.widgetBar, di.widgetEntry)
                 fill: 1
                 padding: 2
                 visible: !railNotifIcon.visible
@@ -69,7 +69,7 @@ Item {
         StyledText {
             Layout.alignment: Qt.AlignHCenter
             text: TimeService.hours + ":" + TimeService.minutes
-            font.pixelSize: NexusStyle.font.labelSmall * BarScale.fontFor(di.widgetBar)
+            font.pixelSize: M3Tokens.type.baseline.labelSmall.size * BarScale.fontFor(di.widgetBar, di.widgetEntry)
             font.features: {
                 "tnum": 1
             }
@@ -107,7 +107,7 @@ Item {
             color: Appearance.colors.colPrimary
             colSymbol: Appearance.colors.colOnPrimary
             text: "notifications"
-            iconSize: (di.isMaterial ? 20 : 14) * BarScale.iconFor(di.widgetBar)
+            iconSize: (di.isMaterial ? 20 : 14) * BarScale.iconFor(di.widgetBar, di.widgetEntry)
             fill: 1
             padding: 2
             visible: !notifIcon.visible
@@ -129,7 +129,7 @@ Item {
         StyledText {
             Layout.fillWidth: true
             text: (diNotifsRoot.notif?.summary ?? "").replace(/\n/g, " ")
-            font.pixelSize: NexusStyle.font.bodySmall * BarScale.fontFor(di.widgetBar)
+            font.pixelSize: M3Tokens.type.baseline.bodySmall.size * BarScale.fontFor(di.widgetBar, di.widgetEntry)
             font.weight: Font.DemiBold
             color: Appearance.colors.colOnLayer0
             elide: Text.ElideRight
@@ -139,7 +139,7 @@ Item {
         StyledText {
             Layout.fillWidth: true
             text: (diNotifsRoot.notif?.body ?? "").replace(/\n/g, " ")
-            font.pixelSize: NexusStyle.font.labelSmall * BarScale.fontFor(di.widgetBar)
+            font.pixelSize: M3Tokens.type.baseline.labelSmall.size * BarScale.fontFor(di.widgetBar, di.widgetEntry)
             color: Appearance.colors.colOnLayer0
             opacity: 0.7
             elide: Text.ElideRight
@@ -158,7 +158,7 @@ Item {
         }
         visible: !di.vertical
         text: TimeService.hours + ":" + TimeService.minutes
-        font.pixelSize: NexusStyle.font.bodyMedium * BarScale.fontFor(di.widgetBar) - 2
+        font.pixelSize: M3Tokens.type.baseline.bodyMedium.size * BarScale.fontFor(di.widgetBar, di.widgetEntry) - 2
         color: Appearance.colors.colOnLayer0
         opacity: 0.8
     }

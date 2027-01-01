@@ -6,6 +6,7 @@ import QtQuick
 import QtQuick.Layouts
 import "../common"
 import "../host"
+import "../../../commons/DateFormat.js" as DateFormat
 import "../../../services/BarWidgetDefaults.js" as BarWidgetDefaults
 
 // Pure clock widget content. Capsule background, padding, and StateLayer
@@ -32,7 +33,12 @@ Item {
     property var secondDate: new Date()
     readonly property var today: root.hasSecondsFormat ? root.secondDate : DateTime.currentDate
     readonly property string formattedCustom: root.customFormat !== "" ? Qt.formatDateTime(root.today, root.customFormat.replace(/\\n/g, "\n")) : ""
-    readonly property string longDate: root.dateFormat !== "" ? Qt.formatDateTime(root.today, root.dateFormat) : Qt.formatDateTime(root.today, "dddd, dd/MM")
+    readonly property string language: I18nService.language
+    readonly property var dateLocale: Qt.locale(root.language)
+    readonly property string longDate: root.dateFormat !== "" ? Qt.formatDateTime(root.today, root.dateFormat)
+        : DateFormat.compactDate(root.today, root.language, root.dateLocale, "dddd, dd/MM")
+    readonly property string railWeekday: DateFormat.isChinese(root.language)
+        ? DateFormat.shortWeekdays(root.language)[root.today.getDay()] : root.today.toLocaleDateString(root.dateLocale, "ddd")
     readonly property string dateTimeString: root.timeFormat !== "" ? Qt.formatDateTime(root.today, root.timeFormat) : (DateTime.time ?? "")
     readonly property color effectiveContentColor: root.usePrimaryColor && !root.contentColorOverridden ? Appearance.colors.colPrimary : root.contentColor
 
@@ -42,7 +48,8 @@ Item {
     Timer {
         id: clockTicker
         interval: 1000
-        running: root.hasSecondsFormat
+        running: root.hasSecondsFormat && BarMotion.presented(root)
+        triggeredOnStart: true
         repeat: true
         onTriggered: root.secondDate = new Date()
     }
@@ -54,8 +61,8 @@ Item {
     readonly property string railAmPm: root.railTimeParts.find(part => /^(am|pm)$/i.test(part)) ?? ""
     readonly property string railHour: root.railTimeParts[0] ?? ""
     readonly property string railMinute: root.railTimeParts[1] ?? ""
-    readonly property real railBaseSize: NexusStyle.font.titleLarge * BarScale.fontFor(root.widgetBar, root.widgetEntry)
-    readonly property real railAvailableWidth: PersonalizationConfig.resolvedVerticalBarWidth(root.barAxes) - 8
+    readonly property real railBaseSize: M3Tokens.type.baseline.titleLarge.size * BarScale.fontFor(root.widgetBar, root.widgetEntry)
+    readonly property real railAvailableWidth: BarScale.capsuleCross(root.widgetBar, root.widgetEntry, true)
 
     function railFitScale(hourWidth, minuteWidth) {
         return Math.min(1, root.railAvailableWidth / Math.max(hourWidth, minuteWidth, 1));
@@ -101,23 +108,29 @@ Item {
         readonly property real fitScale: root.railFitScale(hourMetrics.width, minMetrics.width)
         readonly property real widestMetric: Math.max(hourMetrics.width, minMetrics.width)
 
-        StyledText {
-            visible: root.showDate
+        component RailLabel: StyledText {
             anchors.horizontalCenter: parent.horizontalCenter
-            font.pixelSize: NexusStyle.font.labelSmall * BarScale.fontFor(root.widgetBar, root.widgetEntry)
+            width: root.railAvailableWidth
+            horizontalAlignment: Text.AlignHCenter
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: Math.min(font.pixelSize, 9)
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
             font.family: railFace.railFontFamily
             color: root.effectiveContentColor
-            opacity: 0.72
-            text: Qt.formatDateTime(root.today, "ddd")
         }
 
-        StyledText {
+        RailLabel {
             visible: root.showDate
-            anchors.horizontalCenter: parent.horizontalCenter
-            font.pixelSize: NexusStyle.font.bodyMedium * BarScale.fontFor(root.widgetBar, root.widgetEntry)
-            font.family: railFace.railFontFamily
+            font.pixelSize: M3Tokens.type.baseline.labelSmall.size * BarScale.fontFor(root.widgetBar, root.widgetEntry)
+            opacity: 0.72
+            text: root.railWeekday
+        }
+
+        RailLabel {
+            visible: root.showDate
+            font.pixelSize: M3Tokens.type.baseline.bodyMedium.size * BarScale.fontFor(root.widgetBar, root.widgetEntry)
             font.weight: Font.DemiBold
-            color: root.effectiveContentColor
             text: Qt.formatDateTime(root.today, "d")
         }
 
@@ -130,38 +143,29 @@ Item {
             opacity: 0.25
         }
 
-        StyledText {
+        RailLabel {
             visible: root.showTime
-            anchors.horizontalCenter: parent.horizontalCenter
             font.pixelSize: root.railBaseSize * railFace.fitScale * root.railLineScale(root.railHour, hourMetrics.width, railFace.widestMetric)
-            font.family: railFace.railFontFamily
             font.weight: Font.DemiBold
             font.features: ({
                     tnum: 1
                 })
-            color: root.effectiveContentColor
             text: root.railHour
         }
 
-        StyledText {
+        RailLabel {
             visible: root.showTime
-            anchors.horizontalCenter: parent.horizontalCenter
             font.pixelSize: root.railBaseSize * railFace.fitScale * root.railLineScale(root.railMinute, minMetrics.width, railFace.widestMetric)
-            font.family: railFace.railFontFamily
             font.weight: Font.DemiBold
             font.features: ({
                     tnum: 1
                 })
-            color: root.effectiveContentColor
             text: root.railMinute
         }
 
-        StyledText {
+        RailLabel {
             visible: root.showTime && root.railAmPm !== ""
-            anchors.horizontalCenter: parent.horizontalCenter
-            font.pixelSize: NexusStyle.font.labelSmall * BarScale.fontFor(root.widgetBar, root.widgetEntry)
-            font.family: railFace.railFontFamily
-            color: root.effectiveContentColor
+            font.pixelSize: M3Tokens.type.baseline.labelSmall.size * BarScale.fontFor(root.widgetBar, root.widgetEntry)
             opacity: 0.72
             text: root.railAmPm.toUpperCase()
         }
@@ -179,7 +183,10 @@ Item {
         readonly property string bareTime: timeParts.filter(part => !/^(am|pm)$/i.test(part)).join(":")
         readonly property string family: BarScale.fontFamilyFor(root.widgetBar, root.widgetEntry)
         readonly property int weight: BarScale.fontWeightFor(root.widgetBar, root.widgetEntry)
-        readonly property real fontPx: NexusStyle.font.bodySmall * BarScale.fontFor(root.widgetBar, root.widgetEntry)
+        readonly property real textHeight: BarScale.capsuleCross(root.widgetBar, root.widgetEntry, false)
+            - (root.customFormat === "" && root.clockStyle === "accentPill" ? 4 : 0)
+        readonly property int lines: root.formattedCustom.split("\n").length
+        readonly property real fontPx: Math.min(BarScale.textLimit(textHeight, lines), M3Tokens.type.baseline.bodySmall.size * BarScale.fontFor(root.widgetBar, root.widgetEntry))
 
         // Custom Qt.formatDateTime template branch (supports \n multiline).
         StyledText {
@@ -187,6 +194,7 @@ Item {
             Layout.alignment: Qt.AlignVCenter
             horizontalAlignment: Text.AlignHCenter
             font.pixelSize: horizRow.fontPx
+            textFormat: Text.PlainText
             font.family: horizRow.family
             font.weight: horizRow.weight
             font.features: ({
@@ -201,6 +209,7 @@ Item {
             visible: root.customFormat === "" && root.clockStyle !== "accentPill"
             Layout.alignment: Qt.AlignVCenter
             font.pixelSize: horizRow.fontPx
+            textFormat: Text.PlainText
             font.family: horizRow.family
             font.weight: horizRow.weight
             font.features: ({
@@ -221,6 +230,7 @@ Item {
             visible: root.customFormat === "" && root.clockStyle === "accentPill" && root.showDate
             Layout.alignment: Qt.AlignVCenter
             font.pixelSize: horizRow.fontPx
+            textFormat: Text.PlainText
             font.family: horizRow.family
             font.weight: horizRow.weight
             color: root.effectiveContentColor
@@ -239,6 +249,7 @@ Item {
                 id: accentTimeLabel
                 anchors.centerIn: parent
                 font.pixelSize: horizRow.fontPx
+                textFormat: Text.PlainText
                 font.family: horizRow.family
                 font.weight: horizRow.weight
                 font.features: ({
@@ -261,6 +272,7 @@ Item {
                 id: accentAmpmLabel
                 anchors.centerIn: parent
                 font.pixelSize: horizRow.fontPx * 0.9
+                textFormat: Text.PlainText
                 font.family: horizRow.family
                 font.weight: horizRow.weight
                 color: M3Tokens.color.m3onTertiaryContainer
@@ -275,22 +287,23 @@ Item {
         hoverEnabled: true
         acceptedButtons: root.hasRightAction ? (Qt.LeftButton | Qt.MiddleButton | Qt.RightButton) : (Qt.LeftButton | Qt.MiddleButton)
         readonly property bool clickForDetails: !root.barAxes.hoverPopouts
-        onPressed: mouse => {
+        onClicked: mouse => {
             if (mouse.button !== Qt.LeftButton && mouse.button !== Qt.MiddleButton && mouse.button !== Qt.RightButton)
                 return;
             if (BarWidgetActions.dispatchMouse("clock", root.widgetEntry, mouse.button))
                 return;
             if (mouse.button === Qt.LeftButton && mouseArea.clickForDetails)
-                clockPopup.active = !clockPopup.active;
+                clockPopup.togglePinned();
         }
 
         ClockWidgetPopup {
+            widgetEntry: root.widgetEntry
             id: clockPopup
             widgetBar: root.widgetBar
             hoverTarget: mouseArea
             hoverActivates: !mouseArea.clickForDetails
             closeOnOutsideClick: mouseArea.clickForDetails
-            onRequestClose: active = false
+            onRequestClose: pinnedOpen = false
             today: root.today
         }
     }

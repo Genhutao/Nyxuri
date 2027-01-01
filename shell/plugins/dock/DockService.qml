@@ -27,6 +27,10 @@ Singleton {
     readonly property string revealMode: root._options.revealMode
     readonly property int iconSize: root._options.iconSize
     readonly property int dockHeight: root._options.dockHeight
+    // Keep a six-pixel gutter on either side for the edge indicator. Leave
+    // the saved icon request intact when the user temporarily thins the Dock.
+    readonly property int renderedIconSize: Math.min(root.iconSize, root.dockHeight - 12)
+    readonly property int slotSize: Math.max(46, root.renderedIconSize + 12)
     readonly property bool showBackground: root._options.showBackground
     readonly property bool blurEnabled: root._options.blurEnabled
     readonly property int edgeMargin: root._options.edgeMargin
@@ -60,6 +64,7 @@ Singleton {
     property var _windowsByKey: ({})
     property var _focusOrder: ({})
     property var _pendingLaunches: ({})
+    property var _cycleRequest: null
     property int _focusSerial: 0
     property string _focusedWindowIdStr: ""
     property int _revision: 0
@@ -78,6 +83,18 @@ Singleton {
         return (root._windowsByKey[key] || []).slice();
     }
 
+    function pendingFor(key) {
+        return !!root._pendingLaunches[key];
+    }
+
+    function cycleWindow(key, step) {
+        const target = DockModel.cycleTarget(key, root.toplevelsByKey[key] || [],
+            root.focusedWindowId, root._windowsByKey[key]?.[0], step, root._cycleRequest, Date.now());
+        const accepted = !!target && root.focusWindow(target.id);
+        root._cycleRequest = accepted ? target : null;
+        return accepted;
+    }
+
     function _appDisplayName(application, windows, desktopId) {
         if (application && application.name)
             return String(application.name);
@@ -91,22 +108,14 @@ Singleton {
         return String(desktopId || "");
     }
 
-    function _appIconName(application, windows, desktopId) {
+    function _appIconName(application, windows) {
         if (application && application.icon)
             return String(application.icon);
         if (windows && windows.length > 0 && windows[0].iconPath)
             return String(windows[0].iconPath);
-        return String(desktopId || "");
-    }
-
-    function iconSourceFor(iconName, desktopId) {
-        const candidate = String(iconName || "").trim();
-        if (candidate.length > 0)
-            return ApplicationService.iconSource(candidate);
-        const app = desktopId ? ApplicationService.findById(desktopId) : null;
-        if (app && app.icon)
-            return ApplicationService.iconSource(app.icon);
-        return ApplicationService.iconSource(desktopId || "application-x-executable");
+        // Keep identifiers separate. A window's application ID is only
+        // eligible for a theme lookup, never a trusted artwork file path.
+        return "";
     }
 
     function _buildItem(key, application, windows, pinned) {
@@ -116,7 +125,7 @@ Singleton {
             key: key,
             desktopId: id,
             name: root._appDisplayName(application, windows, id),
-            icon: root._appIconName(application, windows, id),
+            icon: root._appIconName(application, windows),
             symbol: String((application && application.symbol) || ""),
             pinned: pinned,
             isSeparator: false,
@@ -126,6 +135,7 @@ Singleton {
 
     function rebuild() {
         if (!root.enabled) {
+            root._cycleRequest = null;
             if (entries.count > 0)
                 entries.clear();
             if (root.dockItems.length > 0)
@@ -149,7 +159,8 @@ Singleton {
 
         const groups = DockModel.groupWindows(windows, applications, focusOrder);
         const pending = DockModel.pendingLaunches(root._pendingLaunches, groups, Date.now());
-        root._pendingLaunches = pending;
+        if (Object.keys(pending).length !== Object.keys(root._pendingLaunches).length)
+            root._pendingLaunches = pending;
 
         const byKey = Object.create(null);
         for (const key of Object.keys(groups))
@@ -209,14 +220,22 @@ Singleton {
 
         const tlMap = {};
         for (const item of nextItems)
-            tlMap[item.key] = item.isSeparator ? [] : (byKey[item.key] || []);
+            tlMap[item.key] = item.isSeparator ? [] : DockModel.cycleOrder(byKey[item.key] || []);
         root.toplevelsByKey = tlMap;
 
         if (!DockModel.itemsEqual(root.dockItems, nextItems))
             root.dockItems = nextItems;
 
         root._revision++;
-        launchTimeout.running = Object.keys(pending).length > 0;
+        // Window events resolve launches immediately. Wake just once at the
+        // earliest open deadline if an app never produces its first window.
+        const delay = DockModel.pendingDelay(pending, Date.now());
+        if (delay > 0) {
+            launchTimeout.interval = delay;
+            launchTimeout.restart();
+        } else {
+            launchTimeout.stop();
+        }
     }
 
     function launch(keyOrDesktopId) {
@@ -256,6 +275,7 @@ Singleton {
     }
 
     function focusWindow(windowId) {
+        root._cycleRequest = null;
         if (!CompositorDriver.connected)
             return false;
         const win = CompositorDriver.windowById(windowId);
@@ -435,8 +455,7 @@ Singleton {
 
     Timer {
         id: launchTimeout
-        interval: 500
-        repeat: true
+        repeat: false
         onTriggered: root.rebuild()
     }
 

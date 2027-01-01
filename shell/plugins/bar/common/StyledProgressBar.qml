@@ -24,14 +24,17 @@ ProgressBar {
     property real waveAmplitudeMultiplier: wavy ? 0.5 : 0
     property real waveFrequency: 6
     property real waveFps: 60
+    readonly property bool motionActive: !!root.Window.window && BarMotion.travelFor(root)
 
     Behavior on waveAmplitudeMultiplier {
+        enabled: root.motionActive
         M3.SpatialAnim {
             speed: M3Motion.fast
         }
     }
 
     Behavior on value {
+        enabled: root.motionActive
         M3.SpatialAnim {
             speed: M3Motion.fast
         }
@@ -71,7 +74,7 @@ ProgressBar {
                     }
                 }
                 FrameAnimation {
-                    running: root.animateWave
+                    running: root.animateWave && root.motionActive
                     onTriggered: {
                         wavyFill.requestPaint();
                     }
@@ -92,7 +95,7 @@ ProgressBar {
 
         Rectangle { // Right remaining part fill
             anchors.right: parent.right
-            width: (1 - root.visualPosition) * parent.width - valueBarGap
+            width: Math.max(0, (1 - root.visualPosition) * parent.width - valueBarGap)
             height: parent.height
             radius: height / 2
             color: root.trackColor

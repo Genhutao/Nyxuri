@@ -16,17 +16,17 @@ Item {
     required property int index
     property bool activeCurrentWallpaper: false
     property bool quickKeys: false
+    property real focusOffset: 0
+    readonly property real inclination: root.PathView.onPath && root.focusOffset && preview.status === Image.Ready
+        && M3Motion.detailActiveFor(root)
+        ? M3Motion.planeAngle(root.previewWidth, root.focusOffset, 12) : 0
 
     signal clicked(int idx)
 
-    scale: 0.5
-    opacity: 0
+    // Preserve the center item's prominence when movement is disabled.
+    scale: PathView.isCurrentItem ? 1 : 0.8
+    opacity: PathView.onPath ? 1 : 0
     z: PathView.z ?? 0
-
-    Component.onCompleted: {
-        scale = Qt.binding(() => PathView.isCurrentItem ? 1 : PathView.onPath ? 0.8 : 0);
-        opacity = Qt.binding(() => PathView.onPath ? 1 : 0);
-    }
 
     required property int previewWidth
     readonly property int previewHeight: Math.round(previewWidth * 9 / 16)
@@ -63,6 +63,14 @@ Item {
         y: M3Tokens.padding.large
         width: root.previewWidth
         height: root.previewHeight
+        transform: Rotation {
+            origin.x: imageFrame.width / 2
+            origin.y: imageFrame.height / 2
+            axis.x: 0
+            axis.y: 1
+            axis.z: 0
+            angle: root.inclination
+        }
 
         layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
         layer.effect: OpacityMask {
@@ -87,6 +95,7 @@ Item {
         }
 
         Image {
+            id: preview
             anchors.fill: parent
             source: root.modelData?.preview || ""
             sourceSize.width: root.previewWidth * 2
@@ -95,6 +104,21 @@ Item {
             cache: true
             smooth: true
             fillMode: Image.PreserveAspectCrop
+        }
+
+        // Moving the path and switching views share one angle. Shade only
+        // the receding side, leaving the center image and its caption clean.
+        Loader {
+            active: Math.abs(root.inclination) > 0
+            anchors.fill: parent
+            opacity: Math.min(1, Math.abs(root.inclination) / 6)
+            sourceComponent: Rectangle {
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: Qt.alpha(M3Tokens.color.m3shadow, root.inclination < 0 ? 0.26 : 0.02) }
+                    GradientStop { position: 1; color: Qt.alpha(M3Tokens.color.m3shadow, root.inclination > 0 ? 0.26 : 0.02) }
+                }
+            }
         }
 
         Rectangle {
@@ -132,12 +156,14 @@ Item {
     }
 
     Behavior on scale {
+        enabled: M3Motion.detailActiveFor(root) && M3Motion.travelScale > 0
         M3.SpatialAnim {
             speed: M3Motion.normal
         }
     }
 
     Behavior on opacity {
+        enabled: M3Motion.activeFor(root)
         M3.EffectsAnim {
             speed: M3Motion.normal
         }

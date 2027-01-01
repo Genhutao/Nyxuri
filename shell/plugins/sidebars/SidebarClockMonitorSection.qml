@@ -4,18 +4,33 @@ import QtQuick
 import QtQuick.Layouts
 import qs.commons
 import qs.services
+import qs.services.cards
 import qs.ui
 import qs.commons.i18n
 import qs.ui.m3 as M3
 import qs.ui.preferences
 
-// Clock & Monitor tab: Digital/Cookie clock switcher (collapses all 9 analog
-// dial options cleanly when Digital is selected, replacing the 600px dimmed
-// wall) + System monitor hardware sources with aligned icons & unit subtext.
+// Changing the face is independent of showing the card on the desktop.
 ColumnLayout {
     id: root
 
+    property bool presentationActive: false
     readonly property bool cookieClockActive: UiPreferences.sidebarClockStyle === "cookie"
+    readonly property bool spatialClockActive: UiPreferences.sidebarClockStyle === "spatial"
+    readonly property bool desktopCardsAvailable: StateProjection.primed && StateProjection.isEnabledUnit("shell.desktopcards")
+    readonly property var clockOptions: [
+        { label: I18n.tr("Digital"), value: "digital", icon: "timer" },
+        { label: I18n.tr("Cookie"), value: "cookie", icon: "schedule" },
+        { label: I18n.tr("Spatial"), value: "spatial", icon: "view_in_ar" }
+    ]
+    readonly property bool editable: UiPreferences.preferencesReady && !ConfigService.degraded
+        && !ConfigService.loading && !ConfigService.promotePending
+    readonly property FontMetrics clockFont: FontMetrics {
+        font.family: M3Tokens.font.ui
+        font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.labelLarge.size)
+        font.weight: M3Tokens.type.baseline.labelLarge.weight
+        font.letterSpacing: M3Tokens.type.baseline.labelLarge.tracking
+    }
     readonly property var gpuOptions: buildGpuOptions()
     readonly property var capacityDiskOptions: buildCapacityDiskOptions()
 
@@ -103,6 +118,7 @@ ColumnLayout {
     }
 
     Layout.fillWidth: true
+    Layout.minimumWidth: 0
     spacing: M3Tokens.dp(2)
 
     PreferenceHeader {
@@ -110,31 +126,44 @@ ColumnLayout {
         text: I18n.tr("Clock style")
     }
 
-    PreferenceGroup {
-        ConnectedRect {
-            id: clockStyleRow
+    component ClockPicker: ConnectedRect {
+        id: picker
 
-            Layout.fillWidth: true
-            implicitHeight: Math.max(M3Tokens.dp(60), clockStyleContent.implicitHeight + M3Tokens.padding.medium * 2)
+        required property var options
+        required property string selected
+        required property string label
+        property string description: ""
+        readonly property int current: Math.max(0, options.findIndex(option => option.value === picker.selected))
+        signal chosen(string value)
 
-            SettingsSearchAnchor {
-                id: searchAnchor2
-                target: clockStyleRow
-                anchorId: "sidebar.section.clock-style"
-            }
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        implicitHeight: Math.max(M3Tokens.dp(60), pickerGrid.implicitHeight + M3Tokens.padding.medium * 2)
+
+        GridLayout {
+            id: pickerGrid
+
+            readonly property real labelWidth: picker.options.reduce((sum, option) =>
+                sum + Math.max(M3Tokens.size.touchTarget,
+                    Math.ceil(root.clockFont.advanceWidth(option.label)) + M3Tokens.dp(32)) + M3Tokens.dp(2), 0)
+            readonly property bool iconsOnly: width < labelWidth
+
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.leftMargin: M3Tokens.padding.largeIncreased
+            anchors.rightMargin: M3Tokens.padding.largeIncreased
+            columns: width < labelWidth + M3Tokens.dp(picker.description.length ? 220 : 140) ? 1 : 2
+            columnSpacing: M3Tokens.spacing.small
+            rowSpacing: M3Tokens.spacing.medium
 
             RowLayout {
-                id: clockStyleContent
-
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.leftMargin: M3Tokens.padding.largeIncreased
-                anchors.rightMargin: M3Tokens.padding.largeIncreased
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 spacing: M3Tokens.spacing.small
 
                 MaterialSymbol {
-                    text: "schedule"
+                    text: picker.options[picker.current].icon
                     iconSize: M3Tokens.size.iconM
                     fill: 1
                     color: M3Tokens.color.m3onSurfaceVariant
@@ -142,44 +171,124 @@ ColumnLayout {
 
                 ColumnLayout {
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     spacing: 0
 
-                    StyledText {
+                    M3.Label {
                         Layout.fillWidth: true
-                        text: I18n.tr("Style")
-                        color: M3Tokens.color.m3onSurface
-                        font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyMedium.size)
-                        font.weight: M3Tokens.type.baseline.bodyMedium.weight
+                        text: pickerGrid.iconsOnly ? picker.options[picker.current].label : picker.label
+                        role: "bodyMedium"
                         elide: Text.ElideRight
                     }
 
-                    StyledText {
+                    M3.Label {
                         Layout.fillWidth: true
-                        text: root.cookieClockActive ? I18n.tr("Customizable analog polygon dial") : I18n.tr("Clean numeric clock face")
+                        visible: picker.description.length > 0
+                        text: picker.description
+                        role: "labelSmall"
                         color: M3Tokens.color.m3onSurfaceVariant
-                        font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.labelSmall.size)
-                        elide: Text.ElideRight
+                        wrapMode: Text.Wrap
                     }
                 }
+            }
 
-                M3.ButtonGroup {
-                    variant: "connected"
-                    size: "xs"
-                    buttonVariant: "tonal"
-                    selectionMode: "single"
-                    selectionRequired: true
-                    model: [
-                        {
-                            "label": I18n.tr("Digital"),
-                            "value": "digital"
-                        },
-                        {
-                            "label": I18n.tr("Cookie"),
-                            "value": "cookie"
-                        }
+            M3.ButtonGroup {
+                id: choices
+
+                Layout.alignment: pickerGrid.columns === 1 ? Qt.AlignHCenter : Qt.AlignRight
+                variant: "connected"
+                size: "xs"
+                buttonVariant: "tonal"
+                selectionMode: "single"
+                selectionRequired: true
+                enabled: root.editable
+                model: picker.options.map(option => pickerGrid.iconsOnly
+                    ? { icon: option.icon, accessibleName: option.label } : { label: option.label })
+                onItemClicked: idx => picker.chosen(picker.options[idx].value)
+            }
+
+            Binding {
+                target: choices
+                property: "selectedIndex"
+                value: picker.current
+            }
+        }
+    }
+
+    PreferenceGroup {
+        ClockPicker {
+            id: clockStyleRow
+
+            label: I18n.tr("Style")
+            description: root.spatialClockActive ? I18n.tr("Sculpture with a digital clock")
+                : root.cookieClockActive ? I18n.tr("Customizable analog polygon dial") : I18n.tr("Clean numeric clock face")
+            selected: UiPreferences.sidebarClockStyle
+            options: root.clockOptions
+            onChosen: value => UiPreferences.setSidebarClockStyle(value)
+
+            SettingsSearchAnchor {
+                id: searchAnchor2
+
+                target: clockStyleRow
+                anchorId: "sidebar.section.clock-style"
+            }
+        }
+
+        PreferenceToggle {
+            icon: "desktop_windows"
+            text: I18n.tr("Show clock on desktop")
+            subtext: root.desktopCardsAvailable ? "" : I18n.tr("Enable Desktop Cards to show the clock")
+            enabled: root.desktopCardsAvailable && SystemCardService.preferencesLoaded
+                && SessionState.storeReady && !SessionState.degraded
+            checked: SystemCardService.desktopCardIds.includes("time")
+            autoToggle: false
+            onToggled: checked => SystemCardService.setDesktopVisible("time", checked, root.Window.window?.screen?.name)
+        }
+    }
+
+    Loader {
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        Layout.topMargin: M3Tokens.spacing.medium
+        visible: root.spatialClockActive
+        active: visible && root.presentationActive
+
+        sourceComponent: GridLayout {
+            id: previewGrid
+
+            readonly property var size: SystemCardService.cardSize("time")
+            columns: width < size.width + M3Tokens.dp(312) ? 1 : 2
+            columnSpacing: M3Tokens.spacing.large
+            rowSpacing: M3Tokens.spacing.medium
+
+            SpatialClockFace {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.preferredWidth: Math.min(previewGrid.width, previewGrid.size.width)
+                Layout.preferredHeight: width * previewGrid.size.height / previewGrid.size.width
+            }
+
+            PreferenceGroup {
+                Layout.minimumWidth: 0
+                Layout.alignment: Qt.AlignVCenter
+
+                ClockPicker {
+                    label: I18n.tr("Clock face")
+                    selected: UiPreferences.sidebarSpatialShape
+                    options: [
+                        { label: I18n.tr("Trefoil"), value: "trefoil", icon: "all_inclusive" },
+                        { label: I18n.tr("Blossom"), value: "blossom", icon: "filter_vintage" },
+                        { label: I18n.tr("Ribbon"), value: "ribbon", icon: "waves" }
                     ]
-                    selectedIndex: root.cookieClockActive ? 1 : 0
-                    onItemClicked: idx => UiPreferences.setSidebarClockStyle(idx === 1 ? "cookie" : "digital")
+                    onChosen: value => UiPreferences.setSidebarSpatialShape(value)
+                }
+
+                PreferenceToggle {
+                    icon: "av_timer"
+                    text: I18n.tr("Dial markers")
+                    enabled: root.editable
+                    checked: UiPreferences.sidebarSpatialMarks
+                    autoToggle: false
+                    onToggled: checked => UiPreferences.setSidebarSpatialMarks(checked)
                 }
             }
         }

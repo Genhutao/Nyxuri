@@ -55,6 +55,9 @@ function finishLoad() {
         root.loadFromObject(mergeDirty(ConfigService.rawConfig, baseline, pending));
     else
         root.loadFromObject(ConfigService.rawConfig);
+    // A full reload has replaced the preview. Do not flush it the next
+    // time a control sends an unchanged final value.
+    root._hasUnpersistedPreview = false;
     root.loading = false;
     root.loaded = true;
     if (pending)

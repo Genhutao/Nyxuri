@@ -176,7 +176,7 @@ PanelWindow {
                 renderType: Fonts.renderType === Text.CurveRendering ? Text.CurveRendering : Text.NativeRendering
                 font.hintingPreference: Font.PreferNoHinting
                 font.family: Fonts.materialSymbolsRounded
-                font.pixelSize: NexusStyle.icon.small
+                font.pixelSize: M3Tokens.size.iconS
                 color: Appearance.colors.colPrimary
             }
 
@@ -185,7 +185,7 @@ PanelWindow {
                 renderType: Fonts.renderType
                 font.hintingPreference: Fonts.hintingPreference
                 font.family: Fonts.numeric
-                font.pixelSize: NexusStyle.font.bodySmall
+                font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodySmall.size)
                 font.weight: Font.DemiBold
                 color: Appearance.colors.colOnSurface
             }
@@ -214,7 +214,7 @@ PanelWindow {
                 renderType: Fonts.renderType === Text.CurveRendering ? Text.CurveRendering : Text.NativeRendering
                 font.hintingPreference: Font.PreferNoHinting
                 font.family: Fonts.materialSymbolsRounded
-                font.pixelSize: NexusStyle.icon.small
+                font.pixelSize: M3Tokens.size.iconS
                 color: Appearance.colors.colOnPrimaryContainer
             }
 
@@ -223,7 +223,7 @@ PanelWindow {
                 renderType: Fonts.renderType
                 font.hintingPreference: Fonts.hintingPreference
                 font.family: Fonts.ui
-                font.pixelSize: NexusStyle.font.bodySmall
+                font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodySmall.size)
                 color: Appearance.colors.colOnPrimaryContainer
             }
         }

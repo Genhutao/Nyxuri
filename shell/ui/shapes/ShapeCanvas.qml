@@ -24,8 +24,20 @@ Canvas {
     property var prevRoundedPolygon: null
     property double progress: 1
     property var morph: null
+    property bool animateMorph: true
     property Animation animation: M3.SpatialAnim {
         speed: M3Motion.normal
+    }
+
+    onAnimateMorphChanged: {
+        morphBehavior.enabled = root.animateMorph;
+        if (!root.animateMorph && root.morph) {
+            // Disabling a Behavior alone only affects future changes.
+            // Write its endpoint while disabled to stop the running morph.
+            root.morph = null;
+            root.progress = 1;
+            root.requestPaint();
+        }
     }
 
     onRoundedPolygonChanged: {
@@ -34,7 +46,7 @@ Canvas {
         // and repaints an unchanged icon for every spring frame.
         const previous = root.prevRoundedPolygon;
         root.prevRoundedPolygon = root.roundedPolygon;
-        if (!previous || !root.roundedPolygon || previous === root.roundedPolygon) {
+        if (!root.animateMorph || !previous || !root.roundedPolygon || previous === root.roundedPolygon) {
             root.morph = null;
             root.requestPaint();
             return;

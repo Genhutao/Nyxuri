@@ -176,6 +176,14 @@ nyxuri doctor                  # 看看哪里不对
 - 用 `.\Nyxuri.exe --portable --apps` 将数据单独放在可写目录下的 `Nyxuri-Data`。请勿分享此目录。换电脑或盘符时重新选择本地 EXE。默认数据在 `%LOCALAPPDATA%\Nyxuri\Windows`。
 - 在 Linux 的 Nyxuri Shell 中用 `/files` 找到 `.exe`，核对命令后选择已有 Wine 前缀或系统关联。仅运行可信文件。未配置 Wine 时也可取消或定位文件。
 
+### 试试整页转场
+
+Linux 上打开「设置 → 主题」，在「样式」「空间」「配色」间来回切换。页面会沿切换方向短暂立起，边缘带一层薄光，接着回正。想看得更明显，在「材质与动效」里选灵动，调整深度、失焦和抖动。选择平面或减少动态效果即可收起透视。
+
+在「空间」里拖动视角，切换图层，点按造型看它从立体回到平面。Windows 可运行 `Nyxuri.exe --motion`，离线 Studio 可打开 `Nyxuri-Studio.html#motion`。浏览器有 WebGL2 时按需绘制曲面，缺少加速时用 Canvas。
+
+使用本仓库的 Niri 配置时，运行 `nyxuri use niri slot motion spatial` 可为窗口开合和改变平铺尺寸启用透视着色器。工作区切换沿用 Niri 的平移动画，单独调整了弹簧。换成 `default` 恢复原配置，换成 `off` 关闭合成器动效。这个选项与 Shell 的动效开关独立。
+
 ### 外观与迁移
 
 窗口和 Linux 桌面各有六套可调风格。点顶部调节按钮切换导航、主题、字体、间距、对比度和动效，最多收藏八套。桌面设计可独立设置九种取色方案。Linux 桌面里选择「主题 → 样式 → 复制样式 TOML」，在 Studio 的「桌面风格 → 交换样式」粘贴并检查变化。应用后按 `Ctrl+Z` 可撤销。

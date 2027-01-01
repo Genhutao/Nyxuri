@@ -61,17 +61,33 @@ namespace Nyxuri.Windows
             Check(!StudioWindow.Trusted("file:///studio.html", origin), "foreign sender");
             const string blob = "blob:https://nyxuri.invalid/abcd";
             foreach (var name in new[] { "Nyxuri-Desktop.zip", "nyxuri-profile.json", "80-studio.toml",
-                                          "Nyxuri-Style.json", "Nyxuri-Apps.json", "Nyxuri-Apps.txt" })
+                                          "Nyxuri-Style.json", "Nyxuri-Apps.json", "Nyxuri-Apps.txt", "Nyxuri-Spatial.png" })
                 Check(StudioWindow.CanExport(blob, name), name);
             Check(StudioWindow.CanExport("data:image/webp;base64,YQ==", "nyxuri-vesper.webp"), "wallpaper");
             Check(!StudioWindow.CanExport("https://nyxuri.invalid/studio", "Nyxuri-Apps.json"), "remote file");
             Check(!StudioWindow.CanExport("blob:https://nyxuri.invalid.example/", "Nyxuri-Desktop.zip"), "secondary origin");
             Check(!StudioWindow.CanExport(blob, "nyxuri-profile.json.exe"), "wrong extension");
+            Check(!StudioWindow.CanExport(blob, "other.png"), "only the spatial snapshot");
+            Check(!StudioWindow.CanExport(blob, "Nyxuri-Spatial.png.exe"), "extra extension");
+            Check(!StudioWindow.CanExport("data:image/png;base64,YQ==", "Nyxuri-Spatial.png"), "local blob only");
+            Check(!StudioWindow.CanExport("blob:https://nyxuri.invalid.example/abcd", "Nyxuri-Spatial.png"), "PNG origin");
+            Check(StudioWindow.ExportName(blob, "Nyxuri-Spatial (1).png") == "Nyxuri-Spatial.png", "PNG collision");
+            Check(StudioWindow.ExportName(blob, "Nyxuri-Desktop (12).zip") == "Nyxuri-Desktop.zip", "ZIP collision");
+            Check(StudioWindow.ExportName("https://nyxuri.invalid/", "Nyxuri-Spatial (1).png") == null, "collision origin");
+            foreach (var invalid in new[] { "other (1).png", "Nyxuri-Spatial (1).png.exe", "Nyxuri-Spatial (01).png",
+                                            "Nyxuri-Spatial (1) (2).png", "Nyxuri-Spatial (1).png\n", @"..\Nyxuri-Spatial (2).png" })
+                Check(StudioWindow.ExportName(blob, invalid) == null, "unrecognized collision");
             string page;
             bool portable;
             Check(Desktop.Options(new string[0], out page, out portable) && page == "" && !portable, "default page");
             Check(Desktop.Options(new[] {"--apps", "--portable"}, out page, out portable) && page == "apps" && portable,
                   "portable start");
+            Check(Desktop.Options(new[] {"--spatial"}, out page, out portable) && page == "spatial" && !portable,
+                  "spatial overview");
+            Check(Desktop.Options(new[] {"--portable", "--motion"}, out page, out portable) && page == "motion" && portable,
+                  "portable motion preview");
+            Check(!Desktop.Options(new[] {"--motion", "--spatial"}, out page, out portable), "multiple spatial destinations");
+            Check(!Desktop.Options(new[] {"--motion=example"}, out page, out portable), "no freeform target");
             Check(!Desktop.Options(new[] {"--store", "--home"}, out page, out portable), "ambiguous page");
             Check(!Desktop.Options(new[] {"--portable", "some.exe"}, out page, out portable), "no paths");
         }

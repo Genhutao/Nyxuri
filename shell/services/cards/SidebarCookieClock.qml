@@ -16,8 +16,8 @@ Item {
     readonly property int minute: root.currentTime.getMinutes()
     readonly property int second: root.currentTime.getSeconds()
     readonly property color faceColor: BlurService.solidBackgroundColor(Appearance.colors.colPrimaryContainer)
-    readonly property color dialColor: Appearance.mix(Appearance.colors.colSecondary, Appearance.colors.colPrimaryContainer, 0.15)
-    readonly property color infoColor: Appearance.mix(Appearance.colors.colPrimary, Appearance.colors.colPrimaryContainer, 0.55)
+    readonly property color dialColor: Appearance.mix(Appearance.colors.colOnPrimaryContainer, root.faceColor, 0.12)
+    readonly property color infoColor: ColorUtils.ensureReadable(Appearance.colors.colOnPrimaryContainer, root.dialColor)
     readonly property string periodText: root.hour24 >= 12 ? "PM" : "AM"
     readonly property string centerHourText: String(UiPreferences.useTwelveHourClock ? root.hour12 : root.hour24).padStart(2, "0")
     readonly property string centerMinuteText: String(root.minute).padStart(2, "0")
@@ -58,7 +58,7 @@ Item {
         MinuteMarks {
             anchors.fill: parent
             style: UiPreferences.sidebarCookieDialStyle
-            color: root.dialColor
+            color: Appearance.mix(root.infoColor, root.faceColor, 0.75)
             z: 1
         }
 

@@ -100,7 +100,11 @@ QML 的 `clip: true` 只按外接矩形裁剪，不会随 `Rectangle.radius` 变
 2. **必须裁剪时用圆角 mask**：滚动视口、满幅图片、整卡内容用 `OpacityMask`/`MultiEffect`（`layer.enabled + layer.effect`）；mask 半径匹配被裁子卡自身圆角（Weather 26、QuickSliders 20、NotificationGroup 16、Spotlight rows/tiles 16、Clipboard cards 20、SplitMenuButton options 12），1px 描边留在 mask 外，`antialiasing: true`；只加在视口/整卡/图片上，不对每个 delegate 加离屏层。
    - **软件渲染时优先保留可见内容与交互**。当控件所在窗口的 `GraphicsInfo.api === GraphicsInfo.Software` 时，关闭依赖 `MultiEffect` 或 `OpacityMask` 的离屏层，滚动视口保留矩形裁剪。否则整行可能消失，但不可见的按钮仍能响应点击。`HorizontalFadeFlickable` 在此模式下保留首尾留白和 `revealItem()`，跳过两侧渐隐。`M3.Elevation` 跳过 GPU 阴影，表面层级仍由色阶表达。用 `QT_QUICK_BACKEND=software` 验证窄窗口首尾项和实际点击，常规 RHI 另验圆角与渐隐。
 3. **滚动视口**：`SidebarFlickable.maskCornerRadius/maskTopCorners/maskBottomCorners`、`NexusPageBase.maskCornerRadius` 为复用入口；header 在 flick 外时可同时裁上下，header 在 flick 内时只裁底部。内容末尾留 ≥ mask 半径的 spacer/footer，保证末项可完整滚入圆角（Weather、QS、Clipboard、Spotlight、FilePicker、NotificationList、BarLiveEditor 已按此处理）。**横向溢出行**（`ClipboardCategoryBar` chips、`NotificationContent` 动作行）复用 `ui/HorizontalFadeFlickable`：仅 `contentWidth > width` 时按 `fadeWidth` 做左右渐隐并加等宽首尾安全 padding；`revealItem()` 在键盘切分类/Tab 聚焦动作时把目标滚入可视区。横向分页/键位网格（`ShortcutMap`）改用 `services/ShortcutMapLayout.js`（列几何、分栏装箱、键位/行宽预算、翻页位置，Node 行为测试直接覆盖）：按 `pages.width` 取整列数（1280 两张 549px 列、1920 三张 485px 列，列距 40），翻页步长按整列对齐；键位行按 58% 列宽预算 `scale` 收缩而不硬切，行高不变。
-4. **按压态与输入框**：`M3StateLayer` 的 ripple 按继承的四角半径做 `OpacityMask`；`StateLayer` 支持 per-corner 半径；`RippleButton`/`RippleEffect` 用 Canvas 圆角路径。禁止用矩形 clip 的 ripple 覆盖药丸/圆角表面。锁屏 `AuthCard` 药丸输入框不再挂矩形 `clip`（`RippleEffect` 已按 `shapeRadius` 圆角绘制，dots 在中间槽内裁切，enter 按钮圆角完全落在药丸轮廓内）；`FilePickerPathBar` 的面包屑药丸同理去掉矩形 clip，并把滚动区左右安全边距设为 8px，避免按钮圆角越出药丸轮廓。
+4. **按压态与输入框**：`M3StateLayer` 的 ripple 按继承的四角半径做 `OpacityMask`；`StateLayer` 支持 per-corner 半径；`RippleButton`/`RippleEffect` 用 Canvas 圆角路径。禁止用矩形 clip 的 ripple 覆盖药丸/圆角表面。锁屏 `AuthCard` 药丸输入框不再挂矩形 `clip`（`RippleEffect` 已按 `shapeRadius` 圆角绘制，dots 在中间槽内裁切，enter 按钮圆角完全落在药丸轮廓内）；`FilePickerPathBar` 的面包屑药丸同理去掉矩形 clip，并把滚动区左右安全边距设为 `M3Tokens.spacing.small`（默认 8dp），避免按钮圆角越出药丸轮廓。
+   - **文件选择器**的网格按密度内缩（默认 10dp），外框和缩略图的圆角基准分别是 23、17，视口圆角按内缩量同心计算。有 GPU 遮罩时只给已加载的图片挂 `MultiEffect`，软件渲染直接等比显示。窄窗把位置栏收为可滚动的图标列，文件区高度不足时改用单列横排。位置、面包屑和文件格的焦点环都画在边界内。
+   - `FolderListModel` 的初始地址为空或不存在时，Qt 会枚举进程工作目录。选择器只在可见时创建模型，用 `qrc:/` 初始化，再核验并打开当前目录。关闭及切换隐藏项时卸载。无效路径显示“无法打开此文件夹”，此时不能确认当前目录，可用上级按钮或 `Alt+↑` 返回。
+   - `Ctrl+L` 聚焦并选中路径，重复按键保留草稿。`Ctrl+H` 切换隐藏文件，`Alt+↑` 返回上级，`Alt+↓` 进入选中的目录。网格内方向键、Home/End、PageUp/PageDown 和空格改变选择，回车确认有效选择或进入目录。编辑路径时先按 Esc 取消编辑，再按 Esc 关闭窗口。
+   - **壁纸与账户封面**共用 `WallpaperActions`。悬停、键盘聚焦或首次触摸展开操作栏，触屏必须再次点按才能执行操作。调色板禁用时点按不触发请求，也不收起操作栏。交互回归见 `tests/shell/ui/test_file_picker_behavior.py`。
 5. **首尾圆角**：同一连通组用 `PreferenceGroup` 自动同步可见行首尾；嵌入 collapsible 头部时设 `connectTop: false`；禁止把 `last` 只绑在单一可见分支（BluetoothPairing/NetworkPage 曾出错）。插件行/仓库行 `spacing` 与页面节距统一。
 6. **弹层/菜单/卡片嵌套**：内层半径 = 外半径 − padding（同心）；负 `Layout.*Margin` 对 reparent 到 popupBackground 的内容无效，不要用假出血；满幅出血需在内容层加外圆角 mask。
 7. **过渡态与常驻层边界**：
@@ -140,9 +144,18 @@ expressive 空间系 350/500/650。曲线：M3 emphasized（进出减速）/stan
 bar 的 end4 `elementMove*` 家族（200/320/400）映射入上述档位。出生律的生长动画
 归 expressive 空间系（锚边生长 500ms 弹性，keystone 基准）。
 
+### 从平面进入透视
+
+设置主导航按列表顺序从上方或下方进入，子页按层级和阅读方向切换。主题标签以滚动视口为界，
+长页面只投影可见范围。启动器切换模式时保留输入框，结果面板独立转动。侧栏沿它所在的屏幕边缘展开。
+
+`PageDepth` 把有符号的进度交给 `DepthTransition`。进场时短暂失焦，接近落点时沿垂直于行进方向的轴轻振。
+落平后卸载透视、边缘和模糊层。软件渲染和超大视口跳过整页模糊，保留可用的几何变换。
+细节、位移、深度、失焦、抖动和减少动态效果的关系见 [配置契约](config-architecture.md)。
+
 ## 界面样式
 
-「设置 → 主题」提供样式、配色、材质与动效、桌面与字体、模板五个标签页。搜索锚点可直接打开对应内容。
+「设置 → 主题」提供样式、空间、配色、材质与动效、桌面与字体、模板六个标签页。搜索锚点可直接打开对应内容。
 样式页按可用宽度和真实字号排一到三列。方向键移动焦点，空格或回车应用。标签文字放不下时保留图标和无障碍名称，
 当前标签名加入标题。切页后非活动控件会释放，模板编辑器在首次打开后保留到设置页关闭。
 
@@ -169,9 +182,28 @@ bar 的 end4 `elementMove*` 家族（200/320/400）映射入上述档位。出�
 统一边框覆盖设置连接行、浮岛、
 侧栏卡片、通知、剪贴板和 Spotlight 启动器的对应表面，保留各控件自己的选中态与焦点环。
 
+**系统卡片**共用 `SystemCardGeometry` 的 152×160 基准格与 8px 间隙。字号放大不改变卡片占格。
+电量、温度、百分比、速率与日期按实际可用宽高适配，窄卡片优先保留数字与单位，电池详情改用图标和短值。
+数字时钟按实际字体的字形边界排版，避免替代字体挤出日期。软件渲染时关闭依赖着色器的阴影与遮罩，
+液位改为从底部裁出相同轮廓，关闭细节动效或数据失效时立即采用目标值。
+`tests/shell/sidebars/test_system_card_scaling.py` 用 11 张真实卡片和模拟读数检查默认尺寸及 75% 窄格，
+覆盖字号 150%、密度 75% / 125%、12 / 24 小时制和缺失数据。
+
 减弱动态效果独立于样式。启用后 `M3Motion` 默认空间曲线切换为标准档，`RevealContainer` 采用淡入淡出，
 主题页关闭持续波形与按压缩放。速度比例作用于调用 `M3Motion.scaledDuration` 的动画。自定义动画、视频和外部应用
 可独立运行。模糊与透明效果还受合成器支持和现有规则影响。
+
+### 按钮与表面的空间反馈
+
+`M3.Button` 和 `M3.IconButton` 把指针位置与图标交给 `ButtonSurface`。透视下，指针进入时图标短暂
+抬起，随即平稳回到平面。指针继续移动只改变状态层的明暗。按下后图标再次抬起，松开后回正。
+文字、焦点环和点击范围始终留在原位。键盘按下时以按钮中心为准。
+没有图标的按钮只改变状态层的明暗分布，最亮处仍遵守当前主题的状态透明度。
+
+切换视角时，图标、状态层与已加载的阴影直接使用 `M3Motion.spatialAmount`，各自不再叠加过渡。
+回到平面后移除图标的临时变换，保留原来的像素对齐。隐藏、禁用、失焦、低电量或减弱动态效果会立即清除姿态。
+`M3.Elevation` 移动已有的缓存阴影，软件渲染时仍只使用色阶。真实指针与键盘测试见
+`tests/shell/ui/test_control_projection.py`。
 
 ## 出生律（联动的感知法律）
 

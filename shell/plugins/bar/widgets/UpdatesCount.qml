@@ -72,7 +72,7 @@ MouseArea {
         StyledText {
             visible: root.showText
             Layout.alignment: Qt.AlignCenter
-            font.pixelSize: NexusStyle.font.bodySmall * BarScale.fontFor(root.widgetBar, root.widgetEntry)
+            font.pixelSize: M3Tokens.type.baseline.bodySmall.size * BarScale.fontFor(root.widgetBar, root.widgetEntry)
             font.features: ({
                     tnum: 1
                 })

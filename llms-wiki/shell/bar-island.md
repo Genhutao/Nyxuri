@@ -9,7 +9,10 @@
 
 - `plugins/bar/` 是一个单元（`shell.bar`），五种几何插槽里的 `edge`；岛不再是独立单元，
   而是中段布局部件 `componentId: "island"`，设置随 bar 页的 `bar.island` 子页。
-  根目录只保留 `Bar.qml`、`GeneralBarPage.qml`、`manifest.toml`、`PARKED.md` 与 `options/`/`island/`；实现按 `common/`（纯逻辑与共享控件，`qmldir` 登记 `BarScale`/`BarWidgetActions`）、`host/`（窗口与 lane 宿主）、`widgets/`（部件池，`qmldir` 登记 `TrayService`）、`settings/`、`island/` 分包。
+  根目录保留入口与清单。实现分为 `common/`（纯逻辑与共享控件，`qmldir` 登记
+  `BarScale`、`BarMotion`、`BarWidgetActions`）、`components/`（通用按钮与图形）、
+  `host/`（窗口与 lane 宿主）、`widgets/`（部件池，`qmldir` 登记 `TrayService`）、
+  `settings/`、`options/` 和 `island/`。
 - `Bar.qml`：Scope 签名/宿主模型/探针与窗口壳（layer/exclusive/nonExclusive/autohide/delay/overview/屏框 `host/BarFrameOverlay.qml` 按需装载）；8 个 bar/island/timer/lyrics/recording/bluetoothPairing/dockToPanel/updates IPC 目标位于 `host/BarIpc.qml`（`BarIpc { bar: bar }`）。
 - `host/BarContent.qml`：唯一单树分发点。三段 lane（left/middle/right 各 1 组 `Repeater`），通过 `common/BarStyle.js` 与 `BarDefaults` 原子轴按需叠加底布/段胶囊/阴影，并承载空白区滚轮（含 Niri `"content"` 列滚动）与中/右键动作；部件通过 `common/BarWidgetFiles.js` 的 `fileFor()` 装载；溢出分段/测量/求解与应用计算在 `common/BarOverflow.js`。
 - `host/BarCapsule.qml`（取代历史 `BarGroup.qml`）：统一单层胶囊容器——兼容 **Nyxuri 融合态**（`common/SegmentRoles.js` 首中尾融合、`M3Palette` 着色与分段外裹底丸）与 **Noctalia v5 解耦独立胶囊 / 可逆胶囊组（`capsuleGroup`）**（1:1 圆形图标、手风琴展开、组色/边距/圆角/字体图标缩放/内缩独立覆盖，且不再嵌套双层底板或双 `StateLayer`）。
@@ -31,10 +34,20 @@
   `ActionGateway.islandHost`。
 - 窗口层：3 档用 `layerGap`，4/5 档 exclusive zone 额外 +4；4 档挂左右圆角装饰，
   按 lane 是否为空显示。
-- 岛 OSD 是岛内生产：监听 `VolumeService`/`BrightnessService`/`KeyboardIndicators`
-  （iNiR 整抄的 panel/popup 服务），写入 `GlobalStates.osdKind`，仅主屏岛发布；
-  `DiOsd` 只读该状态。键盘布局由 `KeyboardLayoutService` 从
-  `niri msg -j keyboard-layouts` + 事件流投影。
+- 主屏的 `ActionGateway.islandHost` 监听 `VolumeService`、`BrightnessService`
+  和 `KeyboardIndicators`，统一发布 `GlobalStates.osdKind`。同屏多条 bar 共用
+  这一个宿主的倒计时。旧宿主交接时停表，当前宿主移除后，剩余主屏岛接手。
+  每次有效事件重新计时 1.4 秒，淡出包含在这段时间内，连按可随时打断淡出。
+- `IslandFaceLoader` 只装载当前面。切换面或音量、亮度、键盘通道时，内容沿条带
+  方向滑入。同一通道连续变化只更新读数。`DiOsd` 的刻度指针和数字直接显示当前值，
+  `OsdLevel` 的填充短暂跟随，到达上下限时只有图标轻摆。点击音量面通过
+  `VolumeService.toggleSinkMute()` 切换静音。横排宽 132，竖排长 76，均不扩大窗口。
+  竖排键盘面优先显示布局短码或锁定状态，无障碍名称保留原文。布局来自
+  `KeyboardLayoutService` 对 `niri msg -j keyboard-layouts` 和事件流的投影。
+- `M3Motion` 控制岛内动效。减少动态效果、关闭细节、锁屏或条带隐藏时，当前动画
+  立即归位。位移强度为零时保留淡入淡出，边界轻摆独立使用抖动强度。
+- 计时和录制面由 `TimerState`、`RecordingService`、`AudioRecordingService`
+  与合成器的投屏状态驱动，沿用现有岛内优先级。
 - 岛 idle 卫星由 `islandSatellite`（clock/weather/none）控制，默认时钟；
   不是 end4 `leftWidget` 的硬编码。
 
@@ -58,17 +71,17 @@
 python3 -m unittest tests.shell.bar.test_bar_runtime            # 运行态探针（无 Wayland 显式跳过）
 shell/scripts/dev/probe-bar.sh --json                       # 同一探针的 JSON 输出
 shell/scripts/dev/probe-bar.sh --json --session             # 在现有图形会话跑（无窗口）
-python3 -m unittest tests.shell.bar.test_bar_end4 tests.shell.bar.test_island_end4
+python3 -m unittest tests.shell.bar.test_bar_end4 tests.shell.bar.test_island_end4 tests.shell.bar.test_island_motion
 ```
 
 探针把 `BarContent` 装进隔离 shell，逐档 cornerStyle 1/3/4/5 重建，断言所有 active
 `Loader.Ready`、无 pending/failed、几何有限且中段居中、岛可见，并扫描日志中的
-TypeError/ReferenceError/compiled empty。静态字符串测试只作结构回归，不作为完成证据。
+TypeError/ReferenceError/compiled empty。`test_island_motion` 在 Qt 离屏环境驱动实际岛、
+闲置面与 OSD，用可控的服务替身验证连按、横竖切换、宿主交接、抢占及淡出中断。
 
 ## 不抄与停车
 
 - 不抄 blob C++ 形状/透明度调色系统；以同色矩形 + blur/实色近似。
-- Timer/Recording 无服务实体，provider/设置/IPC/i18n 已下架，`DiTimers.qml` 留文件。
 - lyrics 面板、岛悬浮模式、竖排 bar 岛角部按钮、battery 岛面在停车场；
   未复活前不回到搜索、设置或默认键位。
 - `HyprlandXkbIndicator` 已随零包袱清理退役；依赖 iNiR 单例名的

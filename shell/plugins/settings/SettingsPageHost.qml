@@ -108,9 +108,13 @@ Item {
         pendingLayer = null;
         loaded();
         nextLayer.active = true;
+        if (nextLayer.animate)
+            nextLayer.arrive((direction || 1) * readingDirection);
         if (previous) {
             previous.exitOffset = -direction * readingDirection * M3Tokens.dp(30);
             previous.animate = root.animationsEnabled;
+            if (previous.animate)
+                previous.depart((direction || 1) * readingDirection);
             previous.retired = true;
             previous.active = false;
             if (!previous.visible)
@@ -168,8 +172,11 @@ Item {
     Component {
         id: pageComponent
 
-        Item {
+        PageDepth {
             id: pageLayer
+
+            strength: 0.82
+            motionEnabled: root.presentationActive && pageLayer.animate
 
             required property string route
             required property int navigationDepth

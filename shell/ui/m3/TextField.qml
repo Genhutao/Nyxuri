@@ -33,8 +33,9 @@ Item {
     property bool forceHovered: false
 
     readonly property bool isFilled: root.variant === "filled"
-    readonly property bool focused: textInput.activeFocus || root.forceFocused
-    readonly property bool hovered: hoverHandler.hovered || root.forceHovered
+    readonly property bool focused: root.enabled && (textInput.activeFocus || root.forceFocused)
+    readonly property bool hovered: root.enabled && (hoverHandler.hovered || root.forceHovered)
+    readonly property bool _travel: root._ready && root.enabled && M3Motion.travelScale > 0 && M3Motion.detailActiveFor(root)
     readonly property bool labelFloated: root.label.length > 0 && (root.focused || root.text.length > 0 || root.prefixText.length > 0)
     readonly property bool hasLeadingIcon: root.leadingIcon.length > 0
     readonly property string effectiveTrailingIcon: root.trailingIcon.length > 0 ? root.trailingIcon : (root.error ? "error" : "")
@@ -50,7 +51,7 @@ Item {
     readonly property real textStartX: root.leftPad + (root.hasLeadingIcon ? root.iconSize + root.iconTextGap : 0)
     readonly property real textEndMargin: root.rightPad + (root.hasTrailingIcon ? root.iconSize + root.iconTextGap : 0)
     readonly property real cornerRadius: M3Tokens.shape.extraSmall
-    readonly property real strokeWidth: M3Tokens.dp(root.focused ? 2 : 1)
+    readonly property real strokeWidth: M3Tokens.dp(root.focused ? M3Tokens.focusWidth : 1)
 
     // True notch geometry (no opaque mask rectangle needed over glass/tinted surfaces).
     readonly property real notchTargetX: M3Tokens.dp(12)
@@ -135,11 +136,12 @@ Item {
     implicitWidth: M3Tokens.dp(280)
     implicitHeight: root.containerHeight + (root.hasFooter ? M3Tokens.dp(4) + footerText.implicitHeight : 0)
 
+    function _enableAnimations() {
+        root._ready = true;
+    }
     Component.onCompleted: {
         textInput.text = root.text;
-        Qt.callLater(() => {
-            if (root) root._ready = true;
-        });
+        Qt.callLater(root._enableAnimations);
     }
 
     // Main field container
@@ -180,14 +182,14 @@ Item {
             readonly property real gapEnd: Math.max(gapStart, Math.min(w - r, gapStart + openWidth))
 
             Behavior on openX {
-                enabled: root._ready && M3Motion.activeFor(root)
+                enabled: root._travel
                 SpatialAnim {
                     speed: M3Motion.fast
                     schemeOverride: "standard"
                 }
             }
             Behavior on openWidth {
-                enabled: root._ready && M3Motion.activeFor(root)
+                enabled: root._travel
                 SpatialAnim {
                     speed: M3Motion.fast
                     schemeOverride: "standard"
@@ -382,9 +384,12 @@ Item {
                     visible: textInput.activeFocus && !root.readOnly
                     color: root.error ? M3Tokens.color.m3error : M3Tokens.color.m3primary
 
-                    SequentialAnimation on opacity {
+                    property real blink: 1
+                    opacity: M3Motion.detailEnabled ? blink : 1
+                    SequentialAnimation on blink {
                         loops: Animation.Infinite
-                        running: caret.visible && M3Motion.activeFor(root)
+                        running: caret.visible && M3Motion.detailActiveFor(root)
+                        onStopped: caret.blink = 1
                         PauseAnimation { duration: M3Motion.scaledDuration(M3Motion.spatialSpec(M3Motion.normal).duration) }
                         EffectsAnim { to: 0; speed: M3Motion.fast }
                         PauseAnimation { duration: M3Motion.scaledDuration(M3Motion.spatialSpec(M3Motion.fast).duration) }
@@ -449,14 +454,14 @@ Item {
             height: labelText.implicitHeight
 
             Behavior on x {
-                enabled: root._ready && M3Motion.activeFor(root)
+                enabled: root._travel
                 SpatialAnim {
                     speed: M3Motion.fast
                     schemeOverride: "standard"
                 }
             }
             Behavior on y {
-                enabled: root._ready && M3Motion.activeFor(root)
+                enabled: root._travel
                 SpatialAnim {
                     speed: M3Motion.fast
                     schemeOverride: "standard"

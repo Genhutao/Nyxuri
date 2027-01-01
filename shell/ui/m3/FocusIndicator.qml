@@ -3,9 +3,8 @@
 import QtQuick
 import qs.commons
 
-// Material 3 dual-stroke keyboard focus ring (3dp secondary outer +
-// 1dp onSecondary inner contrast ring, 2dp outer offset). Supports inset mode
-// for clipped viewports.
+// Dual-stroke keyboard focus ring. A configurable secondary line and
+// an adjacent 1dp contrast line share the original 3dp default footprint.
 Item {
     id: root
 
@@ -20,10 +19,10 @@ Item {
     property real bottomLeftRadius: root.radius
     property real bottomRightRadius: root.radius
 
-    readonly property real _outer: M3Tokens.size.focusRingOuter
+    readonly property real _outer: M3Tokens.focusWidth + root._inner
     readonly property real _inner: M3Tokens.size.focusRingInner
     readonly property real _offset: M3Tokens.size.focusRingOffset
-    readonly property real _cornerAdj: root.inset ? -(root._offset + root._outer) : (root._offset + root._outer)
+    readonly property real _cornerAdj: root.inset ? -root._offset : root._offset + root._outer
 
     enabled: false
     z: 10
@@ -34,7 +33,7 @@ Item {
     visible: opacity > 0
 
     Behavior on opacity {
-        enabled: M3Motion.enabled
+        enabled: M3Motion.detailActiveFor(root.parent)
         EffectsAnim {
             speed: M3Motion.fast
         }
@@ -52,13 +51,15 @@ Item {
         Item {
             anchors.fill: parent
 
-            // High-contrast inner stroke (drawn first so outer stroke stays crisp).
+            // Borders paint inward. Give the contrast stroke its own strip
+            // so the outer rectangle cannot paint over it.
             Rectangle {
                 anchors.fill: parent
                 anchors.margins: root._outer - root._inner
                 color: "transparent"
                 antialiasing: true
                 border.width: root._inner
+                border.pixelAligned: false
                 border.color: root.innerColor
                 topLeftRadius: Math.max(0, root.topLeftRadius + root._cornerAdj - (root._outer - root._inner))
                 topRightRadius: Math.max(0, root.topRightRadius + root._cornerAdj - (root._outer - root._inner))
@@ -71,7 +72,8 @@ Item {
                 anchors.fill: parent
                 color: "transparent"
                 antialiasing: true
-                border.width: root._outer
+                border.width: M3Tokens.focusWidth
+                border.pixelAligned: false
                 border.color: root.outerColor
                 topLeftRadius: Math.max(0, root.topLeftRadius + root._cornerAdj)
                 topRightRadius: Math.max(0, root.topRightRadius + root._cornerAdj)

@@ -4,12 +4,15 @@ import QtQuick.Layouts
 import qs.commons
 import qs.commons.i18n
 import qs.ui
-import M3Shapes
 import "../common"
+import "../../../commons/DateFormat.js" as DateFormat
 
 StyledPopup {
     id: root
+    preferredBodyWidth: 410
     property var today: new Date()
+    readonly property string language: I18nService.language
+    readonly property var dateLocale: Qt.locale(root.language)
 
     onActiveChanged: SystemIdentityService.setUptimeConsumer("bar.clock-popup", root.active)
     Component.onCompleted: SystemIdentityService.setUptimeConsumer("bar.clock-popup", root.active)
@@ -26,11 +29,10 @@ StyledPopup {
     ColumnLayout {
         id: popupColumn
         spacing: Appearance.sizes.spacingSmall
-        implicitWidth: Math.max(390, Math.round(410 * Appearance.fontSizeScale))
+        width: root.bodyWidth
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.maximumWidth: popupColumn.implicitWidth
             spacing: 4
 
             Repeater {
@@ -51,52 +53,71 @@ StyledPopup {
                     }
 
                     Layout.fillWidth: true
-                    height: Math.max(58, Math.round(60 * Appearance.fontSizeScale))
+                    Layout.minimumWidth: 0
+                    implicitHeight: Math.round(60 * Math.max(1, root.textScale))
                     radius: Appearance.rounding.normal
                     color: isToday ? Appearance.colors.colPrimaryContainer : Appearance.colors.colSurfaceContainerHigh
 
                     ColumnLayout {
                         anchors.centerIn: parent
+                        width: Math.max(1, parent.width - 2)
                         spacing: 2
 
                         StyledText {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: Qt.locale().toString(date, "ddd").slice(0, 2)
-                            font.pixelSize: NexusStyle.font.bodySmall * BarScale.font
-                            color: isToday ? Appearance.colors.colPrimary : Appearance.colors.colOnSurfaceVariant
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            horizontalAlignment: Text.AlignHCenter
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: Math.min(font.pixelSize, M3Tokens.type.baseline.labelSmall.size)
+                            elide: Text.ElideRight
+                            text: DateFormat.isChinese(root.language) ? DateFormat.shortWeekdays(root.language)[date.getDay()]
+                                : date.toLocaleDateString(root.dateLocale, "ddd").slice(0, 2)
+                            font.pixelSize: M3Tokens.type.baseline.bodySmall.size * root.textScale
+                            color: isToday ? M3Tokens.color.m3onPrimaryContainer : Appearance.colors.colOnSurfaceVariant
                             font.weight: isToday ? Font.Bold : Font.Normal
                         }
 
                         StyledText {
-                            Layout.alignment: Qt.AlignHCenter
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            horizontalAlignment: Text.AlignHCenter
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: Math.min(font.pixelSize, M3Tokens.type.baseline.labelSmall.size)
                             text: date.getDate()
-                            font.pixelSize: isToday ? NexusStyle.font.bodyLarge * BarScale.font : NexusStyle.font.bodyMedium * BarScale.font
+                            font.pixelSize: isToday ? M3Tokens.type.baseline.bodyLarge.size * root.textScale : M3Tokens.type.baseline.bodyMedium.size * root.textScale
                             font.weight: isToday ? Font.Bold : Font.Normal
-                            color: isToday ? Appearance.colors.colPrimary : Appearance.colors.colOnLayer1
+                            color: isToday ? M3Tokens.color.m3onPrimaryContainer : Appearance.colors.colOnLayer1
                         }
                     }
                 }
             }
         }
 
-        RowLayout {
+        Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.max(20, NexusStyle.font.bodyMedium * BarScale.font + 6)
-            spacing: 6
+            implicitHeight: Math.max(uptime.implicitHeight, M3Tokens.type.baseline.bodyMedium.size * root.textScale + 6)
 
-            MaterialSymbol {
-                text: "timelapse"
-                iconSize: NexusStyle.font.bodyMedium * BarScale.font
-                color: Appearance.colors.colOnSurfaceVariant
-            }
+            RowLayout {
+                id: uptime
+                anchors.centerIn: parent
+                width: Math.min(parent.width, implicitWidth)
+                spacing: M3Tokens.spacing.extraSmall
 
-            StyledText {
-                Layout.fillWidth: true
-                text: I18n.tr("System Uptime") + "  •  " + SystemIdentityService.uptimeCompactText
-                horizontalAlignment: Text.AlignHCenter
-                elide: Text.ElideRight
-                font.pixelSize: NexusStyle.font.bodySmall * BarScale.font
-                color: Appearance.colors.colOnSurfaceVariant
+                MaterialSymbol {
+                    text: "timelapse"
+                    iconSize: M3Tokens.dp(14) * root.glyphScale
+                    color: Appearance.colors.colOnSurfaceVariant
+                }
+
+                StyledText {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: I18n.tr("System Uptime") + "  •  " + SystemIdentityService.uptimeCompactText
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    font.pixelSize: M3Tokens.type.baseline.bodySmall.size * root.textScale
+                    color: Appearance.colors.colOnSurfaceVariant
+                }
             }
         }
     }

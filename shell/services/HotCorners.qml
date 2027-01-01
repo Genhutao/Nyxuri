@@ -32,8 +32,8 @@ Item {
                     readonly property bool fullscreenHidden: !!(CompositorDriver.fullscreenOutputs || {})[String(corner.screen ? corner.screen.name : "")]
 
                     screen: output.modelData
-                    implicitWidth: Metrics.hotCornerSize
-                    implicitHeight: Metrics.hotCornerSize
+                    implicitWidth: M3Tokens.size.hotCorner
+                    implicitHeight: M3Tokens.size.hotCorner
                     color: "transparent"
                     visible: action !== "disabled" && !corner.fullscreenHidden
                     exclusionMode: ExclusionMode.Ignore

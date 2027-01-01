@@ -3,33 +3,25 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.commons
 import qs.ui
-import qs.ui.legacy
+import qs.ui.m3 as M3
 
-RippleButton {
+M3.IconButton {
     id: root
 
     property string iconName: ""
     property string tooltipText: ""
     property bool active: false
 
-    implicitWidth: 40
-    implicitHeight: 40
-    padding: 0
-    toggled: active
-    buttonRadius: Appearance.rounding.full
-    containerColor: root.active ? Appearance.colors.colSecondaryContainer : "transparent"
-    stateLayerColor: root.active ? Appearance.colors.colSecondaryContainerHover : Appearance.colors.colLayer3Hover
-    rippleColor: root.active ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurface
-
-    contentItem: MaterialSymbol {
-        text: root.iconName
-        iconSize: 20
-        fill: root.active ? 1 : 0
-        color: root.active ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurface
-    }
+    icon: root.iconName
+    activeFocusOnTab: true
+    accessibleName: root.tooltipText
+    autoToggle: false
+    checked: root.active
+    variant: root.active ? "tonal" : "standard"
 
     PopupToolTip {
-        extraVisibleCondition: root.pointerHovered && root.tooltipText !== ""
+        extraVisibleCondition: root.hovered && root.tooltipText !== ""
         text: root.tooltipText
+        textFormat: Text.PlainText
     }
 }

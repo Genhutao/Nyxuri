@@ -832,9 +832,9 @@ PanelWindow {
         width: Math.min(root.wallpaperMode ? style.wallpaperPanelWidth : root.appGridMode ? Math.max(style.canvasWidth, style.appGridPanelWidth) : style.canvasWidth, Math.max(0, root.width - Math.min(style.windowHorizontalMargin, M3Tokens.spacing.large) * 2))
         height: searchBar.height + style.resultGap + (resultsPanel ? resultsPanel.height : 0)
         anchors.horizontalCenter: parent.horizontalCenter
-        y: baseY + (M3Motion.reducedMotion ? 0 : style.initialYOffset * (1 - root.windowProgress))
+        y: baseY + style.initialYOffset * M3Motion.travelScale * (1 - root.windowProgress)
         opacity: (root.windowPhase === "opening" || root.windowPhase === "open") ? 1 : 0
-        scale: M3Motion.reducedMotion ? 1 : (style.initialScale + (1 - style.initialScale) * root.windowProgress)
+        scale: 1 - (1 - style.initialScale) * M3Motion.travelScale * (1 - root.windowProgress)
         transformOrigin: Item.Top
 
         Behavior on opacity {
@@ -908,6 +908,7 @@ PanelWindow {
                 targetWidth: session.slashDraft ? searchBar.requestedMainWidth : root.wallpaperMode ? Math.min(style.wallpaperPanelWidth, spotlightRoot.width) : (root.appGridMode ? Math.min(style.appGridPanelWidth, spotlightRoot.width) : searchBar.requestedMainWidth)
                 width: targetWidth
                 animationsEnabled: root.windowPhase === "open"
+                presented: root.windowPhase === "opening" || root.windowPhase === "open"
 
                 style: root.launcherStyle
                 mode: session.slashDraft ? "slash" : root.calculating ? "calculator" : root.mode

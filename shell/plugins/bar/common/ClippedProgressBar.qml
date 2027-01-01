@@ -22,6 +22,9 @@ ProgressBar {
     property bool showTip: true
     property real tipWidth: 2
     property real tipHeight: 10
+    // ShaderEffect masks have no output on Qt's software renderer.
+    // Keep the live text and draw the fill below it on the CPU path.
+    readonly property bool useMask: root.GraphicsInfo.api !== GraphicsInfo.Software
 
     default property Item textMask: Item {
         width: valueBarWidth
@@ -35,7 +38,7 @@ ProgressBar {
 
     text: Math.round(value * 100)
     font {
-        pixelSize: NexusStyle.font.bodySmall
+        pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodySmall.size)
         weight: text.length > 2 ? Font.Medium : Font.DemiBold
     }
 
@@ -48,7 +51,7 @@ ProgressBar {
         id: contentItem
         anchors.fill: parent
         property alias radius: mainRect.radius
-        visible: false
+        visible: !root.useMask
 
         Rectangle {
             id: mainRect
@@ -59,18 +62,18 @@ ProgressBar {
             }
             width: root.valueBarWidth
             radius: 6
-            color: root.trackColor
+            color: root.useMask ? root.trackColor : ColorUtils.transparentize(root.highlightColor, 0.87)
 
             Rectangle {
                 id: progressFill
                 anchors {
-                    top: parent.top
+                    top: root.useMask ? parent.top : undefined
                     bottom: parent.bottom
                     left: parent.left
                     right: undefined
                 }
                 width: parent.width * root.visualPosition
-                height: parent.height
+                height: root.useMask ? parent.height : 2
                 states: State {
                     name: "vertical"
                     when: root.vertical
@@ -121,7 +124,7 @@ ProgressBar {
         id: roundingMask
         visible: false
         anchors.fill: parent
-        source: contentItem
+        source: root.useMask ? contentItem : null
         maskSource: Item {
             width: contentItem.width
             height: contentItem.height
@@ -145,8 +148,9 @@ ProgressBar {
     }
 
     OpacityMask {
+        visible: root.useMask
         anchors.fill: parent
-        source: roundingMask
+        source: root.useMask ? roundingMask : null
         invert: true
         maskSource: root.textMask
     }

@@ -17,27 +17,31 @@ Item {
     property string _dateKey: ""
     readonly property bool authenticating: context.authRevealed
     readonly property bool busy: context.unlockInProgress
-    readonly property real uiScale: Math.max(0, Math.min(1, (width - 48) / 360, height / 720))
+    readonly property real uiScale: Math.max(0, Math.min(M3Tokens.densityScale, (width - 48) / 360, height / 720))
+    readonly property bool motion: root.active && M3Motion.detailActiveFor(root)
+    readonly property bool travel: root.motion && M3Motion.travelEnabled
     readonly property real contentWidth: 360 * uiScale
     readonly property real avatarSize: 240 * uiScale
     readonly property real fieldHeight: 64 * uiScale
-    property real clockScale: authenticating ? 0.72 : 1
-    property real authScale: authenticating ? 1 : 0.94
+    property real clockScale: authenticating ? 1 - 0.28 * M3Motion.travelScale : 1
+    property real authScale: authenticating ? 1 : 1 - 0.06 * M3Motion.travelScale
 
     Behavior on clockScale {
+        enabled: root.travel
         M3.SpatialAnim {
             speed: M3Motion.normal
         }
     }
     Behavior on authScale {
+        enabled: root.travel
         M3.SpatialAnim {
             speed: M3Motion.slow
         }
     }
     property real clockOpacity: authenticating ? 0 : 1
-    property real clockOffset: authenticating ? -80 * uiScale : 0
+    property real clockOffset: authenticating ? -80 * uiScale * M3Motion.travelScale : 0
     property real authOpacity: authenticating ? 1 : 0
-    property real authOffset: authenticating ? 0 : 56 * uiScale
+    property real authOffset: authenticating ? 0 : 56 * uiScale * M3Motion.travelScale
 
     function forceAuthFocus() {
         capture.forceAuthFocus();
@@ -56,21 +60,25 @@ Item {
     // Independent effects and spatial curves keep the incoming form legible
     // while the clock clears it. Reversing midway continues from current values.
     Behavior on clockOpacity {
+        enabled: root.active && M3Motion.activeFor(root)
         M3.EffectsAnim {
             speed: M3Motion.fast
         }
     }
     Behavior on clockOffset {
+        enabled: root.travel
         M3.SpatialAnim {
             speed: M3Motion.normal
         }
     }
     Behavior on authOpacity {
+        enabled: root.active && M3Motion.activeFor(root)
         M3.EffectsAnim {
             speed: M3Motion.normal
         }
     }
     Behavior on authOffset {
+        enabled: root.travel
         M3.SpatialAnim {
             speed: M3Motion.slow
         }
@@ -116,27 +124,27 @@ Item {
     DefaultLockStatus {
         anchors.top: parent.top
         anchors.right: parent.right
-        anchors.margins: 24
+        anchors.margins: Math.min(M3Tokens.dp(24), root.width / 16)
         active: root.active
     }
 
     Column {
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: -24 * root.uiScale + root.clockOffset
+        anchors.verticalCenterOffset: -24 * root.uiScale + (root.travel ? root.clockOffset : 0)
         width: parent.width - 48
-        spacing: 12
+        spacing: M3Tokens.spacing.medium
         opacity: root.clockOpacity
-        scale: root.clockScale
+        scale: root.travel ? root.clockScale : 1
 
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
-            spacing: 18
+            spacing: M3Tokens.dp(18)
 
             Text {
                 text: (UiPreferences.useTwelveHourClock ? String((root.now.getHours() + 11) % 12 + 1) : String(root.now.getHours()).padStart(2, "0")) + ":" + Qt.formatTime(root.now, "mm")
                 color: "white"
                 font.family: Fonts.numeric
-                font.pixelSize: Math.min(root.width * 0.19, root.height * 0.24, 240)
+                font.pixelSize: Math.max(1, Math.min(root.width * 0.19, root.height * 0.24, M3Tokens.scaledSize(240)))
                 font.weight: Font.DemiBold
                 renderType: Fonts.renderType
                 font.hintingPreference: Fonts.hintingPreference
@@ -151,7 +159,7 @@ Item {
                 renderType: Fonts.renderType
                 font.hintingPreference: Fonts.hintingPreference
                 font.family: Fonts.numeric
-                font.pixelSize: Math.min(root.width * 0.045, 48)
+                font.pixelSize: Math.max(1, Math.min(root.width * 0.045, M3Tokens.scaledSize(48)))
                 font.weight: Font.Medium
             }
         }
@@ -163,7 +171,7 @@ Item {
             renderType: Fonts.renderType
             font.hintingPreference: Fonts.hintingPreference
             font.family: Fonts.ui
-            font.pixelSize: Math.min(26, root.width * 0.035)
+            font.pixelSize: Math.max(1, Math.min(M3Tokens.scaledSize(26), root.width * 0.043))
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
         }
@@ -172,11 +180,11 @@ Item {
     Column {
         id: authRow
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: -24 * root.uiScale + root.authOffset
+        anchors.verticalCenterOffset: -24 * root.uiScale + (root.travel ? root.authOffset : 0)
         width: root.contentWidth
         spacing: 24 * root.uiScale
         opacity: root.authOpacity
-        scale: root.authScale
+        scale: root.travel ? root.authScale : 1
 
         Rectangle {
             width: root.avatarSize
@@ -228,11 +236,14 @@ Item {
                 verticalAlignment: Text.AlignVCenter
                 horizontalAlignment: Text.AlignHCenter
                 text: SystemIdentityService.accountName
+                textFormat: Text.PlainText
+                fontSizeMode: Text.Fit
+                minimumPixelSize: M3Tokens.type.baseline.labelSmall.size
                 color: "white"
                 renderType: Fonts.renderType
                 font.hintingPreference: Fonts.hintingPreference
                 font.family: Fonts.ui
-                font.pixelSize: NexusStyle.font.displaySmall * root.uiScale
+                font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.displaySmall.size) * root.uiScale
                 font.weight: Font.Medium
                 elide: Text.ElideRight
             }
@@ -246,6 +257,11 @@ Item {
                 color: "#D6DCE0"
                 border.width: 2 * root.uiScale
                 border.color: "#647078"
+                transform: BoundaryFeedback {
+                    id: refusal
+                    owner: field
+                    active: root.active && root.authenticating
+                }
 
                 PasswordCapture {
                     id: capture
@@ -262,12 +278,16 @@ Item {
 
                 Text {
                     anchors.centerIn: parent
+                    width: capture.width
+                    horizontalAlignment: Text.AlignHCenter
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: M3Tokens.type.baseline.labelSmall.size
                     visible: root.context.currentText.length === 0 && !root.busy
                     text: I18n.tr("Password")
                     renderType: Fonts.renderType
                     font.hintingPreference: Fonts.hintingPreference
                     font.family: Fonts.ui
-                    font.pixelSize: NexusStyle.font.titleLarge * root.uiScale
+                    font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.titleLarge.size) * root.uiScale
                     color: "#4D5861"
                 }
 
@@ -295,12 +315,14 @@ Item {
                     contentX: Math.max(0, naturalWidth - availableWidth) - leftMargin
                     cacheBuffer: 52 * root.uiScale
                     Behavior on contentX {
+                        enabled: root.travel
                         M3.SpatialAnim {
                             speed: M3Motion.fast
                             schemeOverride: "standard"
                         }
                     }
                     Behavior on width {
+                        enabled: root.travel
                         M3.SpatialAnim {
                             speed: M3Motion.fast
                         }
@@ -314,9 +336,11 @@ Item {
                         width: 16 * root.uiScale
                         height: 28 * root.uiScale
                         ListView.onRemove: {
-                            ListView.delayRemove = true;
                             appear.stop();
-                            disappear.start();
+                            if (root.motion) {
+                                ListView.delayRemove = true;
+                                disappear.start();
+                            }
                         }
                         Rectangle {
                             id: circle
@@ -328,9 +352,9 @@ Item {
                             M3.EffectsAnim {
                                 id: appear
                                 speed: M3Motion.fast
-                                running: true
+                                Component.onCompleted: if (root.motion) start()
                                 target: circle
-                                properties: "scale,opacity"
+                                properties: root.travel ? "scale,opacity" : "opacity"
                                 from: 0
                                 to: 1
                             }
@@ -338,7 +362,7 @@ Item {
                                 id: disappear
                                 speed: M3Motion.fast
                                 target: circle
-                                properties: "scale,opacity"
+                                properties: root.travel ? "scale,opacity" : "opacity"
                                 to: 0
                                 onFinished: dot.ListView.delayRemove = false
                             }
@@ -357,7 +381,7 @@ Item {
 
                     SequentialAnimation {
                         id: failureFlash
-                        loops: 2
+                        loops: 1
                         M3.EffectsAnim {
                             speed: M3Motion.fast
                             target: errorBorder
@@ -365,17 +389,12 @@ Item {
                             from: 0
                             to: 1
                         }
-                        PauseAnimation {
-                            duration: 80
-                        }
+                        PauseAnimation { duration: M3Motion.scaledDuration(M3Motion.rippleHoldDuration) }
                         M3.EffectsAnim {
                             speed: M3Motion.fast
                             target: errorBorder
                             property: "opacity"
                             to: 0
-                        }
-                        PauseAnimation {
-                            duration: 80
                         }
                     }
                 }
@@ -417,6 +436,7 @@ Item {
         }
         function onUnlockFailed() {
             failureFlash.restart();
+            refusal.play();
             root.forceAuthFocus();
         }
     }

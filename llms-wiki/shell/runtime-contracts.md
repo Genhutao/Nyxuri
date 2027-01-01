@@ -22,6 +22,15 @@ Shell 宿主（`shell/shell.qml`）保持极致精简，只承担：装配（`Sl
 - **第三方侧栏面板**：`kinds=["sidebar"]` 的插件由 `SidebarHostWindow.extensionPanels` 以 `file://` 装载，注入 `roleId`/`panelWidth`/`panelScreen`；`WidgetState.refreshExtensionRoles` 把 `PluginRegistry.sidebarPanels` 注入 `SidebarPolicy.setExtensionRoles`（与一方角色共用同边互斥、关闭、状态投影与 `sidebar` IPC target），禁用/卸载时面板与状态自动回收；扩展角色无设置位置选择器与 overview mask 槽位。
 - **共享层与插件独立 i18n**：`shell.qml` 顶层闭包保证 `qs.commons` / `qs.commons.cards` / `qs.commons.cards.cookieclock` / `qs.commons.i18n` / `qs.ui` / `qs.ui.m3` / `qs.ui.preferences` / `qs.ui.legacy` / `qs.services` / `qs.services.cards` 对树外 `file://` 插件稳定可见。插件可在自身目录携带 `i18n/<lang>.toml`，由 `PluginRegistry` 单次扫描并经 `I18nService` 增量合并至全局词典（`Translations.mergeTranslations`）。
 
+## 页面交接与合成器动效
+
+切页时保留原来的页面加载与焦点管理。旧页面只参与退场绘制，目标页面准备好后才解除展示锁。
+用户连续切换时从当前角度转向，隐藏、减少动态效果或低电量会中止投影。模糊只作用于短暂的内容层，
+与合成器的背景模糊区域分开。进入平面模式时共用 `M3Motion.projection`，投影归零后不再持有立体几何。
+
+Niri 的 `motion` 槽位在 `animations.kdl` 后、用户覆盖前加载。默认空覆盖，`spatial` 只给开窗、关窗和调整尺寸
+挂载自定义着色器，工作区和水平视图使用原生弹簧。`off` 关闭 Niri 动画。Shell 不重写此槽位。
+
 ## Spotlight 与剪贴板的键盘操作
 
 ### Spotlight

@@ -8,7 +8,6 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Widgets
 import qs.commons
 import qs.services
 import qs.ui
@@ -76,6 +75,7 @@ Item {
         Repeater {
             model: root.matchingWindows
             delegate: Rectangle {
+                id: task
                 required property var modelData
                 readonly property bool focused: Number(modelData?.id ?? -2) === root.focusedWindowId
                 readonly property real baseH: Math.max(22, Math.min(28, PersonalizationConfig.resolvedBarHeight(root.barAxes) - 6))
@@ -92,20 +92,23 @@ Item {
                     width: parent.width - 8
                     spacing: 4
 
-                    IconImage {
-                        Layout.alignment: Qt.AlignVCenter
-                        source: modelData?.iconPath ?? ""
-                        implicitSize: Math.round(16 * BarScale.iconFor(root.widgetBar, root.widgetEntry))
-                        visible: String(modelData?.iconPath ?? "") !== ""
+                    ApplicationIcon {
+                        Layout.alignment: Qt.AlignCenter
+                        applicationId: task.modelData?.appId ?? task.modelData?.app_id ?? ""
+                        iconPath: task.modelData?.iconPath ?? ""
+                        implicitSize: Math.min(task.baseH - 8, Math.round(M3Tokens.dp(16) * BarScale.iconFor(root.widgetBar, root.widgetEntry)))
+                        ink: task.focused ? Appearance.colors.colPrimary : root.contentColor
                     }
 
                     StyledText {
                         Layout.fillWidth: true
                         Layout.alignment: Qt.AlignVCenter
                         visible: !root.vertical && root.showTitle
-                        text: String(modelData?.title || modelData?.appId || "")
-                        color: focused ? Appearance.colors.colPrimary : root.contentColor
-                        font.pixelSize: NexusStyle.font.bodySmall * BarScale.fontFor(root.widgetBar, root.widgetEntry)
+                        text: String(task.modelData?.title || task.modelData?.appId || "")
+                        textFormat: Text.PlainText
+                        maximumLineCount: 1
+                        color: task.focused ? Appearance.colors.colPrimary : root.contentColor
+                        font.pixelSize: Math.min(BarScale.textLimit(task.baseH, 1), M3Tokens.type.baseline.bodySmall.size * BarScale.fontFor(root.widgetBar, root.widgetEntry))
                         elide: Text.ElideRight
                     }
                 }

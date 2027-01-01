@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.commons
 import qs.ui
+import qs.ui.m3 as M3
 import qs.services
 import "../common"
 import "../host"
@@ -51,6 +52,7 @@ Item {
     readonly property bool barWidgetVisible: root.widgetVisible
     readonly property bool hasContent: root.widgetVisible && (root.isRingMode || pill.hasIcon || pill.revealed)
     readonly property bool circularWhenCompact: root.isRingMode ? true : pill.circularWhenCompact
+    readonly property real expansion: root.isRingMode ? 0 : (pill.hasIcon ? pill.fraction : 1)
 
     default property alias badgeOverlay: badgeSlot.data
 
@@ -84,9 +86,14 @@ Item {
             MaterialSymbol {
                 anchors.centerIn: parent
                 text: root.configuredIcon !== "" ? root.configuredIcon : root.icon
-                iconSize: 12 * BarScale.iconFor(root.widgetBar, root.widgetEntry)
+                iconSize: Math.min(14, M3Tokens.dp(12) * BarScale.iconFor(root.widgetBar, root.widgetEntry))
                 fill: 1
                 color: root.resolvedIconInk
+                scale: activation.pressed && BarMotion.detailFor(ringHolder) ? 1 - 0.07 * M3Motion.pressScale : 1
+                Behavior on scale {
+                    enabled: BarMotion.detailFor(ringHolder) && M3Motion.pressScale > 0
+                    M3.SpatialAnim { speed: M3Motion.fast; exiting: activation.pressed }
+                }
             }
         }
 
@@ -102,6 +109,7 @@ Item {
 
     BarHoverPill {
         id: pill
+        pressed: activation.pressed
         visible: !root.isRingMode
         anchors.centerIn: parent
         widgetEntry: root.widgetEntry
@@ -133,6 +141,7 @@ Item {
     }
 
     TapHandler {
+        id: activation
         acceptedButtons: root.hasRightAction ? (Qt.LeftButton | Qt.MiddleButton | Qt.RightButton) : (Qt.LeftButton | Qt.MiddleButton)
         gesturePolicy: TapHandler.ReleaseWithinBounds
         onTapped: (eventPoint, button) => {

@@ -18,11 +18,11 @@ _COMMON = (
     "Pill.qml", "Colorizer.qml", "FadeLoader.qml", "MaskMultiEffect.qml",
     "ButtonMouseArea.qml", "GroupedList.qml", "ClippedProgressBar.qml",
     "ClippedOutlineCircularProgress.qml", "StyledProgressBar.qml", "ResourceCard.qml",
-    "BarScale.qml", "BarWidgetActions.qml",
+    "BarScale.qml", "BarWidgetActions.qml", "BarMotion.qml", "BarEdgeSlide.qml",
 )
 _HOST = (
     "BarIpc.qml", "BarContent.qml", "BarCapsule.qml", "BarFrameOverlay.qml", "LaneOverflowHost.qml",
-    "ScrollHint.qml", "BluetoothPairingPrompt.qml",
+    "ScrollHint.qml", "BluetoothPairingPrompt.qml", "BarGroupHighlight.qml",
 )
 _WIDGETS = (
     "ActiveWindow.qml", "AnimatedTabIndexPair.qml", "AtomicBarPillWidget.qml",
@@ -31,7 +31,7 @@ _WIDGETS = (
     "ColorPickerWidget.qml", "CpuTempWidget.qml", "CpuUsageWidget.qml", "CustomButton.qml",
     "DarkModeWidget.qml", "DiskUsageWidget.qml", "DocktoPanel.qml", "KeepAwakeWidget.qml",
     "KeyboardLayoutWidget.qml", "LauncherButton.qml", "LockKeys.qml",
-    "Media.qml", "MediaArtworkResolver.qml", "MediaCrossSlideImage.qml",
+    "Media.qml", "MediaArtworkResolver.qml", "MediaCrossSlideImage.qml", "MediaCaption.qml",
     "MemoryUsageWidget.qml", "MicrophoneWidget.qml", "NetworkSpeed.qml",
     "NetworkSpeedPopup.qml", "NetworkWidget.qml", "NightLightWidget.qml",
     "NotificationHistoryWidget.qml", "PowerButton.qml", "PowerProfileWidget.qml",
@@ -40,13 +40,14 @@ _WIDGETS = (
     "SysTray.qml", "SysTrayItem.qml", "SysTrayMenu.qml", "SysTrayMenuEntry.qml",
     "Taskbar.qml", "TrayService.qml", "UpdatesCount.qml", "Visualizer.qml",
     "VolumeWidget.qml", "WeatherBar.qml", "WeatherCard.qml", "WeatherPopup.qml",
-    "Workspaces.qml", "WorkspacesAlt.qml",
+    "Workspaces.qml", "WorkspacesAlt.qml", "WorkspaceSlots.js", "PanelModel.js",
 )
 _ISLAND = (
     "DynamicIsland.qml", "IslandModel.js", "DiIdle.qml", "DiLyrics.qml", "DiLyricsArt.qml",
     "DiLyricsLine.qml", "DiLyricsSpectrum.qml", "DiLyricsVertical.qml", "DiNotifs.qml",
     "DiOsd.qml", "DiRecording.qml", "DiTimers.qml",
     "IslandPage.qml", "HorizontalClockPage.qml", "HorizontalClockPreview.qml",
+    "IslandFaceLoader.qml", "OsdLevel.qml",
 )
 _SETTINGS = (
     "BarLayoutSection.qml", "BarStyleSection.qml", "BarSegmentedRow.qml", "BarBehaviorSection.qml", "BarCapsuleGroupDialog.qml",
@@ -85,6 +86,7 @@ _OPTIONS = tuple(
 PACKAGE_BY_FILE = {}
 for _pkg, _names in (
     ("common", _COMMON), ("host", _HOST), ("widgets", _WIDGETS),
+    ("components", ("BarAction.qml", "BarIconAction.qml", "Revealer.qml")),
     ("island", _ISLAND), ("settings", _SETTINGS), ("options", _OPTIONS), ("", _ROOT),
 ):
     for _name in _names:

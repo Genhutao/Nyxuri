@@ -1,76 +1,53 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Layouts
-import Quickshell
 import qs.commons
+import qs.services
 import qs.ui
+import qs.ui.m3 as M3
 import qs.commons.i18n
 import "."
-import qs.ui.m3 as M3
 
 DockButton {
     id: root
 
     property var appToplevel
     property var appListRoot
-    property int listIndex: -1
-    property int lastFocused: -1
-    property real iconSize: DockService.iconSize
-    property real countDotWidth: 10
-    property real countDotHeight: 4
-
+    property real slotPitch: slotSize
+    property real proximity: 0
+    property real lensOffset: 0
+    property string dockPosition: DockService.position
+    readonly property string popupEdge: root.dockPosition
+    readonly property bool vertical: dockPosition === "left" || dockPosition === "right"
+    readonly property real iconSize: DockService.renderedIconSize
     readonly property bool isSeparator: !!appToplevel?.isSeparator
     readonly property string appKey: String(appToplevel?.key ?? "")
-    readonly property var toplevels: (appListRoot?.toplevelsByKey?.[appKey] ?? DockService.toplevelsByKey[appKey] ?? [])
+    readonly property var toplevels: appListRoot?.toplevelsByKey?.[appKey] ?? DockService.toplevelsByKey[appKey] ?? []
     readonly property bool hasWindows: toplevels.length > 0
-    readonly property bool appIsActive: {
-        const focusedId = DockService.focusedWindowId;
-        if (focusedId < 0)
-            return false;
-        for (let i = 0; i < toplevels.length; i++) {
-            if (Number(toplevels[i]?.id ?? -1) === focusedId)
-                return true;
-        }
-        return false;
-    }
+    readonly property bool pending: !isSeparator && DockService.pendingFor(appKey)
     readonly property int focusedWindowIndex: {
-        if (!appIsActive || toplevels.length <= 1)
-            return 0;
         const focusedId = DockService.focusedWindowId;
-        for (let i = 0; i < toplevels.length; i++) {
-            if (Number(toplevels[i]?.id ?? -1) === focusedId)
-                return i;
-        }
-        return 0;
+        return focusedId < 0 ? -1 : toplevels.findIndex(win => Number(win?.id ?? -1) === focusedId);
     }
+    readonly property bool appIsActive: focusedWindowIndex >= 0
 
     readonly property bool floatStyle: DockService.style === "float"
     readonly property bool panelStyle: DockService.style === "panel"
     readonly property bool pillStyle: DockService.style === "pill"
+    readonly property real separatorSize: Math.max(M3Tokens.size.iconS, DockService.dockHeight - M3Tokens.padding.extraLarge)
+    readonly property real slotSize: DockService.slotSize
+    implicitWidth: isSeparator ? (vertical ? separatorSize : M3Tokens.spacing.small) : slotSize
+    implicitHeight: isSeparator ? (vertical ? M3Tokens.spacing.small : separatorSize) : slotSize
 
-    property var dragDownAction: null
-    property var dragMoveAction: null
-    property var dragReleaseAction: null
-    property var dragCancelAction: null
-
-    customInteraction: true
-    customHovered: !isSeparator && pointerInteraction.containsMouse
     enabled: !isSeparator
-
-    readonly property real dockHeight: DockService.dockHeight
-    readonly property real separatorSize: Math.max(20, dockHeight - 24)
-    readonly property real slotSize: Math.max(46, iconSize + 12)
-
-    implicitWidth: isSeparator ? (vertical ? separatorSize : 8) : slotSize
-    implicitHeight: isSeparator ? (vertical ? 8 : separatorSize) : slotSize
-    buttonRadius: panelStyle ? Appearance.rounding.small : Appearance.rounding.normal
-    background.implicitWidth: implicitWidth
-    background.implicitHeight: implicitHeight
-    background.visible: !isSeparator && !pillStyle && !floatStyle
-
-    colBackground: panelStyle && appIsActive ? Appearance.applyAlpha(Appearance.colors.colPrimary, 0.14) : "transparent"
-    colBackgroundHover: floatStyle ? "transparent" : Appearance.colors.colLayer1Hover
-    colRipple: floatStyle ? "transparent" : Appearance.colors.colLayer1Active
+    auxiliaryButtons: true
+    Accessible.ignored: isSeparator
+    Accessible.selected: appIsActive
+    accessibleName: String(root.appToplevel?.name ?? "")
+    buttonRadius: panelStyle ? M3Tokens.shape.small : M3Tokens.shape.medium
+    buttonColor: !appIsActive || floatStyle ? "transparent" : pillStyle
+        ? Qt.alpha(M3Tokens.color.m3surfaceContainerHigh, 0.82)
+        : Qt.alpha(M3Tokens.color.m3primary, 0.14)
+    stroke: pillStyle && appIsActive ? M3Tokens.surfaceBorder(Qt.alpha(M3Tokens.color.m3primary, 0.45)) : "transparent"
 
     onButtonHoveredChanged: {
         if (root.isSeparator || !root.appListRoot)
@@ -85,68 +62,19 @@ DockButton {
         }
     }
 
-    DockPillItem {
-        id: pillBackground
-        anchors.fill: parent
-        visible: root.pillStyle && !root.isSeparator
-        appIsActive: root.appIsActive
-        hasWindows: root.hasWindows
-        windowCount: root.toplevels.length
-        focusedWindowIndex: root.focusedWindowIndex
-        vertical: root.vertical
-        countDotWidth: root.countDotWidth
-        countDotHeight: root.countDotHeight
-    }
-
-    DockFloatItem {
-        id: floatItem
-        anchors.fill: parent
-        visible: root.floatStyle && !root.isSeparator
-        appIsActive: root.appIsActive
-        hasWindows: root.hasWindows
-        buttonHovered: root.buttonHovered
-        previewVisible: false
-        vertical: root.vertical
-        neighborDistance: {
-            const hi = root.appListRoot?.floatHoveredIndex ?? -1;
-            return (hi < 0 || root.listIndex < 0) ? 99 : Math.abs(root.listIndex - hi);
-        }
-        windowCount: root.toplevels.length
-        focusedWindowIndex: root.focusedWindowIndex
-    }
-
-    StyledRectangularShadow {
-        target: root.pillStyle ? pillBackground : root.background
-        visible: !root.floatStyle && !root.isSeparator
-        opacity: root.buttonHovered ? (Appearance.m3colors.darkmode ? 0.18 : 0.35) : 0
-        spread: 0
-        Behavior on opacity {
-            enabled: Appearance.animationsEnabled
-            M3.EffectsAnim {
-                speed: M3Motion.fast
-            }
-        }
-    }
-
     Loader {
         active: root.isSeparator
         anchors.centerIn: parent
         sourceComponent: Rectangle {
-            width: root.vertical ? root.separatorSize : 1
-            height: root.vertical ? 1 : root.separatorSize
-            color: Appearance.colors.colOutlineVariant
+            width: root.vertical ? root.separatorSize : M3Tokens.size.divider
+            height: root.vertical ? M3Tokens.size.divider : root.separatorSize
+            color: M3Tokens.color.m3outlineVariant
         }
     }
 
     function cycleWindows(step) {
-        const total = toplevels.length;
-        if (total === 0)
-            return;
-        const base = root.appIsActive ? root.focusedWindowIndex : lastFocused;
-        lastFocused = ((base + step) % total + total) % total;
-        const target = toplevels[lastFocused];
-        if (target && target.id !== undefined)
-            DockService.focusWindow(target.id);
+        if (root.hasWindows)
+            DockService.cycleWindow(root.appKey, step);
     }
 
     function activatePrimary() {
@@ -157,8 +85,6 @@ DockButton {
             appListRoot._suppressNextClick = false;
             return;
         }
-        if (root.floatStyle)
-            floatItem.clickPulse();
         if (toplevels.length === 0) {
             DockService.launch(root.appKey);
             return;
@@ -221,7 +147,9 @@ DockButton {
                     type: "separator"
                 });
             model.push({
-                iconName: root.appToplevel?.icon || desktopId,
+                applicationId: desktopId,
+                iconName: root.appToplevel?.icon || "",
+                fallbackSymbol: root.appToplevel?.symbol || "",
                 text: String(root.appToplevel?.name || desktopId),
                 monochromeIcon: false,
                 action: () => DockService.launch(root.appKey)
@@ -252,59 +180,28 @@ DockButton {
     Component.onDestruction: {
         if (root.appListRoot && root.appListRoot.contextMenuSourceButton === root)
             root.appListRoot.closeContextMenu(true);
+        if (root.appListRoot && root.appListRoot.lastHoveredButton === root)
+            root.appListRoot.buttonHovered = false;
+        if (root.appListRoot && root.appListRoot.pressTarget === root) {
+            root.appListRoot.unprime(root);
+            if (root.appListRoot.dragActive)
+                root.appListRoot.cancelDrag();
+        }
     }
 
-    MouseArea {
-        id: pointerInteraction
-        anchors.fill: parent
-        z: 10
-        enabled: !root.isSeparator
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-
-        onPressed: event => {
-            if (event.button === Qt.RightButton) {
-                root.showContextMenu();
-                return;
-            }
-            if (event.button === Qt.MiddleButton) {
-                if (root.appListRoot?.contextMenuOpen)
-                    root.appListRoot.closeContextMenu(true);
-                DockService.launch(root.appKey);
-                return;
-            }
-            root.pointerPressActive = true;
-            root.down = true;
-            root.beginRipple(event.x, event.y);
-            if (root.dragDownAction)
-                root.dragDownAction(event);
+    onClicked: root.activatePrimary()
+    onAuxiliaryPressed: button => {
+        if (button === Qt.RightButton) {
+            root.showContextMenu();
+        } else if (button === Qt.MiddleButton) {
+            if (root.appListRoot?.contextMenuOpen)
+                root.appListRoot.closeContextMenu(true);
+            DockService.launch(root.appKey);
         }
-
-        onPositionChanged: event => {
-            if (root.dragMoveAction)
-                root.dragMoveAction(event);
-        }
-
-        onReleased: event => {
-            if (event.button !== Qt.LeftButton)
-                return;
-            root.down = false;
-            root.pointerPressActive = false;
-            root.finishRipple();
-            if (root.dragReleaseAction)
-                root.dragReleaseAction();
-            if (containsMouse)
-                root.activatePrimary();
-        }
-
-        onCanceled: {
-            root.down = false;
-            root.pointerPressActive = false;
-            root.finishRipple();
-            if (root.dragCancelAction)
-                root.dragCancelAction();
-        }
+    }
+    Keys.onMenuPressed: event => {
+        event.accepted = true;
+        root.showContextMenu();
     }
 
     WheelHandler {
@@ -315,109 +212,74 @@ DockButton {
             if (root.appListRoot?.contextMenuOpen)
                 root.appListRoot.closeContextMenu(true);
             _accumulated += event.angleDelta.y;
-            while (Math.abs(_accumulated) >= 120) {
-                const direction = _accumulated > 0 ? 1 : -1;
-                _accumulated -= direction * 120;
-                root.cycleWindows(-direction);
+            const steps = Math.trunc(_accumulated / 120);
+            if (steps) {
+                _accumulated -= steps * 120;
+                root.cycleWindows(-steps);
             }
         }
     }
 
     PopupToolTip {
+        // The icon grows from its outside edge. Reserve the full excursion
+        // beyond the fixed slot once, so the tip never chases the pointer.
+        readonly property real lensMargin: Math.max(0, Math.ceil(root.iconSize * (iconLoader.item?.peakGain ?? 0)
+            - (root.slotSize - root.iconSize) / 2))
+        horizontalMargin: horizontalPadding + (root.vertical ? lensMargin : 0)
+        verticalMargin: verticalPadding + (root.vertical ? 0 : lensMargin)
         text: String(root.appToplevel?.name ?? "")
-        alternativeVisibleCondition: root.buttonHovered && !root.isSeparator && text.length > 0 && !(root.appListRoot?.dragActive ?? false) && !(root.appListRoot?.contextMenuOpen ?? false)
+        textFormat: Text.PlainText
+        visible: root.enabled && !(root.appListRoot?.dragActive ?? false) && !(root.appListRoot?.contextMenuOpen ?? false)
+        alternativeVisibleCondition: root.buttonHovered && !root.isSeparator
         extraVisibleCondition: false
     }
 
-    contentItem: Loader {
+    Loader {
+        id: iconLoader
         active: !root.isSeparator
-        sourceComponent: Item {
-            id: contentRoot
-            anchors.centerIn: parent
+        anchors.centerIn: parent
+        width: root.iconSize
+        height: root.iconSize
 
-            scale: root.floatStyle ? floatItem.iconScale : 1.0
-            transformOrigin: root.vertical ? Item.Right : Item.Bottom
-            // Noctalia-style subtle contrast: focused/hovered full brightness, idle pinned slightly softer
-            opacity: (root.appIsActive || root.buttonHovered) ? 1.0 : (root.hasWindows ? 0.92 : 0.82)
+        sourceComponent: DockIconMotion {
+            edge: root.dockPosition
+            floating: root.floatStyle
+            hovered: root.buttonHovered
+            pressed: root.down
+            dragging: root.dragging
+            slotPitch: root.slotPitch
+            proximity: root.proximity
+            lensOffset: root.lensOffset
+            pageTurn: root.dragging ? 0 : root.appListRoot?.pageTurn ?? 0
+            opacity: root.appIsActive || root.buttonHovered ? 1 : root.hasWindows ? 0.92 : 0.82
 
             Behavior on opacity {
-                enabled: Appearance.animationsEnabled
-                M3.EffectsAnim {
-                    speed: M3Motion.fast
-                }
+                enabled: M3Motion.activeFor(root)
+                M3.EffectsAnim { speed: M3Motion.fast }
             }
 
-            ThemeIcon {
-                id: dockIcon
-                anchors.centerIn: parent
-                width: root.iconSize
-                height: root.iconSize
-                visible: iconSource.toString().length > 0
-                iconSource: DockService.iconSourceFor(root.appToplevel?.icon ?? "", root.appToplevel?.desktopId ?? "")
-                sourceSize: Qt.size(Math.round(root.iconSize * 1.5), Math.round(root.iconSize * 1.5))
+            ApplicationIcon {
+                anchors.fill: parent
+                applicationId: root.appToplevel?.desktopId ?? ""
+                iconPath: root.appToplevel?.icon ?? ""
+                fallbackSymbol: root.appToplevel?.symbol || ""
+                sourceScale: root.floatStyle ? 1.5 : 1
             }
+        }
+    }
 
-            Loader {
-                active: !root.floatStyle && !root.pillStyle && root.hasWindows && !root.isSeparator
-                anchors {
-                    top: dockIcon.bottom
-                    topMargin: 2
-                    horizontalCenter: parent.horizontalCenter
-                }
-
-                sourceComponent: Row {
-                    spacing: 3
-
-                    Repeater {
-                        model: {
-                            if (root.appIsActive || DockService.showAllWindowDots)
-                                return Math.min(root.toplevels.length, 5);
-                            return 0;
-                        }
-
-                        delegate: Rectangle {
-                            required property int index
-
-                            readonly property bool isFocusedWindow: {
-                                if (!root.appIsActive)
-                                    return false;
-                                if (!DockService.smartIndicator)
-                                    return true;
-                                if (root.toplevels.length <= 1)
-                                    return true;
-                                return index === root.focusedWindowIndex;
-                            }
-
-                            radius: Math.min(width, height) / 2
-                            implicitWidth: isFocusedWindow ? (root.panelStyle ? 14 : root.countDotWidth) : (root.panelStyle ? 5 : root.countDotHeight)
-                            implicitHeight: root.countDotHeight
-                            color: isFocusedWindow ? Appearance.colors.colPrimary : Appearance.applyAlpha(Appearance.colors.colOnLayer0, 0.55)
-
-                            Behavior on implicitWidth {
-                                enabled: Appearance.animationsEnabled
-                                M3.SpatialAnim {
-                                    speed: M3Motion.fast
-                                }
-                            }
-                            Behavior on color {
-                                enabled: Appearance.animationsEnabled
-                                M3.ColorAnim {
-                                    speed: M3Motion.fast
-                                }
-                            }
-                        }
-                    }
-
-                    Rectangle {
-                        opacity: (!root.appIsActive && root.hasWindows && !DockService.showAllWindowDots) ? 1 : 0
-                        visible: opacity > 0
-                        width: 5
-                        height: 5
-                        radius: 2.5
-                        color: Appearance.applyAlpha(Appearance.colors.colOnLayer0, 0.5)
-                    }
-                }
-            }
+    Loader {
+        anchors.fill: parent
+        active: !root.isSeparator && (root.hasWindows || root.pending)
+        sourceComponent: DockWindowMarks {
+            edge: root.dockPosition
+            panel: root.panelStyle
+            appIsActive: root.appIsActive
+            windowCount: root.toplevels.length
+            focusedWindowIndex: root.focusedWindowIndex
+            smartIndicator: DockService.smartIndicator
+            showAllDots: DockService.showAllWindowDots
+            pending: root.pending
         }
     }
 }

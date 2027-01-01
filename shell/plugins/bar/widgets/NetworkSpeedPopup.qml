@@ -10,6 +10,7 @@ import "../components"
 
 StyledPopup {
     id: root
+    preferredBodyWidth: 300
 
     property real downloadSpeed: 0
     property real uploadSpeed: 0
@@ -82,7 +83,8 @@ StyledPopup {
         required property color accentColor
 
         Layout.fillWidth: true
-        implicitWidth: 145
+        Layout.minimumWidth: 0
+        implicitWidth: Math.round(145 * Math.max(1, root.textScale))
         implicitHeight: cardContent.implicitHeight + 20
         radius: Appearance.rounding.small
         color: Appearance.colors.colSurfaceContainerLow
@@ -101,26 +103,32 @@ StyledPopup {
 
                 MaterialSymbol {
                     text: card.iconName
-                    iconSize: NexusStyle.font.bodyLarge * BarScale.font
+                    iconSize: M3Tokens.dp(16) * root.glyphScale
                     color: card.accentColor
                 }
 
                 StyledText {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: card.label
                     color: Appearance.colors.colOnSurfaceVariant
-                    font.pixelSize: NexusStyle.font.bodySmall * BarScale.font
+                    font.pixelSize: M3Tokens.type.baseline.bodySmall.size * root.textScale
                     font.weight: Font.Medium
                 }
 
-                Item {
-                    Layout.fillWidth: true
-                }
             }
 
             StyledText {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: Math.min(font.pixelSize, M3Tokens.type.baseline.bodySmall.size)
+                elide: Text.ElideRight
                 text: root.formatRate(card.speed)
                 color: Appearance.colors.colOnSurfaceVariant
-                font.pixelSize: NexusStyle.font.bodyLarge * BarScale.font
+                font.pixelSize: M3Tokens.type.baseline.bodyLarge.size * root.textScale
                 font.weight: Font.DemiBold
                 font.features: {
                     "tnum": 1
@@ -128,16 +136,20 @@ StyledPopup {
             }
 
             StyledText {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: `${root.formatTotal(card.total)} ${I18n.tr("this session")}`
                 color: Appearance.colors.colOnSurfaceVariant
                 opacity: 0.6
-                font.pixelSize: NexusStyle.font.labelSmall * BarScale.font
+                font.pixelSize: M3Tokens.type.baseline.labelSmall.size * root.textScale
             }
         }
     }
 
     ColumnLayout {
-        implicitWidth: 300
+        width: root.bodyWidth
         spacing: 6
 
         RowLayout {
@@ -149,19 +161,22 @@ StyledPopup {
             MaterialShapeWrappedMaterialSymbol {
                 shape: MaterialShape.Shape.Circle
                 text: root.materialSymbol
-                iconSize: NexusStyle.font.bodyLarge * BarScale.font
+                iconSize: M3Tokens.dp(16) * root.glyphScale
                 implicitSize: 36
                 color: Appearance.colors.colPrimaryContainer
-                colSymbol: Appearance.colors.colPrimary
+                colSymbol: M3Tokens.color.m3onPrimaryContainer
             }
 
             ColumnLayout {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 spacing: -3
 
                 StyledText {
+                    Layout.minimumWidth: 0
+                    textFormat: Text.PlainText
                     text: root.connectionName
-                    font.pixelSize: NexusStyle.font.bodyLarge * BarScale.font
+                    font.pixelSize: M3Tokens.type.baseline.bodyLarge.size * root.textScale
                     font.weight: Font.Medium
                     color: Appearance.colors.colOnSurfaceVariant
                     elide: Text.ElideRight
@@ -169,8 +184,12 @@ StyledPopup {
                 }
 
                 StyledText {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
                     text: root.connectionDetails
-                    font.pixelSize: NexusStyle.font.bodySmall * BarScale.font
+                    font.pixelSize: M3Tokens.type.baseline.bodySmall.size * root.textScale
                     color: Appearance.colors.colOnSurfaceVariant
                     opacity: 0.6
                 }
@@ -205,6 +224,9 @@ StyledPopup {
             bgcolor: Appearance.colors.colSurfaceContainerLow
 
             StyledPopupValueRow {
+                rowWidth: root.bodyWidth - 16
+                textScale: root.textScale
+                glyphScale: root.glyphScale
                 Layout.fillWidth: true
                 visible: root.interfaceName.length > 0
                 icon: "settings_ethernet"
@@ -213,6 +235,9 @@ StyledPopup {
             }
 
             StyledPopupValueRow {
+                rowWidth: root.bodyWidth - 16
+                textScale: root.textScale
+                glyphScale: root.glyphScale
                 Layout.fillWidth: true
                 visible: root.localAddress.length > 0
                 icon: "lan"
@@ -221,6 +246,9 @@ StyledPopup {
             }
 
             StyledPopupValueRow {
+                rowWidth: root.bodyWidth - 16
+                textScale: root.textScale
+                glyphScale: root.glyphScale
                 Layout.fillWidth: true
                 visible: root.gatewayAddress.length > 0
                 icon: "router"
@@ -229,6 +257,9 @@ StyledPopup {
             }
 
             StyledPopupValueRow {
+                rowWidth: root.bodyWidth - 16
+                textScale: root.textScale
+                glyphScale: root.glyphScale
                 Layout.fillWidth: true
                 visible: root.macAddress.length > 0
                 icon: "fingerprint"

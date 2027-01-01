@@ -1,0 +1,4 @@
+// Compositor only. Shell motion and other window rules are independent.
+animations {
+    off
+}

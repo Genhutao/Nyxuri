@@ -127,6 +127,28 @@ setMode('digital');
 assert.equal(root.currentTime.getTime(), now);
 """)
 
+    def test_spatial_reuses_the_minute_clock_without_a_local_ticker(self):
+        loader = self.card.split("id: spatialFace", 1)[1].split("sourceComponent:", 1)[0]
+        self.run_steps("function faceLoaded() {return " + expression(loader, "active") + ";}\n" + """
+root.visible = true;
+assert.equal(faceLoaded(), false);
+setMode('spatial');
+assert.equal(faceLoaded(), true);
+assert.equal(timerCount(), 0);
+setActive(false);
+assert.equal(faceLoaded(), false);
+setActive(true);
+root.visible = false;
+assert.equal(faceLoaded(), false);
+root.visible = true;
+setMode('cookie');
+assert.equal(faceLoaded(), false);
+assert.equal(timerCount(), 1);
+setMode('spatial');
+setMode('digital');
+assert.equal(timerCount(), 1);
+""")
+
     def test_inactive_card_has_no_ticks_and_reactivation_is_immediate(self):
         self.run_steps("""
 for (const style of ['digital', 'cookie']) {

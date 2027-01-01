@@ -22,7 +22,7 @@ Rectangle {
     property bool chartActive: visible
     property int updateInterval: 1000
     property real decorationSize: 70
-    property real valueSize: NexusStyle.font.displaySmall
+    property real valueSize: M3Tokens.scaledSize(M3Tokens.type.baseline.displaySmall.size)
     property color containerColor: Appearance.colors.colPrimaryContainer
     property color foregroundColor: Appearance.colors.colOnPrimaryContainer
     property color accentColor: Appearance.colors.colPrimary
@@ -30,6 +30,8 @@ Rectangle {
 
     readonly property real normalizedUsage: Math.max(0, Math.min(1, root.usage))
     readonly property bool dense: root.width < 210 || root.height < 190
+    readonly property int inset: Math.round(Math.min(root.height * 0.065,
+        root.dense ? M3Tokens.spacing.small : M3Tokens.spacing.medium))
     readonly property int resolvedShape: {
         if (root.shapeOverride !== -999)
             return root.shapeOverride;
@@ -45,7 +47,7 @@ Rectangle {
     radius: Appearance.rounding.extraLarge
     color: root.containerColor
     clip: true
-    layer.enabled: true
+    layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
     layer.effect: OpacityMask {
         maskSource: Rectangle {
             width: root.width
@@ -69,10 +71,11 @@ Rectangle {
         anchors {
             right: parent.right
             bottom: parent.bottom
-            rightMargin: -implicitSize * 0.18
-            bottomMargin: -implicitSize * 0.2
+            rightMargin: root.layer.enabled ? -implicitSize * 0.18 : root.inset + implicitSize * 0.12
+            bottomMargin: root.layer.enabled ? -implicitSize * 0.2 : root.inset + implicitSize * 0.12
         }
-        implicitSize: Math.min(root.width * 0.38, root.height * 0.42, root.decorationSize * (1.08 + root.normalizedUsage * 0.14))
+        implicitSize: Math.min(root.width * 0.38, root.height * (root.layer.enabled ? 0.42 : 0.25),
+            root.decorationSize * (1.08 + root.normalizedUsage * 0.14))
         rotation: 18
         shape: root.resolvedShape
         color: root.accentColor
@@ -82,6 +85,7 @@ Rectangle {
         Accessible.name: root.label + I18n.tr(" icon")
 
         Behavior on implicitSize {
+            enabled: M3Motion.detailActiveFor(root)
             M3.SpatialAnim {
                 speed: M3Motion.slow
             }
@@ -91,7 +95,7 @@ Rectangle {
             anchors.centerIn: parent
             text: root.iconName
             color: root.accentForegroundColor
-            iconSize: root.dense ? 21 : 25
+            iconSize: Math.min(metricShape.implicitSize * 0.64, root.dense ? 21 : 25)
             fill: 1
         }
     }
@@ -106,15 +110,15 @@ Rectangle {
         anchors {
             top: parent.top
             right: parent.right
-            topMargin: root.dense ? Appearance.spacing.small : Appearance.spacing.medium
-            rightMargin: root.dense ? Appearance.spacing.small : Appearance.spacing.medium
+            topMargin: root.inset
+            rightMargin: root.inset
         }
 
         MaterialSymbol {
             anchors.verticalCenter: parent.verticalCenter
             text: "thermostat"
             color: root.foregroundColor
-            iconSize: root.dense ? NexusStyle.font.titleSmall : NexusStyle.font.titleMedium
+            iconSize: M3Tokens.dp(root.dense ? 14 : 16)
             fill: 1
             opacity: 0.78
         }
@@ -126,7 +130,7 @@ Rectangle {
             text: root.temperatureText
             color: root.foregroundColor
             font.family: Fonts.numeric
-            font.pixelSize: root.dense ? NexusStyle.font.titleSmall : NexusStyle.font.titleMedium
+            font.pixelSize: root.dense ? M3Tokens.scaledSize(M3Tokens.type.baseline.titleSmall.size) : M3Tokens.scaledSize(M3Tokens.type.baseline.titleMedium.size)
             font.weight: Font.DemiBold
             opacity: 0.84
         }
@@ -135,18 +139,24 @@ Rectangle {
     ColumnLayout {
         anchors {
             fill: parent
-            margins: root.dense ? Appearance.spacing.small : Appearance.spacing.medium
+            margins: root.inset
         }
         spacing: root.dense ? 2 : Appearance.spacing.xSmall
 
         Text {
-            Layout.maximumWidth: Math.max(48, root.width - temperatureBadge.width - Appearance.spacing.large * 1.5)
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.rightMargin: temperatureBadge.visible ? temperatureBadge.width + root.inset : 0
+            Layout.preferredHeight: Math.min(root.height * 0.24, M3Tokens.scaledSize(root.dense ? 24 : 30))
+            fontSizeMode: Text.Fit
+            minimumPixelSize: 10
+            verticalAlignment: Text.AlignVCenter
             renderType: Fonts.renderType
             font.hintingPreference: Fonts.hintingPreference
             text: root.label
             color: root.foregroundColor
             font.family: Fonts.ui
-            font.pixelSize: root.dense ? NexusStyle.font.titleMedium + 2 : NexusStyle.font.titleLarge
+            font.pixelSize: root.dense ? M3Tokens.scaledSize(M3Tokens.type.baseline.titleMedium.size + 2) : M3Tokens.scaledSize(M3Tokens.type.baseline.titleLarge.size)
             font.weight: Font.Bold
             elide: Text.ElideRight
         }
@@ -160,7 +170,7 @@ Rectangle {
             color: root.foregroundColor
             opacity: 0.72
             font.family: Fonts.ui
-            font.pixelSize: NexusStyle.font.labelSmall
+            font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.labelSmall.size)
             elide: Text.ElideRight
         }
 
@@ -168,7 +178,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.topMargin: root.dense ? Appearance.spacing.xSmall : 0
-            Layout.minimumHeight: visible ? (root.dense ? 42 : 46) : 0
+            Layout.minimumHeight: visible ? Math.min(root.dense ? 42 : 46, root.height * 0.13) : 0
             visible: root.trendValues.length > 1 && root.height >= 112
             values: root.trendValues
             historyLength: 60
@@ -179,7 +189,7 @@ Rectangle {
             active: root.chartActive
             accessibilityName: root.label + I18n.tr(" trend over the last minute")
             accessibilityDescription: I18n.tr("Current value ") + root.valueText
-            lineColor: root.accentColor
+            lineColor: ColorUtils.readableAccentInk(root.accentColor, root.containerColor, 3, root.foregroundColor)
             baselineColor: Appearance.applyAlpha(root.foregroundColor, 0.2)
             lineWidth: 2.2
             fillOpacity: 0.12
@@ -187,7 +197,7 @@ Rectangle {
 
         Item {
             Layout.fillHeight: true
-            visible: root.trendValues.length <= 1
+            visible: root.trendValues.length <= 1 || root.height < 112
         }
 
         RowLayout {
@@ -196,7 +206,12 @@ Rectangle {
 
             Text {
                 Layout.fillWidth: true
-                Layout.rightMargin: root.decorationSize * 0.28
+                Layout.minimumWidth: 0
+                Layout.rightMargin: metricShape.implicitSize * (root.layer.enabled ? 0.8 : 1.28)
+                Layout.preferredHeight: Math.min(root.height * 0.32, Math.ceil(root.valueSize * 1.32))
+                fontSizeMode: Text.Fit
+                minimumPixelSize: 10
+                verticalAlignment: Text.AlignVCenter
                 renderType: Fonts.renderType
                 font.hintingPreference: Fonts.hintingPreference
                 text: root.valueText
@@ -224,7 +239,7 @@ Rectangle {
             color: root.foregroundColor
             opacity: 0.74
             font.family: Fonts.ui
-            font.pixelSize: NexusStyle.font.bodySmall
+            font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodySmall.size)
             elide: Text.ElideRight
         }
     }

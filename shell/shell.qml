@@ -54,7 +54,7 @@ ShellRoot {
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
             color: "#f4f4f8"
-            font.pixelSize: NexusStyle.font.bodyLarge
+            font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyLarge.size)
             text: I18n.tr("Unable to scan plugins") + "\n" + PluginRegistry.scanError
         }
 

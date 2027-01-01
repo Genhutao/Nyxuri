@@ -31,12 +31,18 @@ Item {
 
                 Text {
                     anchors.centerIn: parent
+                    width: parent.width * 0.88
+                    height: parent.height * 0.88
+                    fontSizeMode: Text.Fit
+                    minimumPixelSize: 10
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
                     text: 3 * (numberItem.index + 1)
                     rotation: -numberItem.rotation
                     renderType: Fonts.renderType === Text.CurveRendering ? Text.CurveRendering : Text.QtRendering
                     color: root.color
                     font.family: Fonts.expressive
-                    font.pixelSize: NexusStyle.font.displayLarge
+                    font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.displayLarge.size)
                     font.weight: Font.Black
                 }
             }

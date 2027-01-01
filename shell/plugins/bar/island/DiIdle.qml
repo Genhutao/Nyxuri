@@ -127,7 +127,7 @@ Item {
             anchors.centerIn: parent
             visible: avatarImage.status !== Image.Ready
             text: "person"
-            iconSize: NexusStyle.font.bodyLarge * BarScale.iconFor(di.widgetBar)
+            iconSize: M3Tokens.dp(16) * BarScale.iconFor(di.widgetBar, di.widgetEntry)
             color: Appearance.colors.colOnPrimaryContainer
         }
     }
@@ -136,28 +136,31 @@ Item {
     // column at the rail face's tail. They only repeat the SystemIcons
     // group when that group is not on any bar lane.
     component MicRevealer: Revealer {
+        motionAllowed: di.motionAllowed
         reveal: !diIdleRoot.laneHasWidget("microphone") && VolumeService.sourceMuted
         MaterialSymbol {
             text: "mic_off"
-            iconSize: NexusStyle.font.bodyLarge * BarScale.iconFor(di.widgetBar)
+            iconSize: M3Tokens.dp(16) * BarScale.iconFor(di.widgetBar, di.widgetEntry)
             color: Appearance.colors.colOnLayer0
         }
     }
 
     component SinkRevealer: Revealer {
+        motionAllowed: di.motionAllowed
         reveal: !diIdleRoot.laneHasWidget("volume") && VolumeService.sinkMuted
         MaterialSymbol {
             text: "volume_off"
-            iconSize: NexusStyle.font.bodyLarge * BarScale.iconFor(di.widgetBar)
+            iconSize: M3Tokens.dp(16) * BarScale.iconFor(di.widgetBar, di.widgetEntry)
             color: Appearance.colors.colOnLayer0
         }
     }
 
     component NetRevealer: Revealer {
+        motionAllowed: di.motionAllowed
         reveal: !diIdleRoot.laneHasWidget("network") && !NetworkService.connected
         MaterialSymbol {
             text: "wifi_off"
-            iconSize: NexusStyle.font.bodyLarge * BarScale.iconFor(di.widgetBar)
+            iconSize: M3Tokens.dp(16) * BarScale.iconFor(di.widgetBar, di.widgetEntry)
             color: Appearance.colors.colError
         }
     }
@@ -177,7 +180,7 @@ Item {
         MaterialSymbol {
             anchors.centerIn: parent
             text: di.iconForProviderId(modelData.id)
-            iconSize: 15 * BarScale.iconFor(di.widgetBar)
+            iconSize: 15 * BarScale.iconFor(di.widgetBar, di.widgetEntry)
             fill: 1
             color: Appearance.colors.colPrimary
         }
@@ -223,11 +226,11 @@ Item {
         }
         spacing: 4
 
-        MicRevealer {}
+        MicRevealer { vertical: true }
 
-        SinkRevealer {}
+        SinkRevealer { vertical: true }
 
-        NetRevealer {}
+        NetRevealer { vertical: true }
 
         Repeater {
             model: di.inlineBadgeProviders
@@ -263,13 +266,13 @@ Item {
                 MaterialSymbol {
                     fill: 0
                     text: WeatherService.hasValidData ? WeatherService.currentIconName : "cloud"
-                    iconSize: NexusStyle.font.bodyLarge * BarScale.iconFor(di.widgetBar)
+                    iconSize: M3Tokens.dp(16) * BarScale.iconFor(di.widgetBar, di.widgetEntry)
                     color: Appearance.colors.colOnLayer0
                     Layout.alignment: Qt.AlignHCenter
                 }
 
                 StyledText {
-                    font.pixelSize: (di.isMaterial ? NexusStyle.font.bodyLarge : NexusStyle.font.bodyMedium) * BarScale.fontFor(di.widgetBar)
+                    font.pixelSize: (di.isMaterial ? M3Tokens.type.baseline.bodyLarge.size : M3Tokens.type.baseline.bodyMedium.size) * BarScale.fontFor(di.widgetBar, di.widgetEntry)
                     font.features: {
                         "tnum": 1
                     }
@@ -289,13 +292,13 @@ Item {
                 MaterialSymbol {
                     fill: 0
                     text: WeatherService.hasValidData ? WeatherService.currentIconName : "cloud"
-                    iconSize: NexusStyle.font.bodyLarge * BarScale.iconFor(di.widgetBar)
+                    iconSize: M3Tokens.dp(16) * BarScale.iconFor(di.widgetBar, di.widgetEntry)
                     color: Appearance.colors.colOnLayer0
                     Layout.alignment: Qt.AlignVCenter
                 }
 
                 StyledText {
-                    font.pixelSize: (di.isMaterial ? NexusStyle.font.bodyLarge : NexusStyle.font.bodyMedium) * BarScale.fontFor(di.widgetBar)
+                    font.pixelSize: (di.isMaterial ? M3Tokens.type.baseline.bodyLarge.size : M3Tokens.type.baseline.bodyMedium.size) * BarScale.fontFor(di.widgetBar, di.widgetEntry)
                     font.features: {
                         "tnum": 1
                     }

@@ -22,6 +22,12 @@ QtObject {
     readonly property bool strongText: "strongText" in Appearance && Appearance.strongText
     readonly property bool surfaceBorders: "globalBorderEnabled" in Appearance && Appearance.globalBorderEnabled
     readonly property real surfaceBorderOpacity: root.surfaceBorders ? Math.max(0, Math.min(1, Appearance.globalBorderOpacity)) : 0
+    // Nyxuri Variant: the main stroke and the 1dp contrast line occupy
+    // the original 3dp footprint at rest. Disabled text uses its own tokens.
+    readonly property real focusWidth: "focusWidth" in Appearance && Number.isFinite(Appearance.focusWidth)
+        ? Math.max(1, Math.min(4, Appearance.focusWidth)) : root.size.focusRingOuter - root.size.focusRingInner
+    readonly property real stateLayerScale: "stateLayerScale" in Appearance && Number.isFinite(Appearance.stateLayerScale)
+        ? Math.max(0.5, Math.min(1.5, Appearance.stateLayerScale)) : 1
 
     function surfaceBorder(normalColor) {
         return root.surfaceBorders ? Qt.alpha(root.color.m3outline, root.surfaceBorderOpacity) : normalColor;
@@ -129,10 +135,40 @@ QtObject {
         readonly property int iconXL: root.dp(48)
         readonly property int iconButtonXL: root.dp(40)
         readonly property int divider: 1
+        // Keep compositor edge activation stable when the user changes density.
+        readonly property int hotCorner: 8
         // Unscaled M3 focus indicator geometry (dual-stroke secondary + onSecondary).
         readonly property int focusRingOuter: 3
         readonly property int focusRingInner: 1
         readonly property int focusRingOffset: 2
+    }
+
+    // Caelestia lock cards keep their original 85% rhythm at normal density.
+    // Geometry belongs to these surfaces, independent of the output scale.
+    readonly property QtObject lock: QtObject {
+        readonly property real unit: 0.85 * root.densityScale
+        readonly property real gapSmall: 8 * unit
+        readonly property real gapMedium: 12 * unit
+        readonly property real gapLarge: 24 * unit
+        readonly property real centerWidth: 600 * unit
+        readonly property real columnGap: 40 * unit
+        readonly property real cardGap: 16 * unit
+        readonly property real outerPadding: 20 * unit
+        readonly property real cardRadius: root.corner(33 * unit)
+        readonly property real cardRadiusSmall: root.corner(23 * unit)
+        readonly property real authHeight: Math.max(root.size.touchTarget, 64 * unit)
+        readonly property real timeFontSize: root.scaledSize(112 * 0.85)
+        readonly property real timeSuffixFontSize: root.scaledSize(75 * 0.85)
+        readonly property real dateFontSize: root.scaledSize(37 * 0.85)
+        readonly property real iconPanelSize: 213 * unit
+        readonly property real compactBreakpoint: root.dp(640)
+        readonly property real veryCompactBreakpoint: root.dp(540)
+        readonly property real forecastBreakpoint: root.dp(680)
+        readonly property real fetchExpandedBreakpoint: root.dp(700)
+        readonly property real resourceProgressPadding: 60 * unit
+        readonly property real resourceProgressStroke: 9 * unit
+        readonly property real resourceProgressGap: 9 * unit
+        readonly property real resourceIconScale: 0.82
     }
 
     // --- Font Family & Rendering Bridge (single source for m3/Text & controls) ---
@@ -412,6 +448,9 @@ QtObject {
         readonly property color m3inverseOnSurface: Appearance.m3colors.m3inverseOnSurface
         readonly property color m3inversePrimary: Appearance.m3colors.m3inversePrimary
         readonly property color m3scrim: Appearance.m3colors.m3scrim
+        // Lock media controls always sit on a darkened wallpaper.
+        readonly property color m3onWallpaper: "colors" in Appearance && Appearance.colors
+            && "colOnImage" in Appearance.colors ? Appearance.colors.colOnImage : Qt.rgba(1, 1, 1, 0.96)
         readonly property color m3shadow: Appearance.m3colors.m3shadow
         readonly property color m3success: Appearance.m3colors.m3success
     }

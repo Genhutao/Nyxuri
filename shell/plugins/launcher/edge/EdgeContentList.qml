@@ -22,6 +22,7 @@ Item {
     required property real maxWidth
     property bool loading: false
     property bool quickKeys: false
+    property bool presented: true
     property bool appsHaveMore: false
     signal appsMoreRequested
     property string error: ""
@@ -58,12 +59,14 @@ Item {
     clip: true
 
     Behavior on implicitWidth {
+        enabled: root.presented && M3Motion.travelEnabled && M3Motion.activeFor(root)
         M3.SpatialAnim {
             speed: M3Motion.normal
         }
     }
 
     Behavior on implicitHeight {
+        enabled: root.presented && M3Motion.travelEnabled && M3Motion.activeFor(root)
         M3.SpatialAnim {
             speed: M3Motion.normal
         }
@@ -82,8 +85,17 @@ Item {
         Accessible.role: Accessible.AlertMessage
     }
 
+    ResultArrival {
+        id: edgeEntrance
+        route: root.presented && !root.showWallpapers ? root.mode : ""
+        query: root.query
+        hasResults: root.results.length > 0
+        fromBottom: true
+    }
+
     CaelestiaResultList {
         id: resultList
+        arrival: edgeEntrance
         anchors.fill: parent
         anchors.topMargin: feedback.height
         visible: !root.showWallpapers && root.results.length > 0

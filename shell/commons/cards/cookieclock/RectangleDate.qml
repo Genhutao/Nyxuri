@@ -15,12 +15,18 @@ Rectangle {
 
     Text {
         anchors.centerIn: parent
+        width: parent.width - 8
+        height: parent.height - 4
+        fontSizeMode: Text.Fit
+        minimumPixelSize: 10
+        horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
         renderType: Fonts.renderType
         font.hintingPreference: Fonts.hintingPreference
         text: String(root.day).padStart(2, "0")
-        color: root.textColor
+        color: ColorUtils.ensureReadable(root.textColor, root.fillColor)
         font.family: Fonts.expressive
-        font.pixelSize: NexusStyle.font.titleLarge
+        font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.titleLarge.size)
         font.weight: Font.Black
     }
 }

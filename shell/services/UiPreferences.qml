@@ -71,6 +71,8 @@ Singleton {
     property bool controlPlaneResourceSampling: SessionState.controlPlaneResourceSampling
     property bool useTwelveHourClock: true
     property string sidebarClockStyle: "digital"
+    property string sidebarSpatialShape: "trefoil"
+    property bool sidebarSpatialMarks: true
     property int sidebarCookieSides: 14
     property bool sidebarCookieConstantlyRotate: true
     property bool sidebarCookieHourMarks: false
@@ -332,11 +334,27 @@ Singleton {
     }
 
     function setSidebarClockStyle(value) {
-        const normalized = root.allowedValue(value, ["digital", "cookie"], "digital");
+        const normalized = root.allowedValue(value, ["digital", "cookie", "spatial"], "digital");
         if (root.sidebarClockStyle === normalized)
             return;
 
         root.sidebarClockStyle = normalized;
+        root.save();
+    }
+
+    function setSidebarSpatialShape(value) {
+        const normalized = root.allowedValue(value, ["trefoil", "blossom", "ribbon"], "trefoil");
+        if (root.sidebarSpatialShape === normalized)
+            return;
+        root.sidebarSpatialShape = normalized;
+        root.save();
+    }
+
+    function setSidebarSpatialMarks(value) {
+        const enabled = !!value;
+        if (root.sidebarSpatialMarks === enabled)
+            return;
+        root.sidebarSpatialMarks = enabled;
         root.save();
     }
 
@@ -560,6 +578,8 @@ Singleton {
             systemMonitorIntervalMs: root.systemMonitorIntervalMs,
             useTwelveHourClock: root.useTwelveHourClock,
             sidebarClockStyle: root.sidebarClockStyle,
+            sidebarSpatialShape: root.sidebarSpatialShape,
+            sidebarSpatialMarks: root.sidebarSpatialMarks,
             sidebarCookieSides: root.sidebarCookieSides,
             sidebarCookieConstantlyRotate: root.sidebarCookieConstantlyRotate,
             sidebarCookieHourMarks: root.sidebarCookieHourMarks,
@@ -607,8 +627,10 @@ Singleton {
         const parsedMode = root.normalizedWeatherLocationMode(parsed.weatherLocationMode);
         const parsedLat = Number(parsed.weatherManualLatitude);
         const parsedLon = Number(parsed.weatherManualLongitude);
-        if (parsedMode === "manual" && isFinite(parsedLat) && isFinite(parsedLon) && parsedLat >= -90 && parsedLat <= 90 && parsedLon >= -180 && parsedLon <= 180) {
-            root.weatherLocationMode = "manual";
+        // An automatic location can coexist with dormant manual coordinates.
+        // Only an explicit clear should erase those on the next preference save.
+        if (isFinite(parsedLat) && isFinite(parsedLon) && parsedLat >= -90 && parsedLat <= 90 && parsedLon >= -180 && parsedLon <= 180) {
+            root.weatherLocationMode = parsedMode;
             root.weatherManualLatitude = parsedLat;
             root.weatherManualLongitude = parsedLon;
             root.weatherManualLocationName = String(parsed.weatherManualLocationName || "").trim();
@@ -633,7 +655,9 @@ Singleton {
         const monitorInterval = root.normalizedSystemMonitorIntervalMs(parsed.systemMonitorIntervalMs === undefined ? 2000 : parsed.systemMonitorIntervalMs);
         root.systemMonitorIntervalMs = monitorInterval < 0 ? 2000 : monitorInterval;
         root.useTwelveHourClock = typeof parsed.useTwelveHourClock === "boolean" ? parsed.useTwelveHourClock : true;
-        root.sidebarClockStyle = root.allowedValue(parsed.sidebarClockStyle, ["digital", "cookie"], "digital");
+        root.sidebarClockStyle = root.allowedValue(parsed.sidebarClockStyle, ["digital", "cookie", "spatial"], "digital");
+        root.sidebarSpatialShape = root.allowedValue(parsed.sidebarSpatialShape, ["trefoil", "blossom", "ribbon"], "trefoil");
+        root.sidebarSpatialMarks = parsed.sidebarSpatialMarks !== false;
         root.sidebarCookieSides = Math.max(0, Math.min(40, Math.round(Number(parsed.sidebarCookieSides === undefined ? 14 : parsed.sidebarCookieSides) || 0)));
         root.sidebarCookieConstantlyRotate = parsed.sidebarCookieConstantlyRotate === undefined ? true : !!parsed.sidebarCookieConstantlyRotate;
         root.sidebarCookieHourMarks = !!parsed.sidebarCookieHourMarks;

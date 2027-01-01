@@ -13,6 +13,7 @@ Item {
     required property string query
     required property string providerQuery
     property bool quickKeys: false
+    property bool presented: true
     property bool reviewOpen: false
     onReviewOpenChanged: if (reviewOpen) quickKeys = false
     property bool appsHaveMore: false
@@ -55,6 +56,7 @@ Item {
         anchors.bottom: search.top
         anchors.bottomMargin: root.padding
         mode: root.mode
+        presented: root.presented
         query: root.providerQuery
         results: root.results
         selectedIndex: root.selectedIndex

@@ -4,6 +4,14 @@
 > 暂缓的扩展边界与已定取舍见 [delayed-decisions](../delayed-decisions.md)；
 > manifest 字段权威见 [manifest-schema](../manifest-schema.md)。
 
+## 让页面随导航转动
+
+从 `qs.ui` 引入 `PageDepth`，把需要移动的内容放进视口。焦点管理、导航和全局快捷键留给原宿主。
+在页面交接时调用旧页的 `depart(direction)`、新页的 `arrive(direction)`，向前传 1，向后传 -1。
+垂直切页设 `vertical: true`。需要跟随手势时绑定 `position`，范围为 -1 到 1，回到 0 时落平。
+宿主负责取消手势并清零外部进度。`reset()` 只清理内部动画。已有外层整页转场时关闭内层的 `motionEnabled`。
+单个控件可用 `DepthTransition`，面板的背景模糊锚点留在变换外。
+
 ## 1. 扩展模型
 
 ```

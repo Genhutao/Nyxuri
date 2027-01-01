@@ -40,16 +40,18 @@ class FilePickerViewportChromeTest(unittest.TestCase):
     def test_viewport_mask_is_concentric_with_the_container(self):
         source, grid = _grid_block()
         self.assertIn("import Qt5Compat.GraphicalEffects", source)
-        self.assertIn("readonly property real fileGridInset: 10", source)
-        self.assertIn("readonly property real fileGridContainerRadius: Appearance.rounding.large", source)
+        self.assertIn("readonly property real fileGridInset: M3Tokens.dp(10)", source)
+        self.assertIn("readonly property real fileGridContainerRadius: M3Tokens.corner(23)", source)
         self.assertIn(
-            "readonly property real fileGridRadius: Math.max(0, root.fileGridContainerRadius - root.fileGridInset)",
+            "readonly property real fileGridRadius: M3Tokens.innerRadius(root.fileGridContainerRadius, root.fileGridInset)",
             source,
         )
         self.assertIn("radius: root.fileGridContainerRadius", source)
         self.assertIn("anchors.margins: root.fileGridInset", grid)
         self.assertIn("clip: true", grid)
-        self.assertIn("layer.enabled: true", grid)
+        self.assertIn("layer.enabled: fileGrid.useMask", grid)
+        self.assertIn("GraphicsInfo.api !== GraphicsInfo.Software", grid)
+        self.assertIn("root.fileGridRadius > 0", grid)
         self.assertIn("layer.effect: OpacityMask {", grid)
         self.assertIn("width: fileGrid.width", grid)
         self.assertIn("height: fileGrid.height", grid)
@@ -61,24 +63,34 @@ class FilePickerViewportChromeTest(unittest.TestCase):
         _, grid = _grid_block()
         self.assertRegex(
             grid,
-            r"footer:\s*Item\s*\{[^}]*width:\s*fileGrid\.width[^}]*height:\s*M3Tokens\.dp\(24\)[^}]*\}",
+            r"footer:\s*Item\s*\{[^}]*width:\s*fileGrid\.width[^}]*"
+            r"height:\s*Math.max\(M3Tokens\.dp\(24\), root\.fileGridRadius\)[^}]*\}",
             "the grid needs a bottom spacer so the last row clears the rounded viewport",
         )
-        spacer = re.search(r"height:\s*M3Tokens\.dp\((\d+)\)", grid)
+        spacer = re.search(r"height:\s*Math.max\(M3Tokens\.dp\((\d+)\), root\.fileGridRadius\)", grid)
         self.assertIsNotNone(spacer, "bottom spacer token missing")
         self.assertTrue(20 <= int(spacer.group(1)) <= 26,
                         "bottom spacer must stay in the 20-26 range")
 
     def test_thumbnail_mask_and_virtualization_are_preserved(self):
         source, grid = _grid_block()
+        loader = _item_block(source, "id: folderModelLoader")
+        self.assertIn("active: root.visible && root._folderModelAttached", loader)
+        self.assertIn("sourceComponent: FolderListModel {", loader)
+        self.assertIn('folder: "qrc:/"', loader)
+        self.assertIn("FilePickerMath.folderModelUrl(root.currentPath, root.homeDir, reparsesPath)", loader)
+        self.assertNotIn(' : ""', loader, "an empty folder URL would enumerate the working directory")
         self.assertIn("cacheBuffer: 0", grid)
-        self.assertIn("model: root._folderModelAttached ? folderModel : null", grid)
+        self.assertIn("model: root._folderModelAttached && root.folderReady ? root.folderModel : null", grid)
         self.assertIn("anchors.margins: root.fileGridInset", grid)
         self.assertNotIn("anchors.margins: 10", grid)
         self.assertIn("id: previewMask", grid)
         self.assertIn("maskSource: previewMask", grid)
         self.assertIn("MultiEffect {", grid)
-        self.assertIn("radius: Appearance.rounding.normal", grid)
+        self.assertIn("previewRadius: M3Tokens.corner(17)", grid)
+        self.assertIn("radius: fileItem.previewRadius", grid)
+        self.assertIn("visible: !fileGrid.useMask && status === Image.Ready", grid)
+        self.assertIn("active: fileGrid.useMask && previewImage.status === Image.Ready", grid)
         self.assertIn("function refreshLayout()", source)
         self.assertIn("forceLayout();", source)
         self.assertIn("positionViewAtBeginning()", source)
@@ -99,21 +111,21 @@ class FilePickerPathPillTest(unittest.TestCase):
         source = self._source()
         path_bar = _item_block(source, "id: pathBar")
         path_bar_head = path_bar[:path_bar.index("Item {")]
-        self.assertIn("radius: Appearance.rounding.full", path_bar_head)
+        self.assertIn("radius: M3Tokens.shape.full", path_bar_head)
         self.assertNotIn("clip: true", path_bar_head)
         flick = path_bar[path_bar.index("Flickable {"):path_bar.index("Row {")]
-        self.assertIn("anchors.leftMargin: 8", flick)
-        self.assertIn("anchors.rightMargin: 8", flick)
+        self.assertIn("anchors.leftMargin: M3Tokens.spacing.small", flick)
+        self.assertIn("anchors.rightMargin: M3Tokens.spacing.small", flick)
         self.assertIn("flickableDirection: Flickable.HorizontalFlick", flick)
         self.assertIn("interactive: contentWidth > width", flick)
         self.assertIn("clip: true", flick)
-        self.assertIn("buttonRadius: Appearance.rounding.small", source)
+        self.assertIn("radius: M3Tokens.shape.medium", source)
 
     def test_path_editor_stays_centered_inside_the_pill(self):
         source = self._source()
         self.assertIn("id: pathEditorField", source)
         self.assertIn("anchors.fill: parent", source)
-        self.assertIn("radius: Appearance.rounding.full", source)
+        self.assertIn("radius: M3Tokens.shape.full", source)
         self.assertIn("onAccepted: root.pathCommitRequested()", source)
 
 

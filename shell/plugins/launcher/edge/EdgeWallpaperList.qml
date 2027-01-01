@@ -49,10 +49,16 @@ PathView {
     preferredHighlightBegin: 0.5
     preferredHighlightEnd: 0.5
     highlightRangeMode: PathView.StrictlyEnforceRange
+    highlightMoveDuration: M3Motion.detailActiveFor(root) && M3Motion.travelScale > 0
+        ? M3Motion.scaledDuration(M3Motion.effectsSpec(M3Motion.normal).duration) : 0
 
     delegate: EdgeWallpaperItem {
         previewWidth: root.previewWidth
         quickKeys: root.quickKeys
+        // Derive perspective from the live position, including an unfinished
+        // swipe. The selected index can change while PathView is still moving.
+        focusOffset: root.numItems <= 1 ? 0
+            : Math.max(-1, Math.min(1, (root.width / 2 - x - width / 2) / Math.max(1, root.itemWidth)))
         activeCurrentWallpaper: {
             const wp = ActionGateway.wallpaperHost;
             if (!wp)

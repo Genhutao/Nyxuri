@@ -5,12 +5,11 @@
 //   - Niri only. end4's WorkspaceModel Hyprland paths are replaced by an
 //     inline projection on CompositorDriver; the model interface end4
 //     consumers rely on (shownCount, occupied[], getWorkspaceIdAt,
-//     fakeWorkspace, biggestWindow[]) is preserved so WorkspacesAlt.qml
-//     stays a verbatim fork.
+//     fakeWorkspace, biggestWindow[]) is shared with WorkspacesAlt.qml.
 //   - Hyprland special workspaces have no Niri counterpart: the special
 //     workspace pill and the specialBlur blur layers are dropped.
 //   - AppIcon (Kirigami.Icon) is not available; app icons resolve through
-//     Quickshell IconImage + ApplicationService.iconSource.
+//     ApplicationIcon with verified theme names and a local symbol fallback.
 //   - WM.switchWorkspace/Relative map to CompositorDriver verbs; right-click
 //     toggles the compositor overview via CompositorDriver.toggleOverview(),
 //     right press-and-hold still opens the group style editor.
@@ -26,13 +25,12 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Widgets
 import "../common"
 import "../../../services/BarWidgetDefaults.js" as BarWidgetDefaults
 import "../../../services/BarDefaults.js" as BarDefaults
 import "../common/BarStyle.js" as BarStyle
 import qs.ui.m3 as M3
-import qs.ui.legacy
+import "WorkspaceSlots.js" as WorkspaceSlots
 
 ButtonMouseArea {
     id: root
@@ -88,10 +86,9 @@ ButtonMouseArea {
     // the visible group. The visible tail itself is dynamic — see shownCount.
     readonly property int shownBudget: Math.max(1, BarWidgetDefaults.option("workspaces", root.widgetEntry, "shown"))
 
-    readonly property int activeNumber: {
-        const ws = (CompositorDriver.workspaceList ?? []).find(w => w.output === root.monitorName && w.isActive);
-        return ws?.idx ?? 1;
-    }
+    readonly property var workspaceIndex: WorkspaceSlots.forOutput(CompositorDriver.workspaceList, root.monitorName)
+    readonly property var preferredWindows: WorkspaceSlots.byWorkspace(CompositorDriver.windows)
+    readonly property int activeNumber: root.workspaceIndex.active
 
     // Niri has no Hyprland-style "fake workspace": an active-but-empty
     // workspace is simply not occupied, so the sentinel never matches.
@@ -100,38 +97,12 @@ ButtonMouseArea {
     // Highest workspace index that exists on this output (niri keeps empty
     // workspaces around — live `niri msg -j workspaces` shows empty trailing
     // indices persisting — so the existing list already carries the tail).
-    readonly property int existingMaxIdx: {
-        let maxIdx = 0;
-        const list = CompositorDriver.workspaceList ?? [];
-        for (let i = 0; i < list.length; i += 1) {
-            const ws = list[i];
-            if (ws && ws.output === root.monitorName && typeof ws.idx === "number" && ws.idx > maxIdx)
-                maxIdx = ws.idx;
-        }
-        return maxIdx;
-    }
+    readonly property int existingMaxIdx: root.workspaceIndex.last
 
     readonly property int group: Math.floor((root.activeNumber - 1) / root.shownBudget)
 
-    readonly property var visibleWorkspaceIds: {
-        if (!root.hideEmpty)
-            return [];
-        const winList = CompositorDriver.windows ?? [];
-        const out = [];
-        const list = (CompositorDriver.workspaceList ?? []).filter(w => w.output === root.monitorName).sort((a, b) => (a.idx ?? 0) - (b.idx ?? 0));
-        for (let i = 0; i < list.length; i += 1) {
-            const ws = list[i];
-            const idx = ws.idx ?? 0;
-            if (idx <= 0)
-                continue;
-            const hasWins = winList.some(w => w.workspaceId === ws.id);
-            if (ws.isActive || idx === root.activeNumber || hasWins)
-                out.push(idx);
-            if (out.length >= root.shownBudget)
-                break;
-        }
-        return out.length > 0 ? out : [root.activeNumber];
-    }
+    readonly property var visibleWorkspaceIds: root.hideEmpty
+        ? WorkspaceSlots.occupiedPage(root.workspaceIndex, root.preferredWindows, root.shownBudget) : []
 
     function getWorkspaceIdAt(index) {
         if (root.hideEmpty)
@@ -149,35 +120,25 @@ ButtonMouseArea {
     readonly property int shownCount: root.hideEmpty ? Math.max(1, root.visibleWorkspaceIds.length) : Math.max(1, Math.min(root.shownBudget, root.existingMaxIdx - root.group * root.shownBudget))
 
     function workspaceForNumber(number): var {
-        return (CompositorDriver.workspaceList ?? []).find(w => w.output === root.monitorName && w.idx === number) ?? null;
-    }
-
-    readonly property var occupied: {
-        const winList = CompositorDriver.windows ?? [];
-        const out = new Array(root.shownCount);
-        for (let i = 0; i < root.shownCount; i++) {
-            const ws = root.workspaceForNumber(root.getWorkspaceIdAt(i));
-            out[i] = !!ws && winList.some(w => w.workspaceId === ws.id);
-        }
-        return out;
+        return root.workspaceIndex.entries[number] ?? null;
     }
 
     readonly property var biggestWindow: {
         const out = new Array(root.shownCount);
-        for (let i = 0; i < root.shownCount; i++)
-            out[i] = root.biggestWindowForNumber(root.getWorkspaceIdAt(i));
+        for (let i = 0; i < root.shownCount; i++) {
+            const ws = root.workspaceForNumber(root.getWorkspaceIdAt(i));
+            out[i] = ws ? root.preferredWindows[ws.id] ?? null : null;
+        }
         return out;
     }
-
-    function biggestWindowForNumber(number): var {
-        const ws = root.workspaceForNumber(number);
-        if (!ws)
-            return null;
-        const wins = (CompositorDriver.windows ?? []).filter(w => w.workspaceId === ws.id);
-        if (wins.length === 0)
-            return null;
-        return wins.find(w => w.isFocused) ?? wins[0];
-    }
+    readonly property var occupied: root.biggestWindow.map(win => !!win)
+    readonly property bool motionAllowed: BarMotion.detailFor(root)
+    readonly property bool travel: root.motionAllowed && M3Motion.travelEnabled
+    readonly property bool pointerOver: root.containsMouse && root.barAxes.hoverHighlight !== false && BarMotion.presented(root)
+    readonly property bool effects: !root.altStyle && root.GraphicsInfo.api !== GraphicsInfo.Software && BarMotion.presented(root)
+    readonly property color activeInk: ColorUtils.ensureReadable(Appearance.colors.colOnPrimary, root.activeIndicatorColor, 4.5)
+    readonly property string pageKey: root.monitorName + "/" + root.vertical + "/" + root.style + "/"
+        + (root.hideEmpty ? root.visibleWorkspaceIds.join(",") : root.group + "/" + root.shownCount)
 
     property var widgetBar: null
     readonly property var barAxes: root.widgetBar ? root.widgetBar.axes : PersonalizationConfig.barAxes
@@ -187,7 +148,7 @@ ButtonMouseArea {
 
     property real workspaceButtonWidth: 28
     property real activeWorkspaceMargin: 2
-    property real activeWorkspaceSize: workspaceButtonWidth - activeWorkspaceMargin * 2
+    property real activeWorkspaceSize: Math.min(root.barCapsuleCross, workspaceButtonWidth - activeWorkspaceMargin * 2)
     property real workspaceIconSize: workspaceButtonWidth * 0.69
     property real workspaceIconSizeShrinked: workspaceButtonWidth * 0.55
     property real workspaceIconOpacityShrinked: 1
@@ -209,15 +170,28 @@ ButtonMouseArea {
     // Interactions
     acceptedButtons: Qt.LeftButton | Qt.RightButton
     hoverEnabled: true
-    property int hoverIndex: {
-        const position = root.vertical ? mouseY : mouseX;
-        if (root.altStyle && altLoader.item)
-            return altLoader.item.indexAt(position);
-        return Math.floor(position / root.slotLength);
+    readonly property int hoverIndex: indexAt(root.mouseX, root.mouseY)
+    function indexAt(x: real, y: real): int {
+        const position = root.vertical ? y : x;
+        const slot = root.altStyle && altLoader.item
+            ? altLoader.item.indexAt(position) : Math.floor(position / root.slotLength);
+        return Math.min(root.shownCount - 1, Math.max(0, slot));
     }
 
-    function switchWorkspaceToHovered() {
-        const number = root.getWorkspaceIdAt(root.hoverIndex);
+    // Smoothly pass the highlight to the neighboring slot, with no
+    // spring chasing every mouse sample. Hit testing always uses hoverIndex.
+    readonly property real pointerIndex: {
+        if (!root.travel || root.altStyle)
+            return root.hoverIndex;
+        const position = (root.vertical ? root.mouseY : root.mouseX) / root.workspaceButtonWidth - 0.5;
+        const start = Math.floor(position);
+        const unit = position - start;
+        const eased = start + unit * unit * (3 - 2 * unit);
+        return Math.max(0, Math.min(root.shownCount - 1, eased));
+    }
+
+    function switchWorkspaceToHovered(mouse) {
+        const number = root.getWorkspaceIdAt(mouse ? root.indexAt(mouse.x, mouse.y) : root.hoverIndex);
         const ws = root.workspaceForNumber(number);
         if (ws)
             CompositorDriver.focusWorkspaceById(ws.id);
@@ -232,26 +206,23 @@ ButtonMouseArea {
     }
     onPressed: mouse => {
         if (mouse.button == Qt.LeftButton)
-            switchWorkspaceToHovered();
+            switchWorkspaceToHovered(mouse);
     }
     onClicked: mouse => {
         if (mouse.button == Qt.RightButton)
             CompositorDriver.toggleOverview();
     }
     onWheel: event => {
+        if (!event.angleDelta.y) {
+            event.accepted = false;
+            return;
+        }
         const up = event.angleDelta.y > 0;
         const goNext = root.invertScroll ? up : !up;
         if (root.barAxes.scrollWrap === false) {
-            const list = CompositorDriver.workspacesForOutput(root.monitorName);
-            if (Array.isArray(list) && list.length > 0) {
-                const idxs = list.map(w => Number(w ? w.idx : NaN)).filter(n => isFinite(n)).sort((a, b) => a - b);
-                if (idxs.length > 0) {
-                    if (goNext && root.activeNumber >= idxs[idxs.length - 1])
-                        return;
-                    if (!goNext && root.activeNumber <= idxs[0])
-                        return;
-                }
-            }
+            const idxs = root.workspaceIndex.numbers;
+            if (idxs.length && (goNext ? root.activeNumber >= root.existingMaxIdx : root.activeNumber <= idxs[0]))
+                return;
         }
         switchWorkspaceRelative(goNext ? "next" : "prev");
     }
@@ -273,74 +244,39 @@ ButtonMouseArea {
         visible: !root.altStyle
 
         /////////////////// Occupied indicators ///////////////////
-        StyledRectangle {
-            id: occupiedIndicatorsBg
-            anchors.fill: parent
-            contentLayer: StyledRectangle.ContentLayer.Group
-            color: ColorUtils.transparentize(Appearance.m3colors.m3secondaryContainer, 0.4)
-            visible: false
-        }
-
+        // Join adjacent occupied cells at their shared edge. Geometry is
+        // exact on both axes and needs no offscreen mask or shader passes.
         WorkspaceLayout {
             id: occupiedIndicators
-            anchors.centerIn: parent
-
-            layer.enabled: true
-            visible: false
+            z: 1
 
             Repeater {
-                model: root.shownCount
-                delegate: Item {
+                model: root.altStyle ? 0 : root.shownCount
+                delegate: WorkspaceItem {
                     id: wsBg
-                    required property int index
-                    readonly property int wsId: root.getWorkspaceIdAt(index)
-                    property bool currentOccupied: Boolean(root.occupied[index]) && wsId != root.fakeWorkspace
-                    property bool previousOccupied: index > 0 && Boolean(root.occupied[index - 1]) && (wsId - 1) != root.fakeWorkspace
-                    property bool nextOccupied: index < root.shownCount - 1 && Boolean(root.occupied[index + 1]) && (wsId + 1) != root.fakeWorkspace
-                    implicitWidth: root.workspaceButtonWidth
-                    implicitHeight: root.workspaceButtonWidth
-
-                    // The idea: over-stretch to occupied sides, animate this for a smooth transition.
-                    //           masking already prevents weird overlaps
-                    Pill {
-                        property real undirectionalWidth: root.workspaceButtonWidth * wsBg.currentOccupied
-                        property real undirectionalLength: root.workspaceButtonWidth * (1 + 0.5 * wsBg.previousOccupied + 0.5 * wsBg.nextOccupied) * currentOccupied
-                        property real undirectionalOffset: (!wsBg.currentOccupied ? 0.5 : -0.5 * wsBg.previousOccupied) * root.workspaceButtonWidth
-                        anchors.verticalCenter: root.vertical ? undefined : parent.verticalCenter
-                        anchors.horizontalCenter: root.vertical ? parent.horizontalCenter : undefined
-                        x: root.vertical ? 0 : undirectionalOffset
-                        y: root.vertical ? undirectionalOffset : 0
-                        implicitWidth: root.vertical ? undirectionalWidth : undirectionalLength
-                        implicitHeight: root.vertical ? undirectionalLength : undirectionalWidth
-
-                        Behavior on undirectionalWidth {
-                            M3.SpatialAnim {
-                                speed: M3Motion.fast
-                            }
-                        }
-                        Behavior on undirectionalLength {
-                            M3.SpatialAnim {
-                                speed: M3Motion.fast
-                            }
-                        }
-                        Behavior on undirectionalOffset {
-                            M3.SpatialAnim {
-                                speed: M3Motion.fast
-                            }
+                    readonly property bool currentOccupied: !!root.occupied[index]
+                    readonly property bool previousOccupied: index > 0 && !!root.occupied[index - 1]
+                    readonly property bool nextOccupied: index + 1 < root.shownCount && !!root.occupied[index + 1]
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: root.vertical ? Math.min(root.workspaceButtonWidth, parent.width) : parent.width
+                        height: root.vertical ? parent.height : Math.min(root.workspaceButtonWidth, parent.height)
+                        readonly property real cap: Math.min(width, height) / 2
+                        readonly property real startCap: wsBg.previousOccupied ? 0 : cap
+                        readonly property real endCap: wsBg.nextOccupied ? 0 : cap
+                        topLeftRadius: startCap
+                        topRightRadius: root.vertical ? startCap : endCap
+                        bottomLeftRadius: root.vertical ? endCap : startCap
+                        bottomRightRadius: endCap
+                        color: ColorUtils.transparentize(Appearance.m3colors.m3secondaryContainer, 0.4)
+                        opacity: wsBg.currentOccupied ? 1 : 0
+                        Behavior on opacity {
+                            enabled: root.motionAllowed
+                            M3.EffectsAnim { speed: M3Motion.fast }
                         }
                     }
                 }
             }
-        }
-
-        MaskMultiEffect {
-            id: occupiedIndicatorsMultiEffect
-            z: 1
-            anchors.centerIn: parent
-            implicitWidth: occupiedIndicators.implicitWidth
-            implicitHeight: occupiedIndicators.implicitHeight
-            source: occupiedIndicatorsBg
-            maskSource: occupiedIndicators
         }
 
         /////////////////// Active indicator ///////////////////
@@ -353,47 +289,45 @@ ButtonMouseArea {
         }
 
         /////////////////// Hover ///////////////////
-        TrailingIndicator {
+        M3.StateLayer {
             id: interactionIndicator
+            readonly property real offset: root.pointerIndex * root.workspaceButtonWidth + (root.workspaceButtonWidth - width) / 2
+            x: root.vertical ? (parent.width - width) / 2 : offset
+            y: root.vertical ? offset : (parent.height - height) / 2
+            width: root.activeWorkspaceSize
+            height: width
             z: 3
-            index: root.containsMouse ? root.hoverIndex : root.workspaceIndexInGroup
-            color: "transparent"
-            // D0: the end4 StateOverlay (four stacked enum StateLayers) folded
-            // into the single M3 StateLayer — one layer at a time, `dragged`
-            // carries the old always-on 16% indicator tint.
-            StateLayer {
-                anchors.fill: interactionIndicator.indicatorRectangle
-                layerRadius: root.activeWorkspaceSize / 2
-                hovered: root.containsMouse
-                pressed: root.containsPress
-                dragged: true
-                color: Appearance.colors.colPrimary
-            }
+            radius: width / 2
+            hovered: root.pointerOver
+            pressed: root.containsPress
+            rippleEnabled: root.motionAllowed
+            color: root.activeIndicatorColor
         }
 
         /////////////////// Numbers ///////////////////
         WorkspaceLayout {
             id: numbersGrid
             z: 4
-            layer.enabled: true // For the masking
+            layer.enabled: root.effects
 
             Repeater {
-                model: root.shownCount
+                model: root.altStyle ? 0 : root.shownCount
                 delegate: NumberWorkspaceItem {}
             }
         }
-        Colorizer {
+        Loader {
             z: 5
+            active: root.effects
             anchors.fill: numbersGrid
-            colorizationColor: Appearance.colors.colOnPrimary
-            sourceColor: Appearance.colors.colOnSecondaryContainer
-
-            source: activeIndicator
-            maskEnabled: true
-            maskSource: numbersGrid
-
-            maskThresholdMin: 0.5
-            maskSpreadAtMin: 1
+            sourceComponent: Colorizer {
+                colorizationColor: root.activeInk
+                sourceColor: Appearance.colors.colOnSecondaryContainer
+                source: activeIndicator
+                maskEnabled: true
+                maskSource: numbersGrid
+                maskThresholdMin: 0.5
+                maskSpreadAtMin: 1
+            }
         }
 
         /////////////////// App icons ///////////////////
@@ -402,13 +336,12 @@ ButtonMouseArea {
             z: 6
 
             Repeater {
-                model: root.shownCount
+                model: !root.altStyle && root.showAppIcons ? root.shownCount : 0
                 delegate: WorkspaceItem {
                     id: wsApp
                     property var biggestWindow: root.biggestWindow[index]
-                    property string mainAppIconSource: ApplicationService.iconSource(wsApp.biggestWindow?.appId ?? wsApp.biggestWindow?.app_id ?? "")
 
-                    IconImage {
+                    ApplicationIcon {
                         id: appIcon
                         property real cornerMargin: (!root.superPressAndHeld && root.showAppIcons && wsApp.biggestWindow) ? (root.workspaceButtonWidth - root.workspaceIconSize) / 2 : root.workspaceIconMarginShrinked
                         anchors {
@@ -418,17 +351,23 @@ ButtonMouseArea {
                             rightMargin: (parent.implicitWidth - root.workspaceButtonWidth) / 2 + cornerMargin
                         }
 
-                        visible: false // Prevent dupe: the colorizer already copies the icon
+                        active: !!wsApp.biggestWindow
+                        visible: !root.effects && active
+                        scale: !root.effects && root.superPressAndHeld ? root.workspaceIconSizeShrinked / root.workspaceIconSize : 1
 
-                        source: wsApp.mainAppIconSource
+                        applicationId: wsApp.biggestWindow?.appId ?? wsApp.biggestWindow?.app_id ?? ""
+                        iconPath: wsApp.biggestWindow?.iconPath ?? ""
+                        ink: wsApp.index === root.workspaceIndexInGroup ? root.activeInk : root.contentColor
                         implicitSize: Math.round(root.workspaceIconSize / 2) * 2
 
                         Behavior on opacity {
+                            enabled: root.motionAllowed
                             M3.EffectsAnim {
                                 speed: M3Motion.fast
                             }
                         }
                         Behavior on cornerMargin {
+                            enabled: root.travel
                             M3.SpatialAnim {
                                 speed: M3Motion.fast
                             }
@@ -438,12 +377,13 @@ ButtonMouseArea {
                     Circle {
                         id: iconMask
                         visible: false
-                        layer.enabled: true
+                        layer.enabled: colorizer.active
                         diameter: appIcon.implicitSize
                     }
 
                     Loader { // Somehow putting this multieffect in a loader prevents it from not showing up
                         id: colorizer
+                        active: root.effects && appIcon.active
                         anchors.fill: appIcon
                         sourceComponent: Colorizer {
                             implicitWidth: appIcon.implicitWidth
@@ -458,11 +398,13 @@ ButtonMouseArea {
                             scale: ((!root.superPressAndHeld && root.showAppIcons) ? root.workspaceIconSize : root.workspaceIconSizeShrinked) / root.workspaceIconSize
 
                             Behavior on opacity {
+                                enabled: root.motionAllowed
                                 M3.EffectsAnim {
                                     speed: M3Motion.fast
                                 }
                             }
                             Behavior on scale {
+                                enabled: root.travel
                                 M3.SpatialAnim {
                                     speed: M3Motion.fast
                                 }
@@ -490,36 +432,32 @@ ButtonMouseArea {
             root.superPressAndHeld = true;
         }
     }
-    Connections {
-        target: GlobalStates
-        function onSuperDownChanged() {
-            if (root.barAxes.superReveal !== true)
-                return;
-            if (GlobalStates.superDown)
-                superPressAndHeldTimer.restart();
-            else {
-                superPressAndHeldTimer.stop();
-                root.superPressAndHeld = false;
-            }
+    readonly property bool showShortcuts: {
+        if (root.barAxes.superReveal !== true)
+            return false;
+        return GlobalStates.superDown && BarMotion.presented(root);
+    }
+    onShowShortcutsChanged: {
+        if (showShortcuts) {
+            superPressAndHeldTimer.restart();
+        } else {
+            superPressAndHeldTimer.stop();
+            root.superPressAndHeld = false;
         }
     }
 
-    component WorkspaceLayout: Box {
-        anchors {
-            top: !root.vertical ? parent.top : undefined
-            bottom: !root.vertical ? parent.bottom : undefined
-            left: root.vertical ? parent.left : undefined
-            right: root.vertical ? parent.right : undefined
-        }
-
-        rowSpacing: 0
-        columnSpacing: 0
-        vertical: root.vertical
+    component WorkspaceLayout: Item {
+        x: Math.round((parent.width - width) / 2)
+        y: Math.round((parent.height - height) / 2)
+        implicitWidth: root.vertical ? root.barCapsuleCross : root.workspaceButtonWidth * root.shownCount
+        implicitHeight: root.vertical ? root.workspaceButtonWidth * root.shownCount : root.barCapsuleCross
     }
 
     component WorkspaceItem: Item {
         required property int index
         readonly property int wsId: root.getWorkspaceIdAt(index)
+        x: root.vertical ? 0 : index * root.workspaceButtonWidth
+        y: root.vertical ? index * root.workspaceButtonWidth : 0
         implicitWidth: root.vertical ? root.barCapsuleCross : root.workspaceButtonWidth
         implicitHeight: root.vertical ? root.workspaceButtonWidth : root.barCapsuleCross
     }
@@ -528,10 +466,12 @@ ButtonMouseArea {
         id: wsNum
         property bool hasBiggestWindow: !!root.biggestWindow[index]
         property color contentColor: {
+            if (!root.effects && wsNum.index === root.workspaceIndexInGroup)
+                return root.activeInk;
             const occupied = root.occupied[wsNum.index] && wsId !== root.fakeWorkspace;
             if (occupied && root.occupiedColorMode !== "none")
                 return root.occupiedContentColor;
-            return root.contentColorOverridden ? Qt.alpha(root.contentColor, 0.5) : Appearance.colors.colOnLayer1Inactive;
+            return Qt.alpha(root.contentColorOverridden ? root.contentColor : Appearance.colors.colOnLayer1, 0.65);
         }
         property bool showingNumbers: {
             if (root.superPressAndHeld)
@@ -544,6 +484,7 @@ ButtonMouseArea {
         }
 
         FadeLoader {
+            fade: root.motionAllowed
             shown: !wsNum.showingNumbers
             anchors.centerIn: parent
             Loader {
@@ -596,16 +537,25 @@ ButtonMouseArea {
             }
         }
         FadeLoader {
+            fade: root.motionAllowed
             shown: wsNum.showingNumbers
             anchors.centerIn: parent
             StyledText {
                 anchors.centerIn: parent
-                readonly property real basePixelSize: NexusStyle.font.bodyMedium * BarScale.fontFor(root.widgetBar, root.widgetEntry)
+                readonly property real basePixelSize: M3Tokens.type.baseline.bodyMedium.size * BarScale.fontFor(root.widgetBar, root.widgetEntry)
                 readonly property real shrinkSteps: text.length > 1 && text !== "10" ? Math.min(2, text.length - 1) : 0
                 font.pixelSize: Math.max(8, basePixelSize - shrinkSteps * 2)
                 font.family: BarScale.fontFamilyFor(root.widgetBar, root.widgetEntry)
                 font.weight: BarScale.fontWeightFor(root.widgetBar, root.widgetEntry)
                 color: wsNum.contentColor
+                textFormat: Text.PlainText
+                width: Math.max(1, root.activeWorkspaceSize - M3Tokens.size.divider * 2)
+                maximumLineCount: 1
+                elide: Text.ElideRight
+                horizontalAlignment: Text.AlignHCenter
+                height: root.barCapsuleCross
+                fontSizeMode: Text.Fit
+                minimumPixelSize: Math.min(font.pixelSize, M3Tokens.type.baseline.labelSmall.size)
                 text: {
                     const num = String(root.numberMap[wsNum.wsId - 1] || wsNum.wsId);
                     if (root.labelMode === "none" && !root.superPressAndHeld)
@@ -634,17 +584,15 @@ ButtonMouseArea {
         property var indexPair: AnimatedTabIndexPair {
             id: idxPair
             index: trailingIndicator.index
+            page: root.pageKey
+            animated: root.travel && !root.altStyle
         }
 
         StyledRectangle {
             id: indicatorRect
 
-            anchors {
-                verticalCenter: root.vertical ? undefined : parent.verticalCenter
-                horizontalCenter: root.vertical ? parent.horizontalCenter : undefined
-            }
-
-            property real indicatorPosition: Math.min(idxPair.idx1, idxPair.idx2) * root.workspaceButtonWidth + root.activeWorkspaceMargin
+            property real indicatorPosition: Math.min(idxPair.idx1, idxPair.idx2) * root.workspaceButtonWidth
+                + (root.workspaceButtonWidth - root.activeWorkspaceSize) / 2
             property real indicatorLength: Math.abs(idxPair.idx1 - idxPair.idx2) * root.workspaceButtonWidth + root.activeWorkspaceSize
             property real indicatorThickness: root.activeWorkspaceSize
 
@@ -654,8 +602,8 @@ ButtonMouseArea {
             // activeColorMode (theme = the primary role).
             color: root.activeIndicatorColor
 
-            x: root.vertical ? null : indicatorPosition
-            y: root.vertical ? indicatorPosition : null
+            x: root.vertical ? (parent.width - width) / 2 : indicatorPosition
+            y: root.vertical ? indicatorPosition : (parent.height - height) / 2
             implicitWidth: root.vertical ? indicatorThickness : indicatorLength
             implicitHeight: root.vertical ? indicatorLength : indicatorThickness
         }

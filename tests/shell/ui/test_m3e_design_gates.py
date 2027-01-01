@@ -44,41 +44,25 @@ M3_REQUIRED_FILES = (
     M3_UI_DIR / "LoadingIndicator.qml",
 )
 
-# Measured after the launcher, clipboard and sidebar migrations. Lower after each surface
-# migration; never raise.
+# First-party surfaces are migrated. The remaining old token reads are
+# confined to the out-of-tree plugin compatibility module. Never raise.
 BASELINE_CAPS = {
-    "metrics_refs": (r"\bMetrics\.", 117),
+    "metrics_refs": (r"\bMetrics\.", 12),
     "sizes_refs": (r"\bSizes\.", 0),
     "m3_palette_refs": (r"\bM3Palette\.", 0),
     "animations_refs": (r"\bAnimations\.", 0),
-    "appearance_rounding": (r"\bAppearance\.rounding\b", 104),
-    "appearance_spacing": (r"\bAppearance\.spacing\b", 53),
-    "number_animation": (r"\bNumberAnimation\b", 18),
+    "appearance_rounding": (r"\bAppearance\.rounding\b", 70),
+    "appearance_spacing": (r"\bAppearance\.spacing\b", 30),
+    "number_animation": (r"\bNumberAnimation\b", 16),
     "color_animation": (r"\bColorAnimation\b", 0),
-    "hardcoded_duration": (r"\bduration\s*:\s*\d+", 16),
+    "hardcoded_duration": (r"\bduration\s*:\s*\d+", 13),
     "legacy_anim_factory": (r"\.(?:numberAnimation|colorAnimation)\.createObject\b", 0),
     "element_move_anim": (r"\bElementMoveAnimation\b", 0),
-    "hardcoded_radius": (r"\bradius\s*:\s*(?!0\b)\d+", 30),
-    "hardcoded_spacing": (r"\bspacing\s*:\s*(?!0\b)\d+", 137),
-    "nexus_style_refs": (r"\bNexusStyle\.", 212),
-    "legacy_ui_imports": (r"import\s+qs\.ui\.legacy\b", 19),
+    "hardcoded_radius": (r"\bradius\s*:\s*(?!0\b)\d+", 23),
+    "hardcoded_spacing": (r"\bspacing\s*:\s*(?!0\b)\d+", 93),
+    "nexus_style_refs": (r"\bNexusStyle\.", 4),
+    "legacy_ui_imports": (r"import\s+qs\.ui\.legacy\b", 1),
 }
-
-ZERO_LEGACY_DIRS = (
-    "plugins/settings",
-    "plugins/wallpaper",
-    "plugins/power",
-    "ui/preferences",
-    "plugins/bar/settings",
-    "plugins/bar/options",
-    "plugins/sidebars",
-    "plugins/clipboard",
-    "plugins/launcher",
-)
-
-ZERO_LEGACY_FILES = (
-    "services/NotificationContent.qml",
-)
 
 
 def _legacy_qml_files() -> list[Path]:
@@ -349,18 +333,18 @@ class TestGlobalRatchetCaps(unittest.TestCase):
             ("metrics_refs", re.compile(BASELINE_CAPS["metrics_refs"][0])),
         )
         violations = []
-        for rel_dir in ZERO_LEGACY_DIRS:
-            for path in sorted((SHELL / rel_dir).rglob("*.qml")):
-                text = path.read_text(encoding="utf-8", errors="ignore")
-                for label, pat in checks:
-                    hits = len(pat.findall(text))
-                    if hits:
-                        violations.append(f"{path.relative_to(REPO_ROOT)}: {label}={hits}")
-        for rel_file in ZERO_LEGACY_FILES:
-            path = SHELL / rel_file
+        for path in live_files(SHELL, (".qml",)):
+            rel = path.relative_to(SHELL)
+            if rel.parts[:2] == ("ui", "legacy"):
+                continue
             text = path.read_text(encoding="utf-8", errors="ignore")
             for label, pat in checks:
                 hits = len(pat.findall(text))
+                # Quickshell only makes modules in the static entrypoint
+                # closure available to file:// extensions. No UI may use it.
+                if label == "legacy_ui_imports" and rel.as_posix() in ("shell.qml", "scripts/dev/probe-bar.qml"):
+                    self.assertEqual(hits, 1, rel)
+                    continue
                 if hits:
                     violations.append(f"{path.relative_to(REPO_ROOT)}: {label}={hits}")
         self.assertEqual(

@@ -1,7 +1,7 @@
 """D4b per-widget instance config contract tests.
 
 Pins the D4b contract (shell/ROADMAP.md, D4b row):
-- the DEFAULTS axes table (every value equals the pre-D4b behavior);
+- the DEFAULTS axes table and the built-in left click for data popups;
 - widgets consume the injection protocol (widgetEntry + option()) and the
   retired flat reads are gone from the store, the bridge and the settings
   surfaces;
@@ -124,7 +124,8 @@ class DefaultsAxesTest(unittest.TestCase):
         axes = self.axes("clock")
         self.assertEqual(axes["showDate"], "true")
         self.assertEqual(axes["dateFormat"], '""')
-        self.assertEqual(axes["clickAction"], '"none"')
+        self.assertEqual(axes["clickAction"], '"default"')
+        self.assertIn("includeLeftDefault: true", read(os.path.join(OPTIONS_DIR, "ClockOptions.qml")))
         self.assertEqual(axes["middleClickAction"], '"none"')
         self.assertEqual(axes["rightClickAction"], '"none"')
         self.assertEqual(axes["clickCommand"], "[]")
@@ -159,7 +160,10 @@ class DefaultsAxesTest(unittest.TestCase):
         battery = self.axes("battery")
         self.assertEqual(battery["showPercent"], "true")
         self.assertEqual(battery["showPower"], "false")
-        self.assertEqual(battery["clickAction"], '"none"')
+        self.assertEqual(battery["clickAction"], '"default"')
+        self.assertIn("includeLeftDefault: true", read(os.path.join(OPTIONS_DIR, "BatteryOptions.qml")))
+        self.assertEqual(self.axes("networkSpeed")["clickAction"], '"default"')
+        self.assertEqual(self.axes("weather")["clickAction"], '"default"')
         self.assertEqual(battery["middleClickAction"], '"none"')
         self.assertEqual(battery["rightClickAction"], '"none"')
         self.assertEqual(battery["clickCommand"], "[]")

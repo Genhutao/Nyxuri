@@ -136,6 +136,40 @@ function pendingLaunches(pending, groups, now) {
     return result;
 }
 
+// The MRU head is used to bring an inactive app forward. Cycling needs a
+// stable ring instead: sorting by focus on every click traps users at A ↔ B.
+function cycleOrder(windows) {
+    if (windows.length < 2)
+        return windows;
+    return windows.slice().sort((a, b) => Number(a.id) - Number(b.id));
+}
+
+function cycleTarget(key, ordered, focusedId, mostRecent, step, previous, now) {
+    if (!ordered.length)
+        return null;
+    // Focus IPC is asynchronous. A second notch can arrive before the
+    // compositor acknowledges the first one. Accept only our recent chain
+    // of requests for this app, never steal an unrelated focus change.
+    const continuing = previous && previous.key === key && now >= previous.time && now - previous.time < 500
+        && previous.id !== focusedId && previous.seen.includes(focusedId)
+        && ordered.some(win => Number(win.id) === previous.id);
+    const base = continuing ? previous.id : focusedId;
+    const index = ordered.findIndex(win => Number(win.id) === base);
+    const n = ordered.length;
+    const target = index < 0 ? mostRecent || ordered[0] : ordered[((index + step) % n + n) % n];
+    const seen = continuing ? previous.seen.slice(-7) : [focusedId];
+    if (continuing)
+        seen.push(previous.id);
+    return { key: key, id: Number(target.id), time: now, seen: seen };
+}
+
+function pendingDelay(pending, now) {
+    let first = Infinity;
+    for (const key of Object.keys(pending))
+        first = Math.min(first, pending[key].deadline);
+    return first === Infinity ? 0 : Math.max(1, first - now);
+}
+
 function movePinned(pinned, fromKey, toKey) {
     const fromIndex = pinned.findIndex(entry => pinnedKey(entry) === fromKey);
     const toIndex = pinned.findIndex(entry => pinnedKey(entry) === toKey);
@@ -152,7 +186,7 @@ function itemsEqual(oldItems, newItems) {
         const o = oldItems[i];
         const n = newItems[i];
         if (o.key !== n.key || o.pinned !== n.pinned || o.isSeparator !== n.isSeparator
-                || o.desktopId !== n.desktopId || o.name !== n.name || o.icon !== n.icon) {
+                || o.desktopId !== n.desktopId || o.name !== n.name || o.icon !== n.icon || o.symbol !== n.symbol) {
             return false;
         }
     }

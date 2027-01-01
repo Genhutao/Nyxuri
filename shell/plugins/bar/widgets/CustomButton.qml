@@ -113,6 +113,7 @@ Item {
 
     BarHoverPill {
         id: pill
+        pressed: activation.pressed
         anchors.centerIn: parent
         widgetEntry: root.widgetEntry
         widgetBar: root.widgetBar
@@ -126,6 +127,7 @@ Item {
     }
 
     TapHandler {
+        id: activation
         acceptedButtons: root.hasRightAction ? (Qt.LeftButton | Qt.MiddleButton | Qt.RightButton) : (Qt.LeftButton | Qt.MiddleButton)
         gesturePolicy: TapHandler.ReleaseWithinBounds
         onTapped: (eventPoint, button) => {

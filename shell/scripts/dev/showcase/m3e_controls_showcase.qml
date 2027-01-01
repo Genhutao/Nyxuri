@@ -298,7 +298,7 @@ Item {
                                 M3.Label {
                                     anchors.centerIn: parent
                                     role: "labelLarge"
-                                    text: "FocusRing (3+1dp)"
+                                    text: "FocusRing (" + M3Tokens.focusWidth + "+" + M3Tokens.size.focusRingInner + "dp)"
                                 }
                             }
 

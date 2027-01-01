@@ -98,6 +98,6 @@ ColumnLayout {
     WidgetClickRows {
         Layout.fillWidth: true
         page: root.page
-        includeDefault: false
+        includeLeftDefault: true
     }
 }

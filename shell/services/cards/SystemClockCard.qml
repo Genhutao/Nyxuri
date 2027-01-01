@@ -25,19 +25,19 @@ Item {
     readonly property string dateText: I18nService.language.startsWith("zh") ? DateFormat.compactDate(currentTime, I18nService.language, Qt.locale(), "") : dayNames[currentTime.getDay()] + " · " + String(currentTime.getDate()).padStart(2, "0") + " " + monthNames[currentTime.getMonth()]
 
     function topOffset(metrics) {
-        return metrics.tightBoundingRect.y - metrics.boundingRect.y;
+        return Math.max(0, Math.min(metrics.boundingRect.height, metrics.tightBoundingRect.y - metrics.boundingRect.y));
     }
 
-    Accessible.name: hourText + ":" + minuteText + (UiPreferences.useTwelveHourClock ? " " + periodText : "") + "，" + dateText
+    Accessible.name: spatialFace.item ? spatialFace.item.accessibleText
+        : hourText + ":" + minuteText + (UiPreferences.useTwelveHourClock ? " " + periodText : "") + "，" + dateText
 
     Timer {
         id: clockTicker
 
         interval: 1000
         repeat: true
-        // The cookie clock already owns a second-hand ticker. Reuse its date
-        // below instead of waking a second timer for the parent label.
-        running: root.active && !cookieClock.active
+        // Cookie owns a second hand. Spatial shares the Shell minute clock.
+        running: root.active && !cookieClock.active && UiPreferences.sidebarClockStyle !== "spatial"
         triggeredOnStart: true
         onTriggered: root.currentTime = new Date()
     }
@@ -62,14 +62,22 @@ Item {
         active: root.active && visible
     }
 
+    Loader {
+        id: spatialFace
+
+        anchors.fill: parent
+        active: root.active && root.visible && UiPreferences.sidebarClockStyle === "spatial"
+        sourceComponent: SpatialClockFace {}
+    }
+
     Item {
         id: clockFace
 
         readonly property real hourSize: Math.min(284, height * 1.06, width * 0.88)
         readonly property real minuteSize: UiPreferences.useTwelveHourClock ? Math.min(164, hourSize * 0.61) : hourSize
 
-        readonly property real periodSize: Math.min(26, Math.max(22, height * 0.085))
-        readonly property real dateSize: Math.min(32, Math.max(25, height * 0.115))
+        readonly property real periodSize: Math.min(M3Tokens.scaledSize(26), Math.max(18, height * 0.12))
+        readonly property real dateSize: Math.min(M3Tokens.scaledSize(32), Math.max(18, height * 0.115))
 
         visible: UiPreferences.sidebarClockStyle === "digital"
 
@@ -82,9 +90,9 @@ Item {
             id: fullClockComposition
 
             anchors.centerIn: parent
-            width: Math.max(glyphGroup.width, dateMetrics.tightBoundingRect.width)
-            height: glyphGroup.height + Appearance.spacing.small + dateMetrics.tightBoundingRect.height
-            layer.enabled: clockFace.visible
+            width: clockFace.width
+            height: glyphGroup.height * glyphGroup.scale + M3Tokens.spacing.small + dateLabel.height
+            layer.enabled: clockFace.visible && GraphicsInfo.api !== GraphicsInfo.Software
 
             Item {
                 id: glyphGroup
@@ -92,7 +100,11 @@ Item {
                 readonly property real equalColumnWidth: Math.max(hourMetrics.tightBoundingRect.width, minuteMetrics.tightBoundingRect.width)
 
                 width: UiPreferences.useTwelveHourClock ? hourMetrics.tightBoundingRect.width + Appearance.spacing.medium + Math.max(minuteMetrics.tightBoundingRect.width, periodPill.width) : glyphGroup.equalColumnWidth * 2 + Appearance.spacing.medium
-                height: Math.max(hourMetrics.tightBoundingRect.height, minuteMetrics.tightBoundingRect.height + periodPill.height + Appearance.spacing.small)
+                height: Math.max(hourMetrics.tightBoundingRect.height, minuteColumn.height)
+                // The fallback font can be much wider than the bundled variable face.
+                transformOrigin: Item.Top
+                scale: Math.max(0, Math.min(1, clockFace.width / Math.max(1, width),
+                    (clockFace.height - dateLabel.height - M3Tokens.spacing.small) / Math.max(1, height)))
 
                 anchors {
                     top: parent.top
@@ -102,9 +114,9 @@ Item {
                 Text {
                     id: hours
 
-                    x: UiPreferences.useTwelveHourClock ? -hourMetrics.tightBoundingRect.x : 0
-                    y: -root.topOffset(hourMetrics)
-                    width: UiPreferences.useTwelveHourClock ? implicitWidth : glyphGroup.equalColumnWidth
+                    x: (UiPreferences.useTwelveHourClock ? 0 : (glyphGroup.equalColumnWidth - hourMetrics.tightBoundingRect.width) / 2)
+                        - hourMetrics.tightBoundingRect.x
+                    y: (parent.height - hourMetrics.tightBoundingRect.height) / 2 - root.topOffset(hourMetrics)
                     text: root.hourText
                     color: Appearance.colors.colPrimary
                     renderType: Fonts.renderType
@@ -140,9 +152,8 @@ Item {
                     Text {
                         id: minutes
 
-                        anchors.left: parent.left
+                        x: (parent.width - minuteMetrics.tightBoundingRect.width) / 2 - minuteMetrics.tightBoundingRect.x
                         y: -root.topOffset(minuteMetrics)
-                        width: parent.width
                         text: root.minuteText
                         color: Appearance.colors.colSecondary
                         renderType: Fonts.renderType
@@ -202,15 +213,18 @@ Item {
                 id: dateLabel
 
                 width: parent.width
+                height: Math.ceil(clockFace.dateSize * 1.3)
+                fontSizeMode: Text.Fit
+                minimumPixelSize: 10
                 text: root.dateText
                 color: Appearance.colors.colOnSurface
                 renderType: Fonts.renderType
                 horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
 
                 anchors {
-                    top: glyphGroup.bottom
-                    topMargin: Appearance.spacing.small
+                    bottom: parent.bottom
                     horizontalCenter: parent.horizontalCenter
                 }
 
@@ -219,16 +233,9 @@ Item {
                     family: root.clockFamily
                     pixelSize: clockFace.dateSize
                     weight: Font.DemiBold
-                    letterSpacing: 2.4
+                    letterSpacing: Math.min(1.4, parent.width / 220)
                     variableAxes: root.clockAxes
                 }
-            }
-
-            TextMetrics {
-                id: dateMetrics
-
-                text: dateLabel.text
-                font: dateLabel.font
             }
 
             layer.effect: MultiEffect {

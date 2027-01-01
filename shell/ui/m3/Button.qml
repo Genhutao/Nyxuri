@@ -31,8 +31,8 @@ Item {
     // Animated width adjustment injected by Standard ButtonGroup during neighbor compression.
     property real extraWidthDelta: 0
 
-    readonly property bool pressed: mouseArea.pressed || root.forcePressed
-    readonly property bool hovered: mouseArea.containsMouse || root.forceHovered
+    readonly property bool pressed: root.enabled && (mouseArea.pressed || root.forcePressed || surface.keyHeld)
+    readonly property bool hovered: root.enabled && (mouseArea.containsMouse || root.forceHovered)
     readonly property bool effectiveToggleable: root.toggleable && root.variant !== "text"
     readonly property bool isSelected: root.effectiveToggleable && root.checked
     readonly property bool hasIcon: root.icon.length > 0
@@ -79,6 +79,7 @@ Item {
     readonly property int iconLabelSpace: M3Tokens.dp(root._spec.gap)
     readonly property int outlineWidth: M3Tokens.dp(root._spec.outline)
     readonly property real baseWidth: Math.max(root.minWidth, root.containerHeight, contentRow.implicitWidth + root.horizontalPadding * 2)
+    readonly property real minimumContentWidth: contentRow.implicitWidth + root.iconLabelSpace
 
     readonly property int elevation: {
         if (root.variant !== "elevated" || !root.enabled)
@@ -91,11 +92,12 @@ Item {
         const useSquare = root.isSelected ? !isSquareResting : isSquareResting;
         return useSquare ? root._spec.sqRad : M3Tokens.shape.full;
     }
-    readonly property real activeRadiusToken: root.pressed ? root._spec.pressRad : root.restingRadiusToken
+    readonly property bool _pressShape: root.pressed && M3Motion.pressScale > 0
+    readonly property real activeRadiusToken: root._pressShape ? root._spec.pressRad : root.restingRadiusToken
 
     function _cornerToken(overrideVal) {
         if (overrideVal >= 0)
-            return root.pressed ? Math.min(overrideVal, root._spec.pressRad) : overrideVal;
+            return root._pressShape ? Math.min(overrideVal, root._spec.pressRad) : overrideVal;
         return root.activeRadiusToken;
     }
 
@@ -215,7 +217,7 @@ Item {
         root.clicked();
     }
 
-    implicitWidth: Math.max(contentRow.implicitWidth + root.iconLabelSpace, root.baseWidth + root.extraWidthDelta)
+    implicitWidth: Math.max(root.minimumContentWidth, root.baseWidth + root.extraWidthDelta)
     implicitHeight: root.containerHeight
     focus: false
     activeFocusOnTab: root.enabled
@@ -227,25 +229,19 @@ Item {
     Accessible.focusable: root.enabled
     Accessible.onPressAction: root._activate()
 
-    Component.onCompleted: Qt.callLater(() => {
-        if (root) root._ready = true;
-    })
+    function _enableAnimations() {
+        root._ready = true;
+    }
+    Component.onCompleted: Qt.callLater(root._enableAnimations)
 
-    Keys.onSpacePressed: event => {
-        event.accepted = true;
-        root._activate();
+    Keys.onPressed: event => {
+        if (surface.pressKey(event))
+            root._activate();
     }
-    Keys.onReturnPressed: event => {
-        event.accepted = true;
-        root._activate();
-    }
-    Keys.onEnterPressed: event => {
-        event.accepted = true;
-        root._activate();
-    }
+    Keys.onReleased: event => surface.releaseKey(event)
 
     Behavior on extraWidthDelta {
-        enabled: root._ready && M3Motion.activeFor(root)
+        enabled: root._ready && M3Motion.pressScale > 0 && M3Motion.detailActiveFor(root)
         SpatialAnim {
             speed: M3Motion.fast
         }
@@ -262,6 +258,8 @@ Item {
         hovered: root.hovered
         focused: root.activeFocus
         pressed: root.pressed
+        contactArea: mouseArea
+        motionGlyph: glyph
         topLeftRadius: root.targetTopLeftRadius
         topRightRadius: root.targetTopRightRadius
         bottomLeftRadius: root.targetBottomLeftRadius
@@ -276,6 +274,8 @@ Item {
             spacing: root.hasIcon && root.hasText ? root.iconLabelSpace : 0
 
             MaterialSymbol {
+                id: glyph
+
                 visible: root.hasIcon
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.icon
@@ -283,10 +283,11 @@ Item {
                 color: root._contentColor
                 fill: root.effectiveToggleable ? (root.checked ? 1 : 0) : (root.iconFilled ? 1 : 0)
                 glyphWeight: (root.effectiveToggleable && root.checked) ? Font.DemiBold : Font.Normal
-                animateFill: M3Motion.enabled
+                animateFill: M3Motion.detailEnabled
+                scale: surface.renderedSymbolScale
 
                 Behavior on color {
-                    enabled: root._ready && M3Motion.enabled
+                    enabled: root._ready && M3Motion.activeFor(root)
                     ColorAnim {
                         speed: M3Motion.fast
                     }
@@ -303,7 +304,7 @@ Item {
                 elide: Text.ElideRight
 
                 Behavior on color {
-                    enabled: root._ready && M3Motion.enabled
+                    enabled: root._ready && M3Motion.activeFor(root)
                     ColorAnim {
                         speed: M3Motion.fast
                     }
@@ -326,6 +327,8 @@ Item {
         cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
 
         onPressed: mouse => {
+            if (root.activeFocusOnTab)
+                root.forceActiveFocus(Qt.MouseFocusReason);
             const localX = Math.max(0, Math.min(surface.width, mouse.x));
             const localY = Math.max(0, Math.min(surface.height, mouse.y - root._extraHitY));
             surface.startRipple(localX, localY);

@@ -23,51 +23,56 @@ Item {
     readonly property string temperature: root.dataAvailable && isFinite(Number(WeatherService.currentTemperatureC)) ? Math.round(UiPreferences.weatherTemperature(WeatherService.currentTemperatureC)) + "°" : "--°"
     readonly property string weatherIcon: root.dataAvailable && String(WeatherService.currentIconName || "").length > 0 ? WeatherService.currentIconName : "cloud"
 
-    implicitWidth: backgroundShape.implicitWidth
-    implicitHeight: backgroundShape.implicitHeight
+    implicitWidth: M3Tokens.dp(200)
+    implicitHeight: implicitWidth
     Accessible.name: I18n.tr("Weather,") + root.temperature + "，" + (root.dataAvailable ? WeatherService.currentWeatherText : I18n.tr("Weather unavailable"))
 
     MaterialShape {
         id: backgroundShape
 
         anchors.centerIn: parent
-        width: implicitWidth
-        height: implicitHeight
+        width: Math.max(1, Math.min(root.width, root.height, root.implicitWidth))
+        height: width
         shape: MaterialShape.Pill
         color: Appearance.colors.colPrimaryContainer
-        implicitSize: 200
-        layer.enabled: true
+        layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
 
         Text {
+            width: parent.width * 0.72
+            height: parent.height * 0.4
+            fontSizeMode: Text.Fit
+            minimumPixelSize: 10
+            horizontalAlignment: Text.AlignRight
+            verticalAlignment: Text.AlignVCenter
             text: root.temperature
-            color: Appearance.colors.colPrimary
+            color: Appearance.colors.colOnPrimaryContainer
             renderType: Fonts.renderType
             font.hintingPreference: Fonts.hintingPreference
 
             anchors {
                 top: parent.top
                 right: parent.right
-                topMargin: 20
-                rightMargin: 16
+                topMargin: parent.height * 0.1
+                rightMargin: parent.width * 0.15
             }
 
             font {
                 family: Fonts.expressive
-                pixelSize: NexusStyle.font.displayLarge
+                pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.displayLarge.size)
                 weight: Font.Medium
             }
         }
 
         MaterialSymbol {
             text: root.weatherIcon
-            iconSize: 80
+            iconSize: Math.min(M3Tokens.dp(80), parent.height * 0.38)
             color: Appearance.colors.colOnPrimaryContainer
 
             anchors {
                 left: parent.left
                 bottom: parent.bottom
-                leftMargin: 16
-                bottomMargin: 20
+                leftMargin: parent.width * 0.16
+                bottomMargin: parent.height * 0.11
             }
         }
 

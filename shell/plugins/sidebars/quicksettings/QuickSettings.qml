@@ -21,7 +21,7 @@ FocusScope {
     readonly property string activeView: WidgetState.sidebarView(root.roleId) || root.defaultView
     readonly property real outerPadding: M3Tokens.padding.large
     readonly property real headerHeight: Math.max(header.implicitHeight, M3Tokens.size.touchTarget)
-    readonly property real chromeHeight: root.outerPadding * 2 + root.headerHeight + M3Tokens.spacing.small
+    readonly property real chromeHeight: root.outerPadding * 2 + root.headerHeight + header.rowSpacing
     readonly property real desiredHeight: Math.ceil(root.chromeHeight + body.implicitHeight)
     readonly property bool readyForPresentation: quickPanel.status === Loader.Ready
 
@@ -114,21 +114,30 @@ FocusScope {
         event.accepted = true;
     }
 
-    RowLayout {
+    GridLayout {
         id: header
+
+        readonly property bool stacked: width < Math.max(M3Tokens.scaledSize(108), battery.visible ? battery.implicitWidth : 0)
+            + projection.fullWidth + commands.implicitWidth + 2 * columnSpacing
 
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.margins: root.outerPadding
         height: root.headerHeight
-        spacing: Math.max(M3Tokens.spacing.small, M3Tokens.size.touchTarget - M3Tokens.size.controlS)
+        columns: stacked ? 2 : 3
+        // Keep the expanded 48dp hit areas separate, even at fractional density.
+        columnSpacing: Math.max(M3Tokens.spacing.small, M3Tokens.size.touchTarget - editButton.implicitWidth)
+        rowSpacing: Math.max(M3Tokens.spacing.small,
+            (M3Tokens.size.touchTarget - M3Tokens.size.controlS) / 2 + M3Tokens.spacing.extraSmall)
 
         GridLayout {
             id: identity
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            Layout.preferredWidth: Math.max(0, header.width - (M3Tokens.size.controlS + header.spacing) * 3)
+            Layout.columnSpan: header.stacked ? 2 : 1
+            Layout.preferredWidth: header.stacked ? header.width
+                : Math.max(0, header.width - commands.implicitWidth - projection.implicitWidth - 2 * header.columnSpacing)
             columnSpacing: M3Tokens.spacing.small
             rowSpacing: M3Tokens.spacing.extraSmall
             columns: battery.visible && width < title.implicitWidth + battery.implicitWidth + columnSpacing ? 1 : 2
@@ -151,7 +160,7 @@ FocusScope {
                 readonly property color ink: Battery.isCharging ? M3Tokens.color.m3onPrimaryContainer : M3Tokens.color.m3onSurfaceVariant
                 visible: Battery.available && !root.editMode
                 implicitWidth: level.implicitWidth + M3Tokens.padding.small * 2
-                implicitHeight: M3Tokens.size.controlXS
+                implicitHeight: Math.max(M3Tokens.size.controlXS, level.implicitHeight + M3Tokens.dp(4))
                 radius: M3Tokens.resolvedRadius(M3Tokens.shape.full, width, height)
                 surfaceColor: Battery.isCharging ? M3Tokens.color.m3primaryContainer : M3Tokens.color.m3surfaceContainerHigh
 
@@ -163,61 +172,81 @@ FocusScope {
                     MaterialSymbol {
                         text: Battery.isCharging ? "battery_charging_full" : "battery_std"
                         iconSize: M3Tokens.size.iconXS
+                        Layout.preferredWidth: renderedIconSize
+                        Layout.preferredHeight: renderedIconSize
                         color: battery.ink
                     }
 
                     M3.Label {
                         role: "labelMedium"
-                        text: Math.round(Battery.percentage) + "%"
+                        text: Battery.percentageText
                         color: battery.ink
                     }
                 }
             }
         }
 
-        HeaderAction {
-            visible: root.editMode
-            enabled: quickPanel.canUndo
-            icon: "undo"
-            accessibleName: I18n.tr("Undo")
-            onClicked: quickPanel.undo()
+        ProjectionButton {
+            id: projection
+
+            Layout.minimumWidth: implicitWidth
+            Layout.alignment: Qt.AlignLeft
+            availableWidth: header.width - commands.implicitWidth - header.columnSpacing
+            // A detached detail card takes keyboard focus but leaves the header usable.
+            operational: root.foreground || root.activeView !== root.defaultView
         }
 
-        HeaderAction {
-            visible: root.editMode
-            icon: "restart_alt"
-            accessibleName: I18n.tr("Reset")
-            onClicked: quickPanel.reset()
-        }
+        RowLayout {
+            id: commands
 
-        HeaderAction {
-            id: editButton
+            Layout.minimumWidth: implicitWidth
+            Layout.alignment: Qt.AlignRight
+            spacing: header.columnSpacing
 
-            enabled: QuickToggleConfig.storeReady
-            icon: root.editMode ? "check" : "edit"
-            variant: root.editMode ? "filled" : "standard"
-            accessibleName: root.editMode ? I18n.tr("Done") : I18n.tr("Edit tiles")
-            onClicked: root.editMode = !root.editMode
-        }
-
-        HeaderAction {
-            visible: !root.editMode
-            icon: "settings"
-            variant: "tonal"
-            accessibleName: I18n.tr("Settings")
-            onClicked: {
-                WidgetState.closeAllPopups();
-                ActionGateway.requestSettingsOpen();
+            HeaderAction {
+                visible: root.editMode
+                enabled: quickPanel.canUndo
+                icon: "undo"
+                accessibleName: I18n.tr("Undo")
+                onClicked: quickPanel.undo()
             }
-        }
 
-        HeaderAction {
-            visible: !root.editMode
-            icon: "power_settings_new"
-            variant: "tonal"
-            tone: "error"
-            accessibleName: I18n.tr("Power")
-            onClicked: ActionGateway.requestSessionOpen(root.screen)
+            HeaderAction {
+                visible: root.editMode
+                icon: "restart_alt"
+                accessibleName: I18n.tr("Reset")
+                onClicked: quickPanel.reset()
+            }
+
+            HeaderAction {
+                id: editButton
+
+                enabled: QuickToggleConfig.storeReady
+                icon: root.editMode ? "check" : "edit"
+                variant: root.editMode ? "filled" : "standard"
+                accessibleName: root.editMode ? I18n.tr("Done") : I18n.tr("Edit tiles")
+                onClicked: root.editMode = !root.editMode
+            }
+
+            HeaderAction {
+                visible: !root.editMode
+                icon: "settings"
+                variant: "tonal"
+                accessibleName: I18n.tr("Settings")
+                onClicked: {
+                    WidgetState.closeAllPopups();
+                    ActionGateway.requestSettingsOpen();
+                }
+            }
+
+            HeaderAction {
+                visible: !root.editMode
+                icon: "power_settings_new"
+                variant: "tonal"
+                tone: "error"
+                accessibleName: I18n.tr("Power")
+                onClicked: ActionGateway.requestSessionOpen(root.screen)
+            }
         }
     }
 

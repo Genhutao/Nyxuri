@@ -124,7 +124,7 @@ class LockNotificationMaskTest(unittest.TestCase):
     def test_notification_list_masks_to_card_corners_and_adds_footer_space(self):
         source = read(LOCK_CARDS / "NotificationCard.qml")
         self.assertIn("import Qt5Compat.GraphicalEffects", source)
-        self.assertRegex(source, r"listBottomSpacer:\s*NexusStyle\.rounding\.large\s*\+\s*NexusStyle\.spacing\.small")
+        self.assertRegex(source, r"listBottomSpacer:\s*M3Tokens\.shape\.large\s*\+\s*M3Tokens\.spacing\.small")
         for corner in ("topLeftRadius", "topRightRadius", "bottomLeftRadius", "bottomRightRadius"):
             self.assertRegex(
                 source,
@@ -143,14 +143,17 @@ class LockNotificationMaskTest(unittest.TestCase):
 class SharedControlRoundingTest(unittest.TestCase):
     def test_menu_rows_are_concentric_with_menu_surface(self):
         menu = read(UI / "StyledMenu.qml")
-        self.assertRegex(menu, r"padding:\s*8\b")
-        self.assertRegex(menu, r"radius:\s*Appearance\.rounding\.small")
+        self.assertRegex(menu, r"padding:\s*M3Tokens\.padding\.small\b")
+        self.assertRegex(menu, r"radius:\s*M3Tokens\.shape\.medium\b")
         item = read(UI / "StyledMenuItem.qml")
         self.assertRegex(
             item,
-            r"radius:\s*M3Tokens\.innerRadius\(Appearance\.rounding\.small,\s*8\)",
+            r"radius:\s*M3Tokens\.innerRadius\(M3Tokens\.shape\.medium,\s*M3Tokens\.padding\.small\)",
         )
-        self.assertRegex(item, r"radius:\s*parent\.radius")
+        self.assertIn("M3.StateLayer {", item)
+        self.assertIn("focusInset: true", item)
+        layer = read(UI / "m3" / "StateLayer.qml")
+        self.assertIn("root.parent.radius !== undefined ? root.parent.radius", layer)
 
     def test_urgent_notification_icon_and_image_share_one_shape(self):
         source = read(UI / "NotificationVisual.qml")
@@ -223,11 +226,14 @@ class AuthPillClippingTest(unittest.TestCase):
     def test_auth_pill_removes_rectangular_clip_and_keeps_rounded_ripple(self):
         source = read(LOCK_CARDS / "AuthCard.qml")
         frame = item_block(source, "id: inputFrame")
-        frame_head = frame[:frame.index("RippleEffect {")]
+        frame_head = frame[:frame.index("M3.StateLayer {")]
         self.assertIn("radius: height / 2", frame_head)
         self.assertNotIn("clip: true", frame_head)
-        self.assertIn("RippleEffect {", frame)
-        self.assertIn("shapeRadius: inputFrame.radius", frame)
+        ripple = item_block(frame, "id: rippleEffect")
+        self.assertIn("radius: inputFrame.radius", ripple)
+        self.assertIn("pressed: frameMouse.pressed && !root.enterPressed", ripple)
+        self.assertIn("rippleEffect.startRipple(mouse.x, mouse.y)", frame)
+        self.assertNotIn("qs.ui.legacy", source)
         self.assertEqual(source.count("clip: true"), 1)
         mid = item_block(source, "Layout.fillWidth: true\n                Layout.fillHeight: true\n                clip: true")
         self.assertIn("PasswordCapture {", mid)

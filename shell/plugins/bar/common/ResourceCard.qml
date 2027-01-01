@@ -9,31 +9,35 @@ import "../components"
 
 Rectangle {
     id: root
+    property real textScale: M3Tokens.fontScale
+    property real glyphScale: 1
 
     required property string label
     required property string iconText
     required property var iconShape
     required property real value
     property bool available: true
+    property bool warnOnHighUsage: true
     required property string sublabel
     property color sublabelColor: Appearance.colors.colOnSurfaceVariant
     property int cardWidth: 150
 
-    width: cardWidth
-    height: 96
+    implicitWidth: cardWidth
+    implicitHeight: Math.max(96, content.implicitHeight + 24)
     radius: 16
 
     color: Appearance.colors.colSurfaceContainerLow
 
     function usageColor(v) {
-        if (v > 0.9)
+        if (root.warnOnHighUsage && v > 0.9)
             return Appearance.colors.colError;
-        if (v > 0.6)
+        if (root.warnOnHighUsage && v > 0.6)
             return Appearance.colors.colTertiary || Appearance.m3colors.m3tertiary;
         return Appearance.colors.colPrimary;
     }
 
     ColumnLayout {
+        id: content
         anchors.fill: parent
         anchors.margins: 12
         spacing: 6
@@ -46,7 +50,7 @@ Rectangle {
             MaterialShapeWrappedMaterialSymbol {
                 shape: root.iconShape
                 text: root.iconText
-                iconSize: NexusStyle.font.titleLarge
+                iconSize: Math.min(implicitSize, M3Tokens.dp(22) * root.glyphScale)
                 implicitSize: 28
                 color: "transparent" // I know that you are going to give me color one day =P
                 colSymbol: root.usageColor(root.value)
@@ -59,7 +63,10 @@ Rectangle {
 
             StyledText {
                 text: root.available ? `${Math.round(root.value * 100)}%` : "—"
-                font.pixelSize: NexusStyle.font.bodyLarge || 18
+                Layout.minimumWidth: 0
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: Math.min(font.pixelSize, M3Tokens.type.baseline.bodySmall.size)
+                font.pixelSize: M3Tokens.type.baseline.bodyLarge.size * root.textScale
                 font.weight: Font.Bold
                 font.features: {
                     "tnum": 1
@@ -75,7 +82,9 @@ Rectangle {
 
             StyledText {
                 text: root.label
-                font.pixelSize: NexusStyle.font.bodyMedium
+                Layout.minimumWidth: 0
+                textFormat: Text.PlainText
+                font.pixelSize: M3Tokens.type.baseline.bodyMedium.size * root.textScale
                 font.weight: Font.Medium
                 color: Appearance.colors.colOnSurface
                 Layout.fillWidth: true
@@ -84,7 +93,9 @@ Rectangle {
 
             StyledText {
                 text: root.available ? root.sublabel : qsTr("Unavailable")
-                font.pixelSize: NexusStyle.font.labelSmall || 10
+                Layout.minimumWidth: 0
+                textFormat: Text.PlainText
+                font.pixelSize: M3Tokens.type.baseline.labelSmall.size * root.textScale
                 color: root.sublabelColor
                 font.features: {
                     "tnum": 1
@@ -102,6 +113,6 @@ Rectangle {
         }
     }
 
-    border.width: root.value > 0.9 ? 1.5 : 0
-    border.color: root.value > 0.9 ? Appearance.colors.colError : "transparent"
+    border.width: root.warnOnHighUsage && root.value > 0.9 ? 1.5 : 0
+    border.color: Appearance.colors.colError
 }

@@ -20,7 +20,7 @@ const host = (() => {
       if (data?.type==="ready") {
         quickState.hotkey=!!data.hotkey;
         appData.portable=!!data.portable;
-        if (["apps","home","store"].includes(data.page)) navigate(data.page);
+        if (["apps","home","store","spatial","motion"].includes(data.page)) navigate(data.page);
       } else if (data?.type==="quick") openQuick();
       else if (data?.type==="finished") packageFinished(data.result);
       else {

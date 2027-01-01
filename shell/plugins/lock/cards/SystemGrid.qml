@@ -12,16 +12,16 @@ Rectangle {
     Layout.fillWidth: true
     implicitHeight: width
     color: Appearance.colors.colLayer2
-    radius: Metrics.lockCardRadius
+    radius: M3Tokens.lock.cardRadius
     clip: true
 
     GridLayout {
         anchors.fill: parent
-        anchors.margins: Metrics.lockOuterPadding
+        anchors.margins: M3Tokens.lock.outerPadding
         rows: 2
         columns: 2
-        rowSpacing: Metrics.spacingL
-        columnSpacing: Metrics.spacingL
+        rowSpacing: M3Tokens.lock.cardGap
+        columnSpacing: M3Tokens.lock.cardGap
 
         ResourceTile {
             icon: "memory"
@@ -56,17 +56,17 @@ Rectangle {
         property real animatedValue: value
         property color accent: Appearance.colors.colPrimary
         readonly property real progressSize: Math.min(width, height)
-        readonly property real progressPadding: Math.min(Metrics.lockResourceProgressPadding, progressSize * 0.42)
-        readonly property real strokeSize: Math.min(Metrics.lockResourceProgressStroke, progressSize * 0.08)
+        readonly property real progressPadding: Math.min(M3Tokens.lock.resourceProgressPadding, progressSize * 0.42)
+        readonly property real strokeSize: Math.min(M3Tokens.lock.resourceProgressStroke, progressSize * 0.08)
         readonly property real progressValue: Math.max(1 / 360, Math.min(1, Math.max(0, animatedValue)))
         readonly property real arcRadius: Math.max(1, (progressSize - progressPadding - strokeSize) / 2)
-        readonly property real gapAngle: ((Metrics.lockResourceProgressGap + strokeSize) / arcRadius) * (180 / Math.PI)
+        readonly property real gapAngle: ((M3Tokens.lock.resourceProgressGap + strokeSize) / arcRadius) * (180 / Math.PI)
 
         Layout.fillWidth: true
         Layout.fillHeight: false
         implicitHeight: width
         color: Appearance.colors.colLayer3
-        radius: Metrics.cornerL
+        radius: M3Tokens.lock.cardRadiusSmall
 
         Shape {
             id: circleShape
@@ -116,7 +116,7 @@ Rectangle {
             font.hintingPreference: Font.PreferNoHinting
             color: tile.accent
             font.family: Fonts.materialSymbolsOutlined
-            font.pixelSize: Math.max(Metrics.iconL, tile.arcRadius * Metrics.lockResourceIconScale)
+            font.pixelSize: Math.max(M3Tokens.dp(27.2), tile.arcRadius * M3Tokens.lock.resourceIconScale)
             font.weight: 600
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter

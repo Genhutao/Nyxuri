@@ -5,6 +5,7 @@ import qs.services
 import qs.ui
 import qs.commons.i18n
 import qs.ui.preferences
+import "../../../commons/DateFormat.js" as DateFormat
 
 ColumnLayout {
     id: root
@@ -81,10 +82,11 @@ ColumnLayout {
 
         PreferenceInput {
             label: I18n.tr("Date format")
-            subtext: I18n.tr("Qt date pattern (empty uses dddd, dd/MM)")
+            subtext: I18n.tr("Automatic") + " · " + DateFormat.compactDate(DateTime.currentDate,
+                I18nService.language, Qt.locale(I18nService.language), "dddd, dd/MM")
             visible: String(root.page.value("format") || "") === "" && root.page.value("showDate") !== false
             value: String(root.page.value("dateFormat") ?? "")
-            placeholderText: "dddd, dd/MM"
+            placeholderText: "yyyy-MM-dd"
             modified: root.page.isModified("dateFormat")
             onEditingFinished: text => root.page.set("dateFormat", String(text ?? "").trim())
             onResetRequested: root.page.reset("dateFormat")
@@ -116,6 +118,6 @@ ColumnLayout {
     WidgetClickRows {
         Layout.fillWidth: true
         page: root.page
-        includeDefault: false
+        includeLeftDefault: true
     }
 }

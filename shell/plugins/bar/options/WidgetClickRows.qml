@@ -16,6 +16,8 @@ PreferenceGroup {
     // Show the "default" preset only for widgets with a built-in click
     // behavior worth keeping (the host trims it for passive widgets).
     property bool includeDefault: false
+    // A clock has an intrinsic left click, no intrinsic middle/right click.
+    property bool includeLeftDefault: root.includeDefault
 
     readonly property bool commandVisible: root.page.value("clickAction") === "command" || root.page.value("middleClickAction") === "command" || root.page.value("rightClickAction") === "command"
     readonly property var actions: root.includeDefault ? root.page.clickActionOptions : root.page.clickActionOptions.filter(option => option.value !== "default")
@@ -23,8 +25,8 @@ PreferenceGroup {
 
     PreferenceSelect {
         label: I18n.tr("Left click")
-        model: root.actions
-        currentValue: root.page.value("clickAction") ?? root.fallbackAction
+        model: root.includeLeftDefault ? root.page.clickActionOptions : root.actions
+        currentValue: root.page.value("clickAction") ?? (root.includeLeftDefault ? "default" : "none")
         inputRegionService: PopupInputRegionService
         modified: root.page.isModified("clickAction")
         onSelected: value => root.page.set("clickAction", String(value))

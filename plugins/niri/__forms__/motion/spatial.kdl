@@ -1,0 +1,171 @@
+// Nyxuri · spatial. Stock Niri supplies the window textures and premultiplied alpha.
+// Keep horizontal movement and column resizing on the same spring.
+animations {
+    workspace-switch {
+        spring damping-ratio=0.88 stiffness=710 epsilon=0.0001
+    }
+    horizontal-view-movement {
+        spring damping-ratio=0.86 stiffness=710 epsilon=0.0001
+    }
+    window-movement {
+        spring damping-ratio=0.86 stiffness=710 epsilon=0.0001
+    }
+
+    window-open {
+        duration-ms 300
+        curve "linear"
+        custom-shader r"
+            vec4 open_color(vec3 coords_geo, vec3 size_geo) {
+                float t = niri_clamped_progress;
+                vec2 size = max(size_geo.xy, vec2(1.0));
+                float rise = smoothstep(0.0, 0.20, t);
+                float lift = rise * (1.0 - smoothstep(0.23, 0.91, t));
+                float enter = 1.0 - smoothstep(0.0, 0.64, t);
+                float land = smoothstep(0.69, 0.86, t) * (1.0 - smoothstep(0.86, 1.0, t));
+
+                // Invert a camera projection onto a plane turning about its vertical axis.
+                // The closer left edge stays sharp. Limit the settling overshoot to 1 px.
+                float sine = 0.51 * lift;
+                float cosine = sqrt(1.0 - sine * sine);
+                float lens = sine * 0.48 * clamp(size.x / size.y, 0.55, 1.0);
+                float scale = 1.0 - 0.13 * lift - 0.045 * enter
+                    + min(0.007, 2.0 / max(size.x, size.y)) * land;
+                vec2 p = coords_geo.xy - 0.5 - min(vec2(0.08), vec2(22.0, 12.0) / size) * enter;
+                p.x -= 0.20 * lens;
+                float denom = max(0.32, scale * cosine - lens * p.x);
+                vec2 plane = 0.5 + p * vec2(1.0, cosine) / denom;
+                // Local projected size gives a one-pixel edge ramp while tilted.
+                // Return to the texture's exact alpha as the window lands.
+                vec2 span = size * (denom / cosine) * vec2(denom / scale, 1.0);
+
+                vec2 uv = (niri_geo_to_tex * vec3(plane, 1.0)).xy;
+                vec2 room = min(uv, 1.0 - uv) * span;
+                float edge = min(room.x, room.y);
+                if (edge <= -0.5)
+                    return vec4(0.0);
+                float coverage = mix(step(0.0, edge), clamp(0.5 + edge, 0.0, 1.0), smoothstep(0.0, 0.04, lift));
+                uv = clamp(uv, 0.0, 1.0);
+                vec4 c = texture2D(niri_tex, uv);
+                float farSide = smoothstep(0.06, 0.96, plane.x);
+                float radius = (0.22 + 1.55 * farSide) * lift;
+                if (radius > 0.12) {
+                    vec2 tap = (niri_geo_to_tex * vec3(vec2(1.0, 0.32) * radius / size, 0.0)).xy;
+                    vec4 pair = texture2D(niri_tex, clamp(uv - tap, 0.0, 1.0))
+                              + texture2D(niri_tex, clamp(uv + tap, 0.0, 1.0));
+                    c = mix(c, pair * 0.5, 0.55 * smoothstep(0.12, 0.52, radius));
+                }
+                float rim = 1.0 - smoothstep(0.0, 2.0, abs(plane.x) * size.x);
+                c.rgb *= 1.0 - 0.12 * farSide * lift;
+                c.rgb = mix(c.rgb, vec3(c.a), (0.04 * (1.0 - farSide) + 0.12 * rim) * lift);
+                return c * (rise * coverage);
+            }
+        "
+    }
+
+    window-close {
+        duration-ms 205
+        curve "linear"
+        custom-shader r"
+            vec4 close_color(vec3 coords_geo, vec3 size_geo) {
+                float t = niri_clamped_progress;
+                vec2 size = max(size_geo.xy, vec2(1.0));
+                float leave = smoothstep(0.0, 1.0, t);
+                float lift = smoothstep(0.0, 0.48, t) * (1.0 - smoothstep(0.54, 1.0, t));
+
+                // The right edge comes forward as the window recedes to the left.
+                float sine = -0.44 * lift;
+                float cosine = sqrt(1.0 - sine * sine);
+                float lens = sine * 0.48 * clamp(size.x / size.y, 0.55, 1.0);
+                float scale = 1.0 - 0.115 * lift - 0.15 * leave;
+                vec2 p = coords_geo.xy - 0.5 + min(vec2(0.09), vec2(36.0, 8.0) / size) * leave;
+                p.x -= 0.20 * lens;
+                float denom = max(0.32, scale * cosine - lens * p.x);
+                vec2 plane = 0.5 + p * vec2(1.0, cosine) / denom;
+                vec2 span = size * (denom / cosine) * vec2(denom / scale, 1.0);
+
+                vec2 uv = (niri_geo_to_tex * vec3(plane, 1.0)).xy;
+                vec2 room = min(uv, 1.0 - uv) * span;
+                float edge = min(room.x, room.y);
+                if (edge <= -0.5)
+                    return vec4(0.0);
+                float coverage = mix(step(0.0, edge), clamp(0.5 + edge, 0.0, 1.0), smoothstep(0.0, 0.04, lift));
+                uv = clamp(uv, 0.0, 1.0);
+                vec4 c = texture2D(niri_tex, uv);
+                float farSide = 1.0 - smoothstep(0.04, 0.94, plane.x);
+                float radius = (0.28 + 1.54 * farSide) * lift + 0.8 * leave;
+                if (radius > 0.12) {
+                    vec2 tap = (niri_geo_to_tex * vec3(vec2(1.0, 0.24) * radius / size, 0.0)).xy;
+                    vec4 pair = texture2D(niri_tex, clamp(uv - tap, 0.0, 1.0))
+                              + texture2D(niri_tex, clamp(uv + tap, 0.0, 1.0));
+                    c = mix(c, pair * 0.5, 0.55 * smoothstep(0.12, 0.52, radius));
+                }
+                c.rgb *= 1.0 - 0.13 * farSide * lift;
+                c.rgb = mix(c.rgb, vec3(c.a), 0.04 * (1.0 - farSide) * lift);
+                return c * ((1.0 - smoothstep(0.10, 1.0, t)) * coverage);
+            }
+        "
+    }
+
+    window-resize {
+        spring damping-ratio=0.86 stiffness=710 epsilon=0.0001
+        custom-shader r"
+            vec4 focus_sample(sampler2D tex, mat3 to_tex, vec2 plane, vec2 offset, vec2 span, float lift) {
+                vec2 uv = (to_tex * vec3(plane, 1.0)).xy;
+                vec2 room = min(uv, 1.0 - uv) * span;
+                float edge = min(room.x, room.y);
+                if (edge <= -0.5)
+                    return vec4(0.0);
+                float coverage = mix(step(0.0, edge), clamp(0.5 + edge, 0.0, 1.0), smoothstep(0.0, 0.04, lift));
+                uv = clamp(uv, 0.0, 1.0);
+                vec4 c = texture2D(tex, uv);
+                if (all(equal(offset, vec2(0.0))))
+                    return c * coverage;
+                vec2 tap = (to_tex * vec3(offset, 0.0)).xy;
+                vec4 pair = texture2D(tex, clamp(uv - tap, 0.0, 1.0))
+                          + texture2D(tex, clamp(uv + tap, 0.0, 1.0));
+                return (c * 0.5 + pair * 0.25) * coverage;
+            }
+
+            vec4 resize_color(vec3 coords_curr_geo, vec3 size_curr_geo) {
+                float t = niri_clamped_progress;
+                // The spring can keep settling after clamped progress reaches one.
+                if (t >= 1.0)
+                    return focus_sample(niri_tex_next, niri_geo_to_tex_next, coords_curr_geo.xy, vec2(0.0), size_curr_geo.xy, 0.0);
+                // Equal ratios mean no movement on that axis. The signed difference
+                // selects the edge, even during an interrupted vertical resize.
+                vec2 prev = vec2(niri_curr_geo_to_prev_geo[0][0], niri_curr_geo_to_prev_geo[1][1]);
+                vec2 next = vec2(niri_curr_geo_to_next_geo[0][0], niri_curr_geo_to_next_geo[1][1]);
+                vec2 delta = (prev - next) / max(prev + next, vec2(0.0001));
+                bool horizontal = abs(delta.x) >= abs(delta.y);
+                float change = horizontal ? delta.x : delta.y;
+                vec2 axis = horizontal ? vec2(sign(change), 0.0) : vec2(0.0, sign(change));
+                float lift = smoothstep(0.012, 0.26, abs(change))
+                    * smoothstep(0.0, 0.42, t) * (1.0 - smoothstep(0.42, 1.0, t));
+
+                float sine = 0.31 * lift;
+                float cosine = sqrt(1.0 - sine * sine);
+                float lens = sine * 0.36;
+                float scale = 1.0 - 0.060 * lift;
+                vec2 p = coords_curr_geo.xy - 0.5 - 0.022 * axis * lift;
+                float denom = max(0.48, scale * cosine - lens * dot(p, axis));
+                vec2 plane = 0.5 + p * mix(vec2(cosine), vec2(1.0), abs(axis)) / denom;
+                vec2 span = size_curr_geo.xy * (denom / cosine)
+                    * mix(vec2(1.0), vec2(denom / scale), abs(axis));
+                float farSide = smoothstep(-0.5, 0.5, dot(plane - 0.5, axis));
+                float radius = (0.25 + farSide) * lift;
+                vec2 blur = axis * (radius * smoothstep(0.12, 0.4, radius)) / max(size_curr_geo.xy, vec2(1.0));
+
+                // Hand off to the larger texture early when growing, late when shrinking.
+                float start = change > 0.0 ? 0.16 : 0.40;
+                float blend = smoothstep(start, start + 0.36, t);
+                vec4 c = vec4(0.0);
+                if (blend < 1.0)
+                    c = focus_sample(niri_tex_prev, niri_geo_to_tex_prev, plane, blur, span, lift) * (1.0 - blend);
+                if (blend > 0.0)
+                    c += focus_sample(niri_tex_next, niri_geo_to_tex_next, plane, blur, span, lift) * blend;
+                c.rgb *= 1.0 - 0.09 * farSide * lift;
+                return c;
+            }
+        "
+    }
+}

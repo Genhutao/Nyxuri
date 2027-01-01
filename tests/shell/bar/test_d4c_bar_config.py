@@ -275,14 +275,24 @@ class ConsumptionTest(unittest.TestCase):
         self.assertIn("axes.iconScale", scale)
 
     def test_bar_surface_files_scale_type_reads(self):
-        # Every NexusStyle.font.* read on a bar surface scales through
-        # BarScale.font / BarScale.fontFor(...) or BarScale.icon / BarScale.iconFor(...).
-        unscaled = re.compile(r"NexusStyle\.font\.[a-zA-Z]+(?![a-zA-Z])(?![^\n]*BarScale\.(font|icon))")
+        # M3 type sizes are raw sp. The single bar multiplier includes
+        # global, bar and entry scales. Never apply the global scale twice.
+        unscaled = re.compile(r"M3Tokens\.type\.baseline\.\w+\.size(?![^\n]*BarScale\.font)")
         for name in self.BAR_SURFACE_FONT_FILES:
             content = read(bar_file(name))
-            reads = [m.group(0) for m in unscaled.finditer(content)
-                     if not m.group(0).endswith("Weight")]
+            reads = [m.group(0) for line in content.splitlines()
+                     if "minimumPixelSize:" not in line for m in unscaled.finditer(line)]
             self.assertEqual(reads, [], f"{name} has unscaled type reads: {reads}")
+
+        scale = read(bar_file("BarScale.qml"))
+        self.assertIn("M3Tokens.fontScale * safeBar * safeEntry", scale)
+        for directory, _, names in os.walk(BAR_DIR):
+            for name in names:
+                if not name.endswith(".qml"):
+                    continue
+                content = read(os.path.join(directory, name))
+                self.assertNotRegex(content, r"\b(?:NexusStyle|Metrics)\.", name)
+                self.assertNotRegex(content, r"M3Tokens\.scaledSize\([^\n]+BarScale\.font", name)
 
     def test_settings_surfaces_stay_unscaled(self):
         for name in self.SETTINGS_SURFACE_FILES:

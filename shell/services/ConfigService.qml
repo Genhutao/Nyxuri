@@ -183,10 +183,15 @@ Singleton {
         const layered = LayerEngine.buildLayeredConfig(defaultsTree, userFiles, overridesClean);
         root._userFileLayers = userFiles;
         const normalizedEffective = ConfigSchema.normalizeTree(layered.effective, SchemaDefs.SCHEMA, ctx, diags);
-        const prunedOverrides = LayerEngine.diffAgainstBase(normalizedEffective, layered.userBase) || {};
+        // Diff and reset against what the user layer would actually load.
+        // A type fallback or clamped value is not an edit made by the GUI.
+        const normalizedBase = Object.keys(overridesClean).length > 0
+            ? ConfigSchema.normalizeTree(layered.userBase, SchemaDefs.SCHEMA, ctx, null)
+            : LayerEngine.cloneValue(normalizedEffective);
+        const prunedOverrides = LayerEngine.diffAgainstBase(normalizedEffective, normalizedBase) || {};
 
         root.userLayer = layered.userLayer;
-        root.userBase = layered.userBase;
+        root.userBase = normalizedBase;
         root.overridesData = prunedOverrides;
         root.rawConfig = normalizedEffective;
         root.origins = layered.origins;

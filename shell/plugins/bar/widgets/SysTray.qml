@@ -66,10 +66,24 @@ Item {
     function grabFocus() {
     }
 
-    function setExtraWindowAndGrabFocus(_window) {
+    function setExtraWindowAndGrabFocus(window) {
+        if (root.activeMenu && root.activeMenu !== window)
+            root.activeMenu.close();
+        root.activeMenu = window;
     }
 
     function releaseFocus() {
+        if (root.activeMenu && !root.activeMenu.menuOpen)
+            root.activeMenu = null;
+    }
+
+    onPopupItemsChanged: if (root.trayOverflowOpen && !root.popupItems.length) root.closeOverflowMenu()
+    Connections {
+        target: GlobalStates
+        function onScreenLockedChanged() {
+            if (GlobalStates.screenLocked)
+                root.closeOverflowMenu();
+        }
     }
 
     function closeOverflowMenu() {
@@ -96,24 +110,31 @@ Item {
             id: trayOverflowButton
             visible: root.showDrawerButton
             Layout.alignment: Qt.AlignVCenter | Qt.AlignHCenter
-            implicitWidth: Math.round(20 * BarScale.iconFor(root.widgetBar, root.widgetEntry))
-            implicitHeight: Math.round(20 * BarScale.iconFor(root.widgetBar, root.widgetEntry))
+            implicitWidth: Math.min(BarScale.capsuleCross(root.widgetBar, root.widgetEntry, root.vertical), Math.round(20 * BarScale.iconFor(root.widgetBar, root.widgetEntry)))
+            implicitHeight: implicitWidth
 
             MaterialSymbol {
                 anchors.centerIn: parent
-                iconSize: 18 * BarScale.iconFor(root.widgetBar, root.widgetEntry)
+                iconSize: Math.min(trayOverflowButton.width, M3Tokens.dp(18) * BarScale.iconFor(root.widgetBar, root.widgetEntry))
                 text: root.configuredIcon !== "" ? root.configuredIcon : (root.barAxes.position === "bottom" ? "keyboard_control_key" : "expand_more")
                 horizontalAlignment: Text.AlignHCenter
                 color: root.iconColorOverridden ? root.iconColor : root.contentColor
                 rotation: root.configuredIcon !== "" ? 0 : ((root.trayOverflowOpen ? 180 : 0) - (90 * root.vertical) + (180 * root.invertSide))
                 Behavior on rotation {
+                    enabled: BarMotion.travelFor(trayOverflowButton)
                     M3.SpatialAnim {
                         speed: M3Motion.fast
                     }
                 }
+                scale: toggle.pressed && BarMotion.detailFor(trayOverflowButton) ? 1 - 0.08 * M3Motion.pressScale : 1
+                Behavior on scale {
+                    enabled: BarMotion.detailFor(trayOverflowButton) && M3Motion.pressScale > 0
+                    M3.SpatialAnim { speed: M3Motion.fast; exiting: toggle.pressed }
+                }
             }
 
             TapHandler {
+                id: toggle
                 acceptedButtons: Qt.LeftButton
                 onTapped: {
                     if (root.popupItems.length > 0)

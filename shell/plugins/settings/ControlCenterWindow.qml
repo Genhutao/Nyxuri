@@ -234,6 +234,7 @@ FloatingWindow {
         fadeOutAnim.stop();
         switchAnim.stop();
         paneSlideAnim.stop();
+        pageContainer.reset();
         root._switchingPage = false;
         pageLoader.holdPresentation = false;
         pageContainer.opacity = 1;
@@ -268,6 +269,8 @@ FloatingWindow {
         root._switchingPage = false;
         pageSlideTranslate.y = root._animOffset;
         switchAnim.restart();
+        if (!paneSlideAnim.running)
+            pageContainer.arrive(root._animOffset);
     }
 
     function toggleWindow() {
@@ -365,14 +368,18 @@ FloatingWindow {
         } else if (changing) {
             fadeOutAnim.stop();
             switchAnim.stop();
+            pageContainer.reset();
             root._switchingPage = false;
             pageLoader.holdPresentation = false;
             pageContainer.opacity = 1;
             pageSlideTranslate.y = 0;
         }
         root.updatePageSource();
-        if (animate)
+        if (animate) {
             fadeOutAnim.restart();
+            if (!paneSlideAnim.running)
+                pageContainer.depart(root._animOffset);
+        }
         root._lastPage = root.currentPage;
         root.applyPendingPageSection();
         SettingsSearch.retrySearch();
@@ -555,8 +562,10 @@ FloatingWindow {
         }
 
         // Right transparent detail canvas: edge-locked with navZone (navZone.x + navZone.width === detailPane.x).
-        Item {
+        PageDepth {
             id: detailPane
+
+            position: root.isSinglePane && paneSlideAnim.running ? 1 - root._detailProgress : 0
 
             x: root.isSinglePane ? ((1 - root._detailProgress) * focusBoundary.width) : navZone.width
             anchors.top: parent.top
@@ -733,8 +742,9 @@ FloatingWindow {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
 
-                        Item {
+                        PageDepth {
                             id: pageContainer
+                            vertical: true
 
                             // The outgoing page is paint-only during its fade. Never
                             // let a click edit the previous route while loading.
@@ -855,6 +865,7 @@ FloatingWindow {
         property: "opacity"
         to: 0
         onFinished: {
+            pageContainer.reset();
             pageLoader.holdPresentation = false;
             root.updatePageSource();
             root._maybeStartFadeIn();

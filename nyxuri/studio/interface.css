@@ -9,6 +9,64 @@
 :root.contrast {--shadow:none}
 :root.contrast :is(button,a,input[type=search],.muted,small) {font-weight:650}
 :root.reduce * {animation:none!important;transition:none!important;scroll-behavior:auto!important}
+/* Only the viewport moves. Keep navigation stationary and usable, even when
+   a list behind it is far taller than the screen. No layer survives the turn. */
+:root[data-turn] {overflow-y:var(--turn-overflow)}
+:root[data-turn] #stage {
+  overflow:hidden;
+  height:calc(100vh - var(--turn-top));height:calc(100dvh - var(--turn-top))
+}
+:root[data-turn=pages] {view-transition-name:none}
+:root[data-turn=pages] #stage {view-transition-name:studio-page}
+:root[data-turn=pages]::view-transition {pointer-events:none}
+:root[data-turn=pages]::view-transition-group(studio-page) {
+  animation:none;transform:translateY(var(--turn-top));clip-path:inset(0 0 0 var(--turn-left));
+  background:radial-gradient(ellipse at 50% 40%,var(--tint),var(--paper) 85%)
+}
+:root[data-turn=pages]::view-transition-image-pair(studio-page) {perspective:clamp(760px,98vw,1800px)}
+:root[data-turn=pages]::view-transition-old(studio-page),
+:root[data-turn=pages]::view-transition-new(studio-page) {
+  inset:0 0 0 var(--turn-left);inline-size:calc(100% - var(--turn-left));
+  block-size:100%;object-fit:none;object-position:right bottom;
+  mix-blend-mode:normal;backface-visibility:hidden;background:var(--paper);overflow:clip
+}
+:root[data-turn=pages]::view-transition-old(studio-page) {animation:page-away calc(.74 * var(--turn-time)) ease-in both}
+:root[data-turn=pages]::view-transition-new(studio-page) {animation:page-arrive var(--turn-time) var(--turn-delay) linear both}
+@keyframes page-away {
+  0% {transform:none;filter:none;opacity:1;animation-timing-function:cubic-bezier(.3,.02,.48,.94)}
+  100% {
+    transform:translate3d(calc(-48% * var(--turn-x) * var(--turn-travel)),calc(-44% * var(--turn-y) * var(--turn-travel)),calc(-370px * var(--turn-depth)))
+      rotateY(calc(30deg * var(--turn-x) * var(--turn-depth))) rotateX(calc(-22deg * var(--turn-y) * var(--turn-depth)));
+    opacity:0;filter:blur(calc(6 * var(--turn-blur))) brightness(.8);border-radius:var(--r-large)
+  }
+}
+@keyframes page-arrive {
+  0% {
+    transform:translate3d(calc(87% * var(--turn-x) * var(--turn-travel)),calc(86% * var(--turn-y) * var(--turn-travel)),calc(-330px * var(--turn-depth)))
+      rotateY(calc(-53deg * var(--turn-x) * var(--turn-depth))) rotateX(calc(39deg * var(--turn-y) * var(--turn-depth)));
+    border-radius:var(--r-large);opacity:0;filter:blur(calc(3 * var(--turn-blur)));
+    animation-timing-function:cubic-bezier(.29,.5,.34,1)
+  }
+  0%,23% {
+    border-radius:var(--r-large);
+    box-shadow:calc(-1px * var(--turn-x)) calc(-1px * var(--turn-y)) var(--card),
+      calc(-4px * var(--turn-x) * var(--turn-depth)) calc(-4px * var(--turn-y) * var(--turn-depth)) var(--tint),
+      calc(-13px * var(--turn-x) * var(--turn-depth)) calc(-13px * var(--turn-y) * var(--turn-depth)) var(--brand),
+      calc(-15px * var(--turn-x) * var(--turn-depth)) calc(-15px * var(--turn-y) * var(--turn-depth)) var(--on),
+      calc(-24px * var(--turn-x)) calc(-24px * var(--turn-y)) 48px #11152e55
+  }
+  13% {opacity:1}
+  48% {filter:none}
+  66% {border-radius:0;box-shadow:none}
+  72% {
+    transform:translate3d(calc(-3px * var(--turn-x) * var(--turn-shake)),calc(-3px * var(--turn-y) * var(--turn-shake)),0)
+      rotateY(calc(.42deg * var(--turn-x) * var(--turn-shake))) rotateX(calc(-.36deg * var(--turn-y) * var(--turn-shake)));
+    animation-timing-function:ease-out
+  }
+  86% {transform:translate(calc(.9px * var(--turn-x) * var(--turn-shake)),calc(.9px * var(--turn-y) * var(--turn-shake)))}
+  100% {transform:none;opacity:1;filter:none;box-shadow:none;border-radius:0}
+}
+:root[data-turn=enter] body {overflow-x:clip}
 body {font-size:calc(15px * var(--scale))}
 button,select,input[type=search],.control,.muted,dialog p,.shop-card button {font-size:var(--body)}
 small,.link,.store-title small,.program-copy small,.seg button {font-size:calc(13px * var(--scale))}
@@ -175,4 +233,37 @@ nav button {gap:7px;padding:0 15px;white-space:nowrap;min-width:0}
 @media(forced-colors:active) {
   button,input,select,.mark {border:1px solid ButtonText}
   [aria-pressed=true] {outline:2px solid Highlight;outline-offset:-3px}
+}
+
+/* Five pages in the browser, six in the companion. Size the middle track by
+   the space the selected typeface and toolbar actually leave for it. */
+@media (min-width:811px) and (max-width:1059px) {
+  .topbar nav {container:studioNav / inline-size;flex:1;justify-content:center}
+  .topbar .brand b {display:none}
+}
+@media (min-width:1060px) {
+  :root:not([data-nav=side]) .topbar nav {container:studioNav / inline-size;flex:1;justify-content:center}
+}
+@media (max-width:810px) {
+  .topbar nav {container:studioNav / inline-size}
+}
+@container studioNav (max-width:850px) {
+  nav button {padding-inline:9px;gap:5px}
+}
+@container studioNav (max-width:735px) {
+  nav button {padding-inline:6px;font-size:min(13px,var(--body))}
+}
+@container studioNav (min-width:495px) and (max-width:626px) {
+  nav button svg {display:none}
+  nav button {min-height:40px}
+}
+@container studioNav (max-width:495px) {
+  nav button {flex:1;flex-direction:row;min-height:41px;font-size:12px;gap:6px;padding:0 5px}
+  nav button svg {display:block}
+  nav button:not(.active) span {display:none}
+  nav button.active {flex:none;padding-inline:11px}
+}
+@container studioNav (max-width:335px) {
+  nav button.active {font-size:11px;padding-inline:8px}
+  nav button.active svg {display:none}
 }

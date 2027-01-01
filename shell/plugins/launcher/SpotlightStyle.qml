@@ -25,7 +25,7 @@ QtObject {
     // Caelestia's compact desktop list expands for the independent font scale.
     readonly property int resultRowHeight: Math.max(M3Tokens.size.controlM, M3Tokens.scaledSize(M3Tokens.type.baseline.bodyMedium.lineHeight + M3Tokens.type.baseline.bodySmall.lineHeight) + M3Tokens.padding.largeIncreased)
     readonly property int resultRowSpacing: M3Tokens.spacing.extraSmall
-    readonly property int resultScrollDuration: M3Motion.scaledDuration(M3Motion.effectsSpec(M3Motion.normal).duration)
+    readonly property int resultScrollDuration: M3Motion.detailEnabled && M3Motion.travelScale > 0 ? M3Motion.scaledDuration(M3Motion.effectsSpec(M3Motion.normal).duration) : 0
     readonly property int appGridPanelWidth: PersonalizationConfig.spotlightGridColumns * appGridCellWidth + resultPadding * 2
     readonly property int appGridMaxHeight: 560
     readonly property int appGridCellWidth: Math.max(M3Tokens.dp(136), appGridIconSize + M3Tokens.padding.largeIncreased * 2)
@@ -33,8 +33,8 @@ QtObject {
     readonly property int appGridGap: M3Tokens.spacing.small
     readonly property int appGridIconSize: PersonalizationConfig.spotlightIconSize
     readonly property int appGridLabelHeight: M3Tokens.scaledSize(2 * M3Tokens.type.baseline.bodyMedium.lineHeight)
-    readonly property real appGridHoverScale: M3Motion.reducedMotion ? 1 : 1.1
-    readonly property real appGridPressedScale: 0.94
+    readonly property real appGridHoverScale: 1 + 0.10 * M3Motion.travelScale
+    readonly property real appGridPressedScale: 1 - 0.06 * M3Motion.pressScale
     // Wayland blur regions have a hard, integer edge. Keep that edge beneath
     // the antialiased translucent surface so X-Ray wallpaper-only blur cannot
     // expose a stair-stepped boundary.
@@ -48,7 +48,7 @@ QtObject {
     readonly property real wallpaperPreviewAspectRatio: 16 / 9
     readonly property int wallpaperLabelGap: M3Tokens.spacing.small
     readonly property int wallpaperLabelHeight: M3Tokens.scaledSize(M3Tokens.type.baseline.labelLarge.lineHeight) + M3Tokens.padding.small
-    readonly property real wallpaperHoverScale: M3Motion.reducedMotion ? 1 : 1.045
+    readonly property real wallpaperHoverScale: 1 + 0.045 * M3Motion.travelScale
     readonly property int wallpaperCurrentMarkSize: M3Tokens.size.controlXS
     readonly property int windowHorizontalMargin: 32
     readonly property int windowBottomMargin: 40

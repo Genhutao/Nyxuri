@@ -7,6 +7,7 @@ Item {
     required property string desktopId
     readonly property string dockKind: desktopId === ApplicationService.smallSpaceApplication.id ? "small-spacer" : desktopId === ApplicationService.spaceApplication.id ? "spacer" : "app"
     required property Item iconItem
+    required property Item hitTarget
     property bool dragged: false
     property bool preparing: false
     property bool nativeDragActive: false
@@ -65,6 +66,10 @@ Item {
     DragHandler {
         id: gesture
 
+        // Observe the same press as the click owner. A handler on a sibling
+        // overlay can take the initial press before MouseArea ever sees it.
+        parent: root.hitTarget
+        enabled: root.enabled
         target: null
         acceptedButtons: Qt.LeftButton
         onActiveChanged: {

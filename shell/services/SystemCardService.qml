@@ -107,6 +107,23 @@ Singleton {
         return root.commit(CardState.setEnabled(root.internalState, String(cardId), enabled), cardId, false);
     }
 
+    // A user can place a card directly from Settings, even if it was disabled
+    // in the drawer. Commit once and keep its screen and drag position on hide.
+    function setDesktopVisible(cardId, visible, suggestedScreen) {
+        const id = String(cardId);
+        if (!root.preferencesLoaded || !root.cardIds.includes(id))
+            return false;
+        const current = root.card(id);
+        if (!current || !!visible === (current.enabled && current.container === "desktop"))
+            return false;
+        let next = root.internalState;
+        if (visible && current.container !== "desktop") {
+            const screen = current.screenName || String(suggestedScreen || "");
+            next = CardState.setContainer(next, id, "desktop", screen, undefined, undefined, current.desktop.placementSpace);
+        }
+        return root.commit(CardState.setEnabled(next, id, visible), id, !!visible);
+    }
+
     function setContainer(cardId, container, screenName, xNorm, yNorm, placementSpace) {
         const id = String(cardId);
         const next = CardState.setContainer(root.internalState, id, container, screenName, xNorm, yNorm, placementSpace);

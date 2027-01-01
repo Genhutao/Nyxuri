@@ -68,6 +68,66 @@ Singleton {
     }
     Binding {
         target: Appearance
+        property: "detailMotion"
+        value: PersonalizationConfig.shellDetailMotion
+    }
+    Binding {
+        target: Appearance
+        property: "travelScale"
+        value: PersonalizationConfig.shellTravelScale
+    }
+    Binding {
+        target: Appearance
+        property: "pressScale"
+        value: PersonalizationConfig.shellPressScale
+    }
+    Binding {
+        target: Appearance
+        property: "staggerScale"
+        value: PersonalizationConfig.shellStaggerScale
+    }
+    Binding {
+        target: Appearance
+        property: "shakeScale"
+        value: PersonalizationConfig.shellShakeScale
+    }
+    Binding {
+        target: Appearance
+        property: "defocusScale"
+        value: PersonalizationConfig.shellDefocusScale
+    }
+    Binding {
+        target: Appearance
+        property: "transitionBlur"
+        value: PersonalizationConfig.shellBlurEnabled
+    }
+    Binding {
+        target: Appearance
+        property: "focusWidth"
+        value: PersonalizationConfig.shellFocusWidth
+    }
+    Binding {
+        target: Appearance
+        property: "stateLayerScale"
+        value: PersonalizationConfig.shellStateLayerScale
+    }
+    Binding {
+        target: Appearance
+        property: "spatialDepth"
+        value: PersonalizationConfig.shellSpatialDepth
+    }
+    Binding {
+        target: Appearance
+        property: "spatialView"
+        value: PersonalizationConfig.shellSpatialView
+    }
+    Binding {
+        target: Appearance
+        property: "lowPower"
+        value: Battery.isLowAndNotCharging && !Battery.isPluggedIn
+    }
+    Binding {
+        target: Appearance
         property: "globalBorderEnabled"
         value: PersonalizationConfig.shellGlobalBorderEnabled
     }

@@ -15,6 +15,10 @@ Item {
     property real revealProgress: 1
     property real spatialProgress: root.revealProgress
     property real effectsProgress: root.revealProgress
+    property int staggerIndex: 0
+    property bool presentDepth: false
+    property real pull: 0
+    property bool defocusEnabled: false
     property real uiScale: 1
     property real cardRadius: M3Tokens.shape.extraLarge
     property real borderWidth: 1
@@ -25,9 +29,13 @@ Item {
     readonly property alias surfaceItem: surface
     readonly property alias blurItem: blurGeometryAnchor
 
-    readonly property real animOpacity: Math.max(0, Math.min(1, root.effectsProgress))
-    readonly property real animScale: M3Motion.reducedMotion ? 1 : (0.975 + 0.025 * root.spatialProgress)
-    readonly property real animTranslateY: M3Motion.reducedMotion ? 0 : ((1 - root.spatialProgress) * (root.slideFromBelow ? 10 : -10))
+    // Delay neighbors on the same clock. All of them still reach their final
+    // values in the parent's last frame, including a reversal during exit.
+    readonly property real lag: Math.min(0.27, Math.max(0, root.staggerIndex) * 0.09 * M3Motion.staggerScale)
+    readonly property real animOpacity: Math.max(0, Math.min(1, (root.effectsProgress - root.lag) / (1 - root.lag)))
+    readonly property real remaining: M3Motion.travelEnabled ? (1 - root.spatialProgress) / (1 - root.lag) : 0
+    readonly property real animScale: 1 - 0.025 * root.remaining
+    readonly property real animTranslateY: root.remaining * M3Tokens.dp(12) * (root.slideFromBelow ? 1 : -1)
 
     function containsPoint(hostItem, hostX, hostY) {
         if (!surface.visible || surface.width <= 0 || surface.height <= 0)
@@ -44,38 +52,51 @@ Item {
         readonly property real radius: root.cardRadius
 
         anchors.fill: parent
-        opacity: (root.blurEnabled && root.revealProgress >= 0.99) ? 1 : 0
+        opacity: root.blurEnabled && root.active && !relief.lifted && root.animOpacity >= 0.98
+            && Math.abs(root.remaining) < 0.03 ? 1 : 0
     }
 
-    StyledRectangularShadow {
-        target: surface
-        opacity: surface.opacity
-    }
-
-    Rectangle {
-        id: surface
-
+    DepthTransition {
+        id: relief
         anchors.fill: parent
+        open: root.presentDepth
+        edge: root.onLeft ? "left" : "right"
+        intensity: 0.96
+        pull: root.pull
         radius: root.cardRadius
-        antialiasing: true
-        color: root.surfaceColor
-        border.width: root.borderWidth
-        border.color: M3Tokens.surfaceBorder(Appearance.colors.colLayer0Border)
-        clip: true
         opacity: root.animOpacity
         scale: root.animScale
         transformOrigin: root.onLeft ? Item.TopLeft : Item.TopRight
-        transform: Translate {
-            y: root.animTranslateY
+        transform: Translate { y: root.animTranslateY }
+
+        StyledRectangularShadow {
+            target: surface
+            opacity: surface.opacity
         }
 
-        Item {
-            id: contentSlot
+        Rectangle {
+            id: surface
 
-            width: parent.width / root.uiScale
-            height: parent.height / root.uiScale
-            scale: root.uiScale
-            transformOrigin: Item.TopLeft
+            anchors.fill: parent
+            radius: root.cardRadius
+            antialiasing: true
+            color: root.surfaceColor
+            border.width: root.borderWidth
+            border.color: M3Tokens.surfaceBorder(Appearance.colors.colLayer0Border)
+            clip: true
+            layer.enabled: root.defocusEnabled && root.active && root.visible
+                && root.animOpacity > 0.01 && root.animOpacity < 0.98
+                && M3Motion.defocusScale > 0 && GraphicsInfo.api !== GraphicsInfo.Software
+            layer.effect: TransitionBlur { progress: root.animOpacity }
+
+            Item {
+                id: contentSlot
+
+                width: root.uiScale > 0 ? parent.width / root.uiScale : parent.width
+                height: root.uiScale > 0 ? parent.height / root.uiScale : parent.height
+                scale: root.uiScale
+                transformOrigin: Item.TopLeft
+            }
         }
     }
 }

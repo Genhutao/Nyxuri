@@ -6,9 +6,8 @@
 ## 进行中
 
 ### D5 跨表面统一 / M3 Expressive（[design-system](llms-wiki/shell/design-system.md)）
-- 红线：新代码只消费 `M3Tokens` / `M3Motion` / `M3.*`，禁止向 `shell/ui/legacy/` 新增引用；每清零一表面即下压棘轮并删除归零旧件
-- [ ] D5-4：Lock(3) + Dock(2) 换血（锁屏 `Metrics` 常量下沉）
-- [ ] D5-5：Bar(17) + FilePicker + `ui/` 共享件收官，物理删除 `shell/ui/legacy/`、`NexusStyle.qml`、`Metrics.qml`（棘轮归零）
+- 红线：内置界面只消费 `M3Tokens` / `M3Motion` / `M3.*`。根入口保留 `qs.ui.legacy`，保证树外插件仍能加载。
+- [ ] D5-5：为树外插件提供旧控件迁移说明，确定兼容窗口后再移除 `shell/ui/legacy/`、`NexusStyle.qml`、`Metrics.qml`。
 
 ### qs-rs 运行时切换（[delayed-decisions](llms-wiki/delayed-decisions.md)）
 - [ ] 补齐 5 项缺口（IdleInhibitor / parentWindow / TransformWatcher / ElapsedTimer / startSystemMove）

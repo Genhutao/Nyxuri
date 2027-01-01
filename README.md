@@ -176,6 +176,14 @@ Extract the full `Nyxuri-Windows.zip` and open `Nyxuri.exe` on Windows 10 or 11 
 - Start with `.\Nyxuri.exe --portable --apps` for a separate `Nyxuri-Data` folder beside the executable. Keep this folder private and reselect EXEs when a drive letter changes. Normal storage is under `%LOCALAPPDATA%\Nyxuri\Windows`.
 - In Nyxuri Shell on Linux, use `/files` to find an EXE and review its command. Choose an existing Wine prefix or the system handler. Only open files you trust.
 
+### Try a page turn
+
+Open Settings → Theme on Linux and switch between Styles, Spatial and Colors. The page tilts into view and settles flat. In Surfaces & Motion, select Expressive to make the turn more pronounced, then adjust depth, defocus and shake. Choose Flat or reduce motion to remove perspective.
+
+Open Spatial to rotate the preview, select a layer or tap a shape to watch it lift and settle. Windows users can run `Nyxuri.exe --motion`. The offline Studio opens the same demo at `Nyxuri-Studio.html#motion`. It renders surfaces on demand with WebGL2 and falls back to Canvas.
+
+With this repository’s Niri configuration installed, run `nyxuri use niri slot motion spatial` to enable perspective shaders when windows open, close or resize in a tiled column. Workspace switches keep Niri's sliding motion with a tuned spring. Substitute `default` to restore the original configuration or `off` to disable compositor animations. Shell motion preferences are independent.
+
 ### Interface and desktop styles
 
 The companion and desktop each have six starting styles. Adjust navigation, color, fonts, spacing, contrast and motion in the interface panel. Save up to eight custom looks. Desktop profiles have nine color schemes. Copy a style from Theme → Styles in the Linux shell, then open Share style in Studio and paste the TOML. You can undo it with `Ctrl+Z`.

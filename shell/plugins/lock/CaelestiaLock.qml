@@ -28,10 +28,11 @@ Item {
     readonly property real lockHeightMult: 0.7
     readonly property real lockRatio: 16 / 9
     readonly property real targetHeight: Math.max(1, height * root.lockHeightMult)
-    readonly property real targetWidth: targetHeight * root.lockRatio
-    readonly property real compactSize: Math.min(Metrics.lockIconPanelSize, targetHeight)
+    readonly property real targetWidth: Math.max(1, Math.min(targetHeight * root.lockRatio,
+        width - Math.min(width * 0.08, M3Tokens.lock.outerPadding * 2)))
+    readonly property real compactSize: Math.min(M3Tokens.lock.iconPanelSize, targetHeight)
     readonly property real compactRadius: compactSize / 4
-    readonly property real panelRadius: Metrics.lockCardRadius * 1.5
+    readonly property real panelRadius: M3Tokens.lock.cardRadius * 1.5
     readonly property bool contentMaskActive: root.contentOpacity > 0 && (root.isExiting || root.morphProgress < 0.999 || root.contentScale < 0.999)
 
     function resolveSnapshot() {
@@ -55,6 +56,8 @@ Item {
 
         startupStarted = true;
         startupAnim.start();
+        if (!M3Motion.travelEnabled)
+            startupAnim.complete();
     }
 
     function focusAuth() {
@@ -115,7 +118,7 @@ Item {
         fillMode: Image.Stretch
         asynchronous: false
         cache: true
-        visible: source !== ""
+        visible: source !== "" && GraphicsInfo.api !== GraphicsInfo.Software && M3Motion.travelEnabled
         layer.enabled: visible && status === Image.Ready && root.backgroundBlur > 0
         onStatusChanged: root.maybeStartStartupAnimation()
 
@@ -280,8 +283,8 @@ Item {
                 id: lockContent
 
                 anchors.centerIn: parent
-                width: root.targetWidth - Metrics.lockOuterPadding * 2
-                height: root.targetHeight - Metrics.lockOuterPadding * 2
+                width: Math.max(0, root.targetWidth - M3Tokens.lock.outerPadding * 2)
+                height: Math.max(0, root.targetHeight - M3Tokens.lock.outerPadding * 2)
                 context: root.context
                 screenHeight: root.height
                 opacity: root.contentOpacity

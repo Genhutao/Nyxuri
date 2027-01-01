@@ -124,6 +124,27 @@ nyxuri-shell --action super-up       # 松开 Super（GlobalStates.superDown=fal
 nyxuri shell switch noctalia
 ```
 
+### 4. 原版 Niri 的窗口动效
+
+Nyxuri 的 Niri 插件提供独立的 [`motion` 槽位](../forms.md)。首次安装沿用 `animations.kdl`。
+切换预设只替换 `nyxuri-motion.kdl` 并请求 Niri 重载。每次只选一项。
+
+| 命令 | 结果 |
+| --- | --- |
+| `nyxuri use niri slot motion spatial` | 开窗时左边缘抬起、远侧轻微失焦，落平后恢复原始像素。关窗反向收拢。调整列宽或同列窗口高度时沿变化较大的轴转动 |
+| `nyxuri use niri slot motion default` | 移除预设的影响，恢复原有动画 |
+| `nyxuri use niri slot motion off` | 关闭合成器动画。Shell 内部动效仍由主题页控制 |
+
+自管 `config.kdl` 时，在 `include "animations.kdl"` 之后、`include "__custom__.kdl"` 之前加入
+`include optional=true "nyxuri-motion.kdl"`。后载入的同名动画优先，原有全局 `off` 仍然有效。
+Shell 的空间片段、低电模式和减弱动效开关不会改写合成器配置。
+
+在隔离的 Niri 会话中运行 `niri validate`，再打开、关闭一个测试窗口，并用 `switch-preset-column-width`
+和 `maximize-column` 检查缩放与落平。另看 Niri 日志中是否有着色器编译警告。原版只在开窗、关窗和
+符合条件的手动缩放时运行自定义着色器。工作区切换、横向滚动和窗口移动使用原生弹簧。
+极小的尺寸变化会跳过动画，详见 [Niri 动画配置](https://github.com/YaLTeR/niri/blob/main/docs/wiki/Configuration%3A-Animations.md)。
+槽位切换和用户配置保留测试见 `tests/shell/compositors/test_niri_motion.py`。
+
 ## 性能基准
 
 宿主只编排 Podman，不启动图形进程：

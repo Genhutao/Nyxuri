@@ -8,8 +8,8 @@ import qs.ui.m3 as M3
 // StyledText, including the number-font switch and the slide/fade text-change
 // animation.
 //
-// Token mapping (D-1 single M3 scale; the local 0.85 dense-panel era is
-// over — type comes from NexusStyle.font at 1.0 everywhere):
+// Token mapping (D-1 single M3 scale; the 1.0 baseline is scaled
+// once with the global text preference):
 //   small/smallie 15/13 -> bodyMedium   14
 //   normal        16    -> bodyLarge    16
 //   larger        19    -> titleLarge   22
@@ -44,7 +44,7 @@ Text {
     font {
         hintingPreference: Fonts.hintingPreference !== undefined ? Fonts.hintingPreference : Font.PreferDefaultHinting
         family: root.defaultFont
-        pixelSize: NexusStyle.font.bodyLarge
+        pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyLarge.size)
         weight: Fonts.uiWeight !== undefined ? Fonts.uiWeight : Font.Normal
     }
     color: Appearance.m3colors.m3onBackground

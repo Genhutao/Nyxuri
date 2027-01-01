@@ -16,6 +16,7 @@ GridView {
     required property var results
     required property int selectedIndex
     property bool quickKeys: false
+    property ResultArrival arrival
     property bool hasMore: false
     property real viewportMaskRadius: M3Tokens.shape.large
     property real bottomSpacer: 0
@@ -37,7 +38,19 @@ GridView {
             root.contentY = y;
         }
     }
-    onContentYChanged: if (hasMore) Qt.callLater(root.checkLoadMore)
+    // WheelScrollController can move content without a native Flickable
+    // gesture. Never create transient artwork on rows passing the cursor.
+    property bool pointerReady: false
+    property bool _pointerSelecting: false
+    onContentYChanged: {
+        root.pointerReady = false;
+        if (root.visible && !atYBeginning && root.arrival?.running)
+            root.arrival.settle();
+        if (hasMore)
+            Qt.callLater(root.checkLoadMore);
+    }
+    onMovementStarted: if (root.visible && root.arrival?.running) root.arrival.settle()
+    onSelectedIndexChanged: if (root.visible && !root._pointerSelecting && selectedIndex > 0 && root.arrival?.running) root.arrival.settle()
 
     model: root.results
     currentIndex: count ? root.selectedIndex : -1
@@ -77,6 +90,7 @@ GridView {
 
         required property int index
         required property var modelData
+        readonly property int row: Math.floor(tile.index / root.columns)
         readonly property bool selected: tile.index === root.selectedIndex
         width: root.cellWidth
         height: root.cellHeight
@@ -86,11 +100,16 @@ GridView {
 
             anchors.fill: parent
             anchors.margins: root.style.appGridGap / 2
+            transform: Translate {
+                y: root.arrival?.slide(tile.row) ?? 0
+            }
             radius: tileMouse.pressed ? M3Tokens.shape.small : root.maskRadius
             surfaceColor: tile.selected ? M3Tokens.color.m3secondaryContainer : "transparent"
-            scale: tileMouse.pressed && !M3Motion.reducedMotion ? root.style.appGridPressedScale : 1
+            scale: tileMouse.pressed ? root.style.appGridPressedScale : 1
+            animateRadius: M3Motion.detailEnabled
 
             Behavior on scale {
+                enabled: M3Motion.detailEnabled && M3Motion.activeFor(tile)
                 M3.SpatialAnim {
                     speed: M3Motion.fast
                 }
@@ -104,45 +123,66 @@ GridView {
                 color: tile.selected ? M3Tokens.color.m3onSecondaryContainer : M3Tokens.color.m3onSurface
             }
 
-            ThemeIcon {
-                id: appIcon
-
+            AppIconFold {
+                id: fold
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.top: parent.top
                 anchors.topMargin: M3Tokens.padding.medium
                 width: Math.max(0, Math.min(root.style.appGridIconSize, parent.width - M3Tokens.padding.large))
                 height: width
-                visible: !tile.modelData.symbol
-                iconSource: visible ? ApplicationService.iconSource(tile.modelData.icon) : ""
-                sourceSize.width: root.style.appGridIconSize * 2
-                sourceSize.height: root.style.appGridIconSize * 2
-                asynchronous: true
-                fillMode: Image.PreserveAspectFit
-                scale: tile.selected || tileMouse.containsMouse ? root.style.appGridHoverScale : 1
+                phase: tile.index < Math.min(root.columns * 2, 8) && tile.y < root.height
+                    ? root.arrival?.fold(tile.row) ?? 0 : 0
 
-                Behavior on scale {
-                    M3.SpatialAnim {
-                        speed: M3Motion.fast
+                ApplicationIcon {
+                    id: appIcon
+                    anchors.fill: parent
+                    active: !tile.modelData.symbol
+                    visible: active
+                    applicationId: tile.modelData.appObject?.id || ""
+                    desktopEntry: tile.modelData.appObject ?? null
+                    iconPath: tile.modelData.icon || ""
+                    sourceScale: 2
+                    ink: tile.selected ? M3Tokens.color.m3onSecondaryContainer : M3Tokens.color.m3onSurfaceVariant
+                    property real hoverScale: tile.selected || tileMouse.containsMouse ? root.style.appGridHoverScale : 1
+                    scale: fold.artworkScale * (1 + (hoverScale - 1) * (1 - appPlane.intensity * 0.5))
+                    transform: fold.phase > 0 ? fold.faceTransform : appPlane.transforms
+
+                    Behavior on hoverScale {
+                        enabled: M3Motion.detailEnabled && M3Motion.activeFor(tile)
+                        M3.SpatialAnim {
+                            speed: M3Motion.fast
+                        }
+                    }
+                    M3.ArtworkPlane {
+                        id: appPlane
+                        anchors.fill: parent
+                        reflective: false
+                        permitted: appIcon.hasArtwork && !LauncherState.externalDragActive && !root.moving
+                            && root.pointerReady && !root.arrival?.running
+                        engaged: tileMouse.containsMouse
+                        contact: active ? Qt.point(tileMouse.mouseX / Math.max(1, tileMouse.width),
+                                                   tileMouse.mouseY / Math.max(1, tileMouse.height)) : Qt.point(0.5, 0.5)
                     }
                 }
-            }
 
-            Item {
-                id: appSymbol
-                anchors.centerIn: appIcon
-                width: appIcon.width
-                height: width
-                visible: !!tile.modelData.symbol
-                scale: appIcon.scale
+                Item {
+                    id: appSymbol
+                    anchors.centerIn: appIcon
+                    width: appIcon.width
+                    height: width
+                    visible: !!tile.modelData.symbol
+                    scale: appIcon.scale
+                    transform: fold.faceTransform
 
-                MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: tile.modelData.symbol || ""
-                    iconSize: appIcon.width
-                    color: tile.selected ? M3Tokens.color.m3onSecondaryContainer : (tile.modelData.appObject?.dragOnly ? M3Tokens.color.m3onSurfaceVariant : M3Tokens.color.m3primary)
-                    transform: Scale {
-                        origin.x: appSymbol.width / 2
-                        xScale: tile.modelData.appObject?.id === ApplicationService.smallSpaceApplication.id ? 0.5 : 1
+                    MaterialSymbol {
+                        anchors.centerIn: parent
+                        text: tile.modelData.symbol || ""
+                        iconSize: appIcon.width
+                        color: tile.selected ? M3Tokens.color.m3onSecondaryContainer : (tile.modelData.appObject?.dragOnly ? M3Tokens.color.m3onSurfaceVariant : M3Tokens.color.m3primary)
+                        transform: Scale {
+                            origin.x: appSymbol.width / 2
+                            xScale: tile.modelData.appObject?.id === ApplicationService.smallSpaceApplication.id ? 0.5 : 1
+                        }
                     }
                 }
             }
@@ -150,7 +190,7 @@ GridView {
             M3.Label {
                 id: appName
 
-                anchors.top: appIcon.bottom
+                anchors.top: fold.bottom
                 anchors.topMargin: M3Tokens.spacing.small
                 anchors.left: parent.left
                 anchors.right: parent.right
@@ -193,10 +233,18 @@ GridView {
             Accessible.selected: tile.selected
             Accessible.onPressAction: root.activationRequested(tile.index)
             onPositionChanged: {
-                if (containsMouse)
+                if (containsMouse) {
+                    root.pointerReady = true;
+                    // Hover moves the highlight, without snapping every
+                    // entering icon flat. Press, scroll and keyboard settle.
+                    root._pointerSelecting = true;
                     root.selectionRequested(tile.index);
+                    root._pointerSelecting = false;
+                }
             }
             onPressed: mouse => {
+                if (root.arrival?.running)
+                    root.arrival.settle();
                 feedback.startRipple(mouse.x, mouse.y);
                 appDrag.resetGesture();
             }
@@ -210,6 +258,7 @@ GridView {
 
         SpotlightAppDrag {
             id: appDrag
+            hitTarget: tileMouse
             desktopId: tile.modelData.appObject ? String(tile.modelData.appObject.id) : ""
             iconItem: tile.modelData.symbol ? appSymbol : appIcon
         }

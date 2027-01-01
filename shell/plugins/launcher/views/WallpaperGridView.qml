@@ -19,6 +19,7 @@ GridView {
     property bool hasMore: false
     property bool activeMode: false
     property bool quickKeys: false
+    property ResultArrival arrival
     property real viewportMaskRadius: M3Tokens.shape.large
     property real bottomSpacer: 0
     readonly property real maskRadius: Math.min(root.viewportMaskRadius, width / 2, height / 2)
@@ -69,7 +70,13 @@ GridView {
     highlight: Item {}
     highlightMoveDuration: style.resultScrollDuration
     cacheBuffer: 0
-    onContentYChanged: checkLoadMore()
+    property bool pointerReady: false
+    onContentYChanged: {
+        root.pointerReady = false;
+        checkLoadMore();
+    }
+    onMovementStarted: if (root.visible && root.arrival?.running) root.arrival.settle()
+    onSelectedIndexChanged: if (root.visible && selectedIndex > 0 && root.arrival?.running) root.arrival.settle()
     onHeightChanged: Qt.callLater(checkLoadMore)
     onCountChanged: Qt.callLater(checkLoadMore)
 
@@ -103,6 +110,9 @@ GridView {
 
             anchors.fill: parent
             anchors.margins: root.style.wallpaperGridGap / 2
+            transform: Translate {
+                y: root.arrival?.offset(Math.floor(wallpaperDelegate.index / root.columnCount)) ?? 0
+            }
             radius: root.maskRadius
             surfaceColor: wallpaperDelegate.selected ? M3Tokens.color.m3secondaryContainer : "transparent"
 
@@ -121,6 +131,7 @@ GridView {
                 anchors.right: parent.right
                 anchors.top: parent.top
                 height: width / root.style.wallpaperPreviewAspectRatio
+                transform: previewPlane.transforms
 
                 layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
                 layer.effect: OpacityMask {
@@ -146,6 +157,7 @@ GridView {
                 }
 
                 Image {
+                    id: wallpaperPreview
                     anchors.fill: parent
                     source: wallpaperDelegate.entry.preview || ""
                     sourceSize.width: Math.ceil(previewFrame.width * 2)
@@ -154,13 +166,27 @@ GridView {
                     cache: true
                     smooth: true
                     fillMode: Image.PreserveAspectCrop
-                    scale: previewFrame.layer.enabled && (wallpaperMouse.containsMouse || wallpaperDelegate.selected) ? root.style.wallpaperHoverScale : 1
+                    property real zoom: previewFrame.layer.enabled && (wallpaperMouse.containsMouse || wallpaperDelegate.selected)
+                        ? root.style.wallpaperHoverScale : 1
+                    scale: 1 + (zoom - 1) * (1 - previewPlane.intensity)
 
-                    Behavior on scale {
+                    Behavior on zoom {
+                        enabled: M3Motion.detailEnabled && M3Motion.activeFor(wallpaperDelegate)
                         M3.SpatialAnim {
                             speed: M3Motion.fast
                         }
                     }
+                }
+
+                M3.ArtworkPlane {
+                    id: previewPlane
+                    anchors.fill: parent
+                    radius: previewFrame.layer.enabled ? wallpaperCard.radius : 0
+                    permitted: wallpaperPreview.status === Image.Ready && root.activeMode && !root.moving
+                        && root.pointerReady && !root.arrival?.running
+                    engaged: wallpaperMouse.containsMouse
+                    contact: active ? Qt.point(wallpaperMouse.mouseX / Math.max(1, width),
+                                               wallpaperMouse.mouseY / Math.max(1, height)) : Qt.point(0.5, 0.5)
                 }
 
                 Rectangle {
@@ -215,7 +241,12 @@ GridView {
             Accessible.selected: wallpaperDelegate.selected
             Accessible.onPressAction: root.activationRequested(wallpaperDelegate.index)
             onPressed: mouse => feedback.startRipple(mouse.x, mouse.y)
-            onPositionChanged: if (containsMouse) root.selectionRequested(wallpaperDelegate.index)
+            onPositionChanged: {
+                if (containsMouse) {
+                    root.pointerReady = true;
+                    root.selectionRequested(wallpaperDelegate.index);
+                }
+            }
             onClicked: {
                 root.selectionRequested(wallpaperDelegate.index);
                 root.activationRequested(wallpaperDelegate.index);

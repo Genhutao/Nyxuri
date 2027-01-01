@@ -4,12 +4,35 @@ import qs.commons
 import qs.services
 
 // D4c/D4e: barConfigs fontScale & iconScale multipliers (default 1.0 = the
-// NexusStyle type scale and end4 icon baselines untouched). Multi-bar surfaces
+// M3 type scale and end4 icon baselines untouched). Multi-bar surfaces
 // pass their injected `widgetBar` through fontFor()/iconFor() so each bar
 // scales independently; settings/uninjected callers fall back to activeBarConfig.
 QtObject {
     readonly property real font: fontFor(null, null)
     readonly property real icon: iconFor(null, null)
+
+    // Use the same cross-axis budget as BarCapsule. Scaling a glyph
+    // must never increase the physical window or shrink its hit target.
+    function capsuleCross(widgetBar, widgetEntry, vertical): real {
+        const axes = widgetBar?.axes ?? PersonalizationConfig.barAxes;
+        const override = widgetEntry?.overrides?.verticalInset;
+        const inset = typeof override === "number" && override >= 0 ? override : (axes.capsuleVerticalInset ?? 4);
+        const cross = vertical ? PersonalizationConfig.resolvedVerticalBarWidth(axes) : PersonalizationConfig.resolvedBarHeight(axes);
+        return Math.max(18, cross - 2 * inset);
+    }
+
+    function textLimit(cross, lines): int {
+        // Reserve room for ascenders/descenders in CJK and fallback fonts.
+        return Math.max(8, Math.floor(0.76 * cross / Math.max(1, lines)));
+    }
+
+    function fontForPopup(widgetBar, widgetEntry): real {
+        return Math.max(0.75, Math.min(1.65, fontFor(widgetBar, widgetEntry)));
+    }
+
+    function iconForPopup(widgetBar, widgetEntry): real {
+        return Math.max(0.6, Math.min(1.5, iconFor(widgetBar, widgetEntry)));
+    }
 
     function fontFor(widgetBar, widgetEntry): real {
         const axes = widgetBar && widgetBar.axes ? widgetBar.axes : PersonalizationConfig.barAxes;
@@ -17,7 +40,8 @@ QtObject {
         const entryVal = Number(widgetEntry && widgetEntry.overrides ? widgetEntry.overrides.fontScale : 1);
         const safeBar = isFinite(barVal) && barVal > 0 ? barVal : 1;
         const safeEntry = isFinite(entryVal) && entryVal > 0 ? Math.max(0.5, Math.min(2.0, entryVal)) : 1;
-        return safeBar * safeEntry;
+        // Type tokens are raw sp. Multiply the three axes before rounding.
+        return M3Tokens.fontScale * safeBar * safeEntry;
     }
 
     function iconFor(widgetBar, widgetEntry): real {

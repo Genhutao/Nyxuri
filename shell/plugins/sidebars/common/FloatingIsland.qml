@@ -48,18 +48,18 @@ Item {
     // Staggered spring choreography: each successive row/island lags slightly
     // on reveal so the constellation blooms organically rather than sliding as one brick.
     function _staggered(progress) {
-        if (M3Motion.reducedMotion || root.staggerIndex <= 0)
+        if (!M3Motion.detailEnabled || root.staggerIndex <= 0)
             return progress;
-        const lag = Math.min(0.28, root.staggerIndex * 0.055);
+        const lag = Math.min(0.28, root.staggerIndex * 0.055 * M3Motion.staggerScale);
         const span = Math.max(0.45, 1.0 - lag);
         return Math.max(0, Math.min(1, (progress - lag) / span));
     }
 
     readonly property real localEffects: Math.max(0, Math.min(1, root._staggered(root.effectsProgress)))
-    readonly property real localSpatial: M3Motion.reducedMotion ? 1 : root._staggered(root.spatialProgress)
-    readonly property real animScale: M3Motion.reducedMotion ? 1 : (0.94 + 0.06 * root.localSpatial)
+    readonly property real localSpatial: M3Motion.travelEnabled ? root._staggered(root.spatialProgress) : 1
+    readonly property real animScale: 0.94 + 0.06 * root.localSpatial
     readonly property real animTranslateX: {
-        if (M3Motion.reducedMotion)
+        if (!M3Motion.travelEnabled)
             return 0;
         const dist = M3Tokens.dp(8);
         if (root.originEdge === "right")
@@ -69,7 +69,7 @@ Item {
         return 0;
     }
     readonly property real animTranslateY: {
-        if (M3Motion.reducedMotion)
+        if (!M3Motion.travelEnabled)
             return 0;
         const dist = M3Tokens.dp(10);
         if (root.originEdge === "bottom")

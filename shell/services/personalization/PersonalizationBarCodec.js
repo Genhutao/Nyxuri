@@ -129,6 +129,16 @@ function normalizedTransition(value) { return root.normalizedTransition(value); 
                 "shellMotionScheme": root.shellMotionScheme,
                 "shellMotionSpeedScale": root.shellMotionSpeedScale,
                 "shellReducedMotion": root.shellReducedMotion,
+                "shellDetailMotion": root.shellDetailMotion,
+                "shellTravelScale": root.shellTravelScale,
+                "shellPressScale": root.shellPressScale,
+                "shellStaggerScale": root.shellStaggerScale,
+                "shellShakeScale": root.shellShakeScale,
+                "shellDefocusScale": root.shellDefocusScale,
+                "shellFocusWidth": root.shellFocusWidth,
+                "shellStateLayerScale": root.shellStateLayerScale,
+                "shellSpatialDepth": root.shellSpatialDepth,
+                "shellSpatialView": root.shellSpatialView,
                 "shellGlobalBorderEnabled": root.shellGlobalBorderEnabled,
                 "shellGlobalBorderOpacity": root.shellGlobalBorderOpacity,
                 "shellBlurEnabled": root.shellBlurEnabled,
@@ -383,6 +393,16 @@ function normalizedTransition(value) { return root.normalizedTransition(value); 
         root.shellMotionScheme = effects.shellMotionScheme === "standard" ? "standard" : "expressive";
         root.shellMotionSpeedScale = normalizedBoundedReal(effects.shellMotionSpeedScale, 1.0, 0.5, 2.0);
         root.shellReducedMotion = effects.shellReducedMotion === true;
+        root.shellDetailMotion = ["off", "expressive"].includes(effects.shellDetailMotion) ? effects.shellDetailMotion : "subtle";
+        root.shellTravelScale = normalizedBoundedReal(effects.shellTravelScale, 1.0, 0, 1.5);
+        root.shellPressScale = normalizedBoundedReal(effects.shellPressScale, 1.0, 0, 1.5);
+        root.shellStaggerScale = normalizedBoundedReal(effects.shellStaggerScale, 1.0, 0, 1.5);
+        root.shellShakeScale = normalizedBoundedReal(effects.shellShakeScale, 1.0, 0, 1.5);
+        root.shellDefocusScale = normalizedBoundedReal(effects.shellDefocusScale, 1.0, 0, 1.5);
+        root.shellFocusWidth = normalizedBoundedReal(effects.shellFocusWidth, 2.0, 1, 4);
+        root.shellStateLayerScale = normalizedBoundedReal(effects.shellStateLayerScale, 1.0, 0.5, 1.5);
+        root.shellSpatialDepth = normalizedBoundedReal(effects.shellSpatialDepth, 1.0, 0, 1.5);
+        root.shellSpatialView = effects.shellSpatialView === "flat" ? "flat" : "perspective";
         root.shellGlobalBorderEnabled = effects.shellGlobalBorderEnabled === true;
         root.shellGlobalBorderOpacity = normalizedBoundedReal(effects.shellGlobalBorderOpacity, 0.35, 0, 1);
         root.shellBlurEnabled = typeof effects.shellBlurEnabled === "boolean" ? effects.shellBlurEnabled : true;

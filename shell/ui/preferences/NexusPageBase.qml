@@ -71,32 +71,41 @@ ColumnLayout {
         }
     }
 
-    StyledFlickable {
-        id: flick
+    function presentTab(direction) {
+        viewport.arrive(root.LayoutMirroring.enabled ? -direction : direction);
+    }
 
+    PageDepth {
+        id: viewport
         Layout.fillWidth: true
         Layout.fillHeight: true
-        topMargin: M3Tokens.padding.extraSmall
-        bottomMargin: M3Tokens.padding.large
 
-        contentHeight: root.contentChild ? root.contentChild.implicitHeight : 0
-        contentItem.children: root.contentChild ? [root.contentChild] : []
-        layer.enabled: root.maskCornerRadius > 0 && (root.maskTopCorners || root.maskBottomCorners)
-        layer.effect: OpacityMask {
-            maskSource: Rectangle {
-                width: flick.width
-                height: flick.height
-                color: "white"
-                antialiasing: true
-                topLeftRadius: root.maskTopCorners ? root.maskCornerRadius : 0
-                topRightRadius: root.maskTopCorners ? root.maskCornerRadius : 0
-                bottomLeftRadius: root.maskBottomCorners ? root.maskCornerRadius : 0
-                bottomRightRadius: root.maskBottomCorners ? root.maskCornerRadius : 0
+        StyledFlickable {
+            id: flick
+
+            anchors.fill: parent
+            topMargin: M3Tokens.padding.extraSmall
+            bottomMargin: M3Tokens.padding.large
+
+            contentHeight: root.contentChild ? root.contentChild.implicitHeight : 0
+            contentItem.children: root.contentChild ? [root.contentChild] : []
+            layer.enabled: root.maskCornerRadius > 0 && (root.maskTopCorners || root.maskBottomCorners)
+            layer.effect: OpacityMask {
+                maskSource: Rectangle {
+                    width: flick.width
+                    height: flick.height
+                    color: "white"
+                    antialiasing: true
+                    topLeftRadius: root.maskTopCorners ? root.maskCornerRadius : 0
+                    topRightRadius: root.maskTopCorners ? root.maskCornerRadius : 0
+                    bottomLeftRadius: root.maskBottomCorners ? root.maskCornerRadius : 0
+                    bottomRightRadius: root.maskBottomCorners ? root.maskCornerRadius : 0
+                }
             }
-        }
 
-        TapHandler {
-            onTapped: root.forceActiveFocus()
+            TapHandler {
+                onTapped: root.forceActiveFocus()
+            }
         }
     }
 }

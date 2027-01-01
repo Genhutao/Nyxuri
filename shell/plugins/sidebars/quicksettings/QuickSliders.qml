@@ -136,10 +136,12 @@ ColumnLayout {
         signal moveRequested(real position)
 
         function showLock() {
-            if (M3Motion.activeFor(row))
-                pulse.restart();
-            else
-                lockButton.forceActiveFocus(Qt.TabFocusReason);
+            if (!row.available || !root.foreground)
+                return;
+            rejection.play();
+            // Give the same explanation without displacing keyboard focus,
+            // including when the user has disabled shake or reduced motion.
+            lockHint.restart();
         }
 
         Layout.fillWidth: true
@@ -210,28 +212,25 @@ ColumnLayout {
             checked: row.locked
             variant: row.locked ? "tonal" : "standard"
             icon: row.locked ? "lock" : "lock_open"
+            transform: BoundaryFeedback {
+                id: rejection
+                owner: lockButton
+                active: row.locked && root.foreground
+            }
             accessibleName: (row.locked ? I18n.tr("Unlock %1") : I18n.tr("Lock %1")).arg(row.label)
             onClicked: row.lockToggled()
 
             PopupToolTip {
                 text: lockButton.accessibleName
-                extraVisibleCondition: lockButton.hovered
+                extraVisibleCondition: lockButton.hovered || (root.foreground && row.locked && lockHint.running)
             }
 
-            SequentialAnimation {
-                id: pulse
-                M3.SpatialAnim {
-                    target: lockButton
-                    property: "scale"
-                    to: 1.12
-                    speed: M3Motion.fast
-                }
-                M3.SpatialAnim {
-                    target: lockButton
-                    property: "scale"
-                    to: 1
-                    speed: M3Motion.fast
-                }
+            Timer {
+                id: lockHint
+                interval: 1100
+                repeat: false
+                readonly property bool eligible: root.foreground && row.locked && lockButton.visible
+                onEligibleChanged: if (!eligible) stop()
             }
         }
 

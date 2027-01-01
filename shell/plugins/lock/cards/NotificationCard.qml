@@ -16,12 +16,12 @@ Rectangle {
         return b.receivedAt - a.receivedAt;
     })
     readonly property int notificationCount: notifications.length
-    readonly property int cardMargin: Metrics.lockOuterPadding
+    readonly property int cardMargin: M3Tokens.lock.outerPadding
     readonly property real listTopLeftRadius: Math.max(0, root.topLeftRadius - root.cardMargin)
     readonly property real listTopRightRadius: Math.max(0, root.topRightRadius - root.cardMargin)
     readonly property real listBottomLeftRadius: Math.max(0, root.bottomLeftRadius - root.cardMargin)
     readonly property real listBottomRightRadius: Math.max(0, root.bottomRightRadius - root.cardMargin)
-    readonly property real listBottomSpacer: NexusStyle.rounding.large + NexusStyle.spacing.small
+    readonly property real listBottomSpacer: M3Tokens.shape.large + M3Tokens.spacing.small
 
     function formatTime(timestamp) {
         const date = new Date(Number(timestamp));
@@ -42,13 +42,13 @@ Rectangle {
     Layout.fillWidth: true
     Layout.fillHeight: true
     color: Appearance.colors.colLayer2
-    radius: Metrics.lockCardRadius
+    radius: M3Tokens.lock.cardRadius
     clip: true
 
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: root.cardMargin
-        spacing: Metrics.spacingM
+        spacing: M3Tokens.lock.gapMedium
 
         Text {
             Layout.fillWidth: true
@@ -58,7 +58,7 @@ Rectangle {
 
             color: Appearance.colors.colOutline
             font.family: Fonts.numeric
-            font.pixelSize: NexusStyle.font.bodyLarge
+            font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyLarge.size)
             font.weight: 500
             elide: Text.ElideRight
         }
@@ -74,7 +74,7 @@ Rectangle {
             ColumnLayout {
                 anchors.centerIn: parent
                 width: parent.width
-                spacing: Metrics.spacingXL
+                spacing: M3Tokens.lock.gapLarge
                 opacity: root.notificationCount > 0 ? 0 : 1
                 scale: root.notificationCount > 0 ? 0.96 : 1
                 visible: opacity > 0
@@ -93,7 +93,7 @@ Rectangle {
                     font.hintingPreference: Fonts.hintingPreference
                     color: Appearance.colors.colOutlineVariant
                     font.family: Fonts.numeric
-                    font.pixelSize: NexusStyle.font.headlineSmall
+                    font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.headlineSmall.size)
                     font.weight: 500
                 }
 
@@ -133,7 +133,7 @@ Rectangle {
                     width: listView.width
                     height: root.listBottomSpacer
                 }
-                spacing: Metrics.spacingS
+                spacing: M3Tokens.lock.gapSmall
                 animateMovement: true
                 model: root.notifications
 
@@ -144,7 +144,7 @@ Rectangle {
 
                     width: ListView.view ? ListView.view.width : 0
                     height: Math.max(84, contentRow.implicitHeight + 14)
-                    radius: Metrics.lockCardRadiusSmall
+                    radius: M3Tokens.lock.cardRadiusSmall
                     color: Appearance.colors.colLayer3
 
                     RowLayout {
@@ -180,7 +180,7 @@ Rectangle {
                                     font.hintingPreference: Fonts.hintingPreference
                                     color: Appearance.colors.colPrimary
                                     font.family: Fonts.numeric
-                                    font.pixelSize: NexusStyle.font.bodySmall
+                                    font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodySmall.size)
                                     font.bold: true
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
@@ -193,7 +193,7 @@ Rectangle {
                                     font.hintingPreference: Fonts.hintingPreference
                                     color: Appearance.colors.colOnSurfaceVariant
                                     font.family: Fonts.numeric
-                                    font.pixelSize: NexusStyle.font.bodySmall
+                                    font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodySmall.size)
                                     opacity: 0.7
                                 }
                             }
@@ -204,7 +204,7 @@ Rectangle {
                                 font.hintingPreference: Fonts.hintingPreference
                                 color: Appearance.colors.colOnSurface
                                 font.family: Fonts.ui
-                                font.pixelSize: NexusStyle.font.bodyLarge
+                                font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyLarge.size)
                                 font.bold: true
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
@@ -217,7 +217,7 @@ Rectangle {
                                 font.hintingPreference: Fonts.hintingPreference
                                 color: Appearance.colors.colOnSurfaceVariant
                                 font.family: Fonts.ui
-                                font.pixelSize: NexusStyle.font.bodyLarge
+                                font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyLarge.size)
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                                 maximumLineCount: 2
@@ -281,7 +281,7 @@ Rectangle {
 
             color: Appearance.colors.colOnSurfaceVariant
             font.family: Fonts.numeric
-            font.pixelSize: NexusStyle.font.titleLarge
+            font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.titleLarge.size)
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }

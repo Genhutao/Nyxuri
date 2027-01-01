@@ -8,8 +8,13 @@ import qs.commons.i18n
 import "./views"
 import qs.ui.m3 as M3
 
-Item {
+PageDepth {
     id: root
+
+    strength: 0.78
+    radius: root.style.resultRadius
+    motionEnabled: root.presented && root.animationsEnabled
+    property string _lastMode: ""
 
     required property SpotlightStyle style
     required property string mode
@@ -33,7 +38,9 @@ Item {
     property real contentOpacity: 1
     property real targetWidth: width
     property bool animationsEnabled: true
+    property bool presented: true
     property bool fileMenuActive: false
+    readonly property bool spatialEnabled: root.animationsEnabled && M3Motion.travelEnabled
 
     readonly property var searchCapacities: searchResults.capacities
     readonly property bool searchHorizontalSelection: searchResults.horizontalSelection
@@ -89,21 +96,21 @@ Item {
     visible: height > 0.5 || opacity > 0.01
 
     Behavior on width {
-        enabled: root.animationsEnabled
+        enabled: root.spatialEnabled
         M3.SpatialAnim {
             speed: M3Motion.fast
         }
     }
 
     Behavior on height {
-        enabled: root.animationsEnabled
+        enabled: root.spatialEnabled
         M3.SpatialAnim {
             speed: M3Motion.fast
         }
     }
 
     Behavior on opacity {
-        enabled: root.animationsEnabled
+        enabled: root.animationsEnabled && M3Motion.enabled
         M3.EffectsAnim {
             speed: M3Motion.normal
         }
@@ -111,9 +118,27 @@ Item {
 
     onModeChanged: {
         contentFade.stop();
-        root.contentOpacity = root.animationsEnabled ? 0 : 1;
-        if (root.animationsEnabled)
+        const animate = root.animationsEnabled && M3Motion.activeFor(root);
+        root.contentOpacity = animate ? 0 : 1;
+        if (animate)
             contentFade.restart();
+        if (animate && root.presented && root.expanded && root._lastMode)
+            root.arrive(root.mode === "search" || root.mode === "apps" ? -1 : 1);
+        root._lastMode = root.mode;
+    }
+
+    onPresentedChanged: {
+        if (!root.presented) {
+            contentFade.stop();
+            root.contentOpacity = 1;
+        }
+    }
+
+    ResultArrival {
+        id: panelEntrance
+        route: root.presented && root.expanded ? (root.appGridActive ? "app-grid" : root.mode) : ""
+        hasResults: root.results.length > 0
+        query: root.query
     }
 
     function gridColumns() {
@@ -181,6 +206,7 @@ Item {
 
     AppGridView {
         id: appGrid
+        arrival: panelEntrance
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         anchors.horizontalCenter: parent.horizontalCenter
@@ -204,6 +230,8 @@ Item {
 
     SearchResultsView {
         id: searchResults
+        arrival: panelEntrance
+        opacity: root.contentOpacity
         anchors.fill: parent
         anchors.margins: root.style.resultPadding
         anchors.topMargin: root.style.resultPadding + root.fileHeaderHeight
@@ -223,6 +251,7 @@ Item {
 
     CaelestiaResultList {
         id: listResults
+        arrival: panelEntrance
         anchors.fill: parent
         anchors.margins: root.style.resultPadding
         anchors.topMargin: root.fileHeaderHeight + root.style.resultPadding
@@ -254,6 +283,7 @@ Item {
 
     WallpaperGridView {
         id: wallpaperGrid
+        arrival: panelEntrance
         anchors.fill: parent
         anchors.margins: root.style.wallpaperPanelPadding
         anchors.topMargin: root.style.wallpaperPanelPadding + root.fileHeaderHeight

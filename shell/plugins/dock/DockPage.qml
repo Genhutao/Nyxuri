@@ -225,7 +225,8 @@ NexusPageBase {
             PreferenceSlider {
                 icon: "apps"
                 label: I18n.tr("Icon size")
-                valueLabel: Math.round(DockService.iconSize) + " px"
+                valueLabel: DockService.iconSize === DockService.renderedIconSize ? DockService.iconSize + " px"
+                    : DockService.iconSize + " → " + DockService.renderedIconSize + " px"
                 value: DockService.iconSize
                 from: 28
                 to: 64

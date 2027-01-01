@@ -26,6 +26,21 @@ Singleton {
     // Nyxuri Variant (informed by M3 transitions.md §10): disables spatial slide/bounce
     // and falls back to subtle effects fades in M3RevealContainer.
     property bool reducedMotion: false
+    // Nyxuri interaction preferences remain independent of the style preset.
+    // Reduced motion takes priority at the point of use, preserving these values.
+    property string detailMotion: "subtle"
+    property real travelScale: 1.0
+    property real pressScale: 1.0
+    property real staggerScale: 1.0
+    property real shakeScale: 1.0
+    property real defocusScale: 1.0
+    property bool transitionBlur: true
+    property real focusWidth: 2.0
+    property real stateLayerScale: 1.0
+    property real spatialDepth: 1.0
+    property string spatialView: "perspective"
+    // Session condition only. Saving battery must never rewrite the theme.
+    property bool lowPower: false
     property bool globalBorderEnabled: false
     property real globalBorderOpacity: 0.35
     // Wait for a positive driver capability before creating Wayland effects.
@@ -43,7 +58,7 @@ Singleton {
     property QtObject interaction
     // Font families only. D-1 retired the end4 pixelSize ladder that used to
     // live here (10/12/13/15/16/17/19/22): every surface now reads type from
-    // the single M3 scale in NexusStyle.font, bar included.
+    // the single M3 scale in M3Tokens.type, bar included.
     readonly property QtObject font: QtObject {
         readonly property string main: Fonts.ui
         readonly property string monospace: Fonts.mono

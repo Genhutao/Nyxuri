@@ -350,6 +350,30 @@ icon = "content_copy"
 aliases = ["style export", "copy style", "Studio", "导出样式", "复制样式", "样式片段"]
 
 [[settings]]
+id = "theme.section.spatial"
+route = "theme"
+title = "Spatial preview"
+context = "ThemePage"
+icon = "view_in_ar"
+aliases = ["spatial", "2D", "3D", "layers", "sculpture", "空间", "立体", "图层", "模型", "预览", "景深", "雕塑"]
+
+[[settings]]
+id = "theme.section.detail-motion"
+route = "theme"
+title = "Detail motion"
+context = "ThemePage"
+icon = "waves"
+aliases = ["stagger", "focus ring", "press response", "motion detail", "state layer", "跟手", "细节动效", "按压", "错峰", "焦点环", "位移", "状态层"]
+
+[[settings]]
+id = "theme.section.interaction-share"
+route = "theme"
+title = "Share interaction settings"
+context = "ThemePage"
+icon = "content_paste"
+aliases = ["import interaction", "motion JSON", "导入交互", "导出交互", "分享动效", "复制动效"]
+
+[[settings]]
 id = "theme.section.m3-expressive"
 route = "theme"
 title = "Interface & motion"

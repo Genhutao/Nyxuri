@@ -151,7 +151,7 @@ bar 级几何/样式轴以 **configs 条目平键**存储（id/name/lanes 之外
 - 轴表：`spacing`/`innerPadding`/`widgetPadding`（哨兵 −1 = per-style 基线）、
   `sideMarginPercent`（每侧边距 % 屏宽，0 = 通栏；吃掉 dux barLengthMode 三键）、
   `squareCorners` + `radius`（bar 壳圆角：显式值 > 方角 > 主题 screenRounding）、
-  `fontScale`（乘算 NexusStyle type scale）、`surfaceColor`/`surfaceTransparency`、
+  `fontScale`（M3 字号倍率）、`iconScale`（独立图标倍率）、`surfaceColor`/`surfaceTransparency`、
   `border×4`（bar 面）、`widgetTransparency` + `widgetOutline×4`（部件层）、
   行为键 position/autoHide/screenList（D4e 多 bar 前置）。
 - **解析出口唯一**：`PersonalizationConfig.resolvedBarSpacing/InnerPadding/WidgetPadding/
@@ -162,13 +162,16 @@ bar 级几何/样式轴以 **configs 条目平键**存储（id/name/lanes 之外
   `segmentRole` 取代 totalCount/currentIndex。
 - **flat 第五档**：borderless 词表加 `flat`（无胶囊几何的裸部件；`transparent` 保留
   「胶囊几何 + 透明填充」语义）。逐部件背景 = 右键弹层样式随条目走（见下）。
-- **字体缩放**：`plugins/bar/common/BarScale.qml` 单例（qmldir 登记）乘算 bar 表面全部
-  type-scale 读取（115 处绑定 `* BarScale.font`，权值枚举不缩放）；settings 页与
-  双表面卡（dashboard 天气/资源卡）永不缩放。
+- `common/BarScale.qml` 负责条带字号。读取 `M3Tokens.type.baseline` 的原始 sp，
+  乘一次 `BarScale.fontFor(widgetBar, widgetEntry)`，最后取整。倍率已含
+  `M3Tokens.fontScale`、本条带 `axes.fontScale` 与实例 `overrides.fontScale`。
+  再调 `scaledSize()` 会把全局倍率算两遍。图标走独立的 `iconFor`，不随字体放大。
+  `capsuleCross` 按当前方向、栏厚和内缩限制可用空间，字号不能反过来撑大物理窗口。
+  时钟、电池、天气、网速与媒体弹层的字倍率限制为 0.75～1.65，图标倍率为 0.6～1.5。
+  设置页不继承条带倍率。
 - **旧平铺框轴不迁移**：`MIGRATED_BAR_GLOBALS`、`barWidgetStyles` 迁移与历史快路径已随
   schema 8 冻结删除；当前只读条目 axes/overrides，样式跟实例走。
-- **明确不迁（登记边界）**：`iconScale`（bar 图标槽是 97 处 end4 字面基线，归 D4e
-  密度预设——dux maximizeWidgetIcons 同族）；`shadow×5`（dux 阴影长在其 Frame 翼形
+- **明确不迁（登记边界）**：`shadow×5`（dux 阴影长在其 Frame 翼形
   窗口基建上，今日窗口内画必裁切，随 D4e 窗口增长基建回归）；island 时钟数字不参与
   fontScale（display 档几何）；旧 quickpanel 目录已移除。
 
@@ -231,8 +234,16 @@ StyledPopup 硬编码，不是被认可的默认）。全部新键、无改名�
 
 ### hoverPopouts 换绑
 
-六消费者（clock/resources/battery/networkspeed/weather/media）从退役硬编码换到
-`!PersonalizationConfig.barAxes.hoverPopouts`；StyledPopup `hoverOpenDelay` 吃轴。
+时钟、电池、网速和天气读所在条带的 `axes.hoverPopouts`。悬浮模式用
+`hoverPopoutDelay` 等候指针停稳，移向弹层时预留 220 ms 跨越间隙。
+点击模式先派发部件自定义动作，未消费的左键调用 `StyledPopup.togglePinned()`。
+只改 `pinnedOpen`。直接写 `LazyLoader.active` 会破坏挂载绑定，导致空窗或无法重开。
+媒体和两类溢出菜单有各自的显式开关，关闭与锁屏都经 `requestClose` 交回宿主。
+
+弹窗和外点接收窗共用触发控件所在的输出。沿长边按触发点与宿主的窗口边距定位，
+短边避让条带。数据弹层用 `preferredBodyWidth` 设定基线，布局绑定算好的 `bodyWidth`。
+长 SSID、地名和地址按普通文本显示，过长的地址优先挪到下一行。收起时立即清空
+命中区域，淡出完成后释放窗口，期间再次打开仍复用同一个内容实例。
 
 ## 每部件实例轴（D4b）
 D4b 把 per-widget 轴从 `[bar]` 扁平键迁到 lane 条目 overrides，交付部件实例编辑页。
@@ -246,12 +257,12 @@ D4b 把 per-widget 轴从 `[bar]` 扁平键迁到 lane 条目 overrides，交付
 | --- | --- |
 | spacer | size(20) |
 | separator | style(rect)/spacing(4) |
-| clock | showDate(true)/dateFormat("")/click·middle·rightAction(none)/clickCommand([]) |
+| clock | showDate(true)/dateFormat("")/clickAction(default)/middle·rightAction(none)/clickCommand([]) |
 | workspaces | showAppIcons(false)/alwaysShowNumbers(true)/indicatorStyle(dot)/style(default)/numberStyle(normal)/shown(10)/activeColorMode(theme)+activeCustomColor/occupiedColorMode(theme)+occupiedCustomColor |
 | cpuUsage / memoryUsage / cpuTemp / diskUsage / swapUsage | displayMode(always)/visualization(value)/displayFormat(percent)/showIcon(true)/showUnit(true)/useMonospaceFont(true) |
 | volume / brightness / microphone / network / bluetooth / keyboardLayout / notificationHistory / darkMode / keepAwake / nightLight / powerProfile / settingsButton / screenSnip / colorPicker | displayMode(按件)/iconName("")/click 三键/clickCommand([])（notificationHistory 另有 badgeStyle(dot)/hideWhenEmpty(false)） |
 | tray | tintIcons(true)/hidePassive(true)/showItemId(false)/drawerMode(auto)/iconSizeScale(1.0)/iconName("") |
-| battery | showPercent(true)/showPower(false)/displayMode(inline)/warningThreshold(20)/hideIfNotDetected(false)/hideIfIdle(false)/click 三键/clickCommand([]) |
+| battery | showPercent(true)/showPower(false)/displayMode(inline)/warningThreshold(20)/hideIfNotDetected(false)/hideIfIdle(false)/clickAction(default)/middle·rightAction(none)/clickCommand([]) |
 | media | layoutStyle(stacked)/minWidth(160)/maxWidth(300)/showTitle(true)/idleMode(hide)/scrollAction(none) |
 | activeWindow | maxWidth(280)/showIcon(false)/colorizeIcons(true)/compactMode(false)/click 三键/clickCommand([]) |
 | weather / launcherButton / powerButton | click 三键(default = 内建行为)/clickCommand([]) |
@@ -264,6 +275,10 @@ D4b 把 per-widget 轴从 `[bar]` 扁平键迁到 lane 条目 overrides，交付
 
 ### 点击与滚轮协议
 
+- 时钟、电池、网速和天气的默认左键为 `default`，关闭悬浮弹出时点击显示详情。
+  显式 `none` 仍消费事件，保存时保留，重置为 `default` 后移除该覆盖。其他自定义动作优先。
+  时钟和电池的设置中只有左键新增「默认行为」。时钟默认日期、竖排星期和七日卡片
+  随 `I18nService.language` 更新，格式设置页同步预览，保留用户自己的 Qt 日期与时间格式。
 - 规范词表 `services/BarClickActions.qml`（宿主能力面单例，`import qs.services` 可访问）：
   `default/none/dashboard/quicksettings/launcher/overview/power-menu/lock/command`。
   `default` 返回 false（部件落回内建行为）；`command` 执行**argv 数组**经
@@ -640,7 +655,53 @@ ScrollHint 增 top/bottom 侧语义（贴中缝两端；箭头本就上下竖排
   合成器工作区事件）；工作区事件驱动的实况归作者实机验收。
 
 
+## 常驻交互
+
+- `common/BarMotion.qml` 读取控件所属窗口的可见性、锁屏、概览与自动隐藏状态。
+  `detailFor` 和 `travelFor` 分别叠加 `M3Motion` 的细节与位移开关。
+  `BarEdgeSlide` 将同一个进度映射到四条物理边，隐藏时停止接收部件点击。
+  切边或关闭动效直接归位。只有可见且停稳的条带才按现有模糊开关提交合成器区域。
+- `BarGroupHighlight` 按成员的实际位置插值，按压时只缩放图标，保持按钮可点范围。
+  `WorkspaceSlots.js` 按当前输出整理工作区和窗口，稀疏分页始终保留活动工作区。
+  点击 GNOME 式长短标记按当下的可见宽度判断，快速切换不取上次悬浮位置。
+- `BarMediaPopup` 使用条带筛选过的播放器。只有支持定位且时长有效时才允许拖动，
+  拖动中切曲或切播放器会丢弃这次定位。进度只在需要它的条带或弹层上刷新。
+- 托盘菜单按屏幕高度滚动，上下方向键与 Home/End 选择可用项，向右进入子菜单，
+  向左或退格返回，Esc 关闭。`DocktoPanel` 的本地应用动作复用同一个菜单。
+  反复切窗时使用待确认目标继续轮换。拖动只改临时顺序，松手且顺序改变才写入
+  `DockPinned`，并发收到的外部更新优先。
+- 面板、工作区、任务栏、活动窗口、独立 Dock、启动器和应用菜单共用
+  `services/ApplicationIcon.qml`。主题名称先经 `IconThemeService.resolveFileIcons`
+  验证，窗口应用 ID 仅用于按名查找，不作为本地图片路径。没有主题图标时显示应用
+  的 Material 符号或通用应用符号，避免提供器将缺图棋盘标为加载成功。
+  独立 Dock 的图标放大时复用一张固定分辨率贴图，提示按按钮所在边朝屏幕内侧
+  展开，按最大放大尺寸预留空间，悬停时锚点保持不动。
+- 独立 Dock 从所在边的实际长度中扣除总览按钮、分隔线和留白。放不下时才装载
+  `DockPager`，点两端箭头或滚动翻页，首尾页保留相同宽度。正常只创建当页应用，
+  固定项和运行项间的分隔线不会独占一页。分页且展开时按需接收键盘输入。
+  Page Up / Page Down 保持当前槽位，方向键沿条带移动，回车激活应用。
+  使用键盘或指针操作时，另一页的活动窗口只点亮对应箭头。
+- 拖动开始时保留最后一次指针采样，图标放大、相邻转角与高光一起收回。
+  拖到翻页箭头停留系统长按时长的一半，临时显示相邻页，原页继续持有指针。
+  每次进入箭头只翻一页。落点按目标页的 `ListView` 视口坐标判断。
+  只有在可用应用上松手才提交重排。Esc、关掉拖动、列表变化或失去输入会取消拖动。
+- 条带封面复用图片就绪后的单次浮现进度。媒体弹层与启动器的图片共用
+  `M3.ArtworkPlane`，指针进入时才创建旋转和高光，退出后释放。文案、点击区域
+  和进度条保持在原位。浮动 Dock 用已有的指针采样控制邻近图标的相向转角和
+  内缘高光，中心图标保持正面。切回平面保留普通放大和按压，省电或减少动态
+  效果时取消位移。指针引起的转角由 `M3Motion.planeAngle` 统一限制。
+- 启动器打开应用网格或列表时，`ResultArrival` 驱动可见图标的正面与侧边。
+  鼠标经过标题或图标时选中项跟随指针，已开始的动效继续落平。按下、键盘选择、
+  滚动或更改搜索词时立即归位，最后一帧卸载临时的侧面和旋转。
+
 ## 证据
+
+- `tests/shell/bar/test_bar_motion.py`、`test_bar_media_motion.py`、`test_tray_motion.py`、
+  `test_popup_motion.py` 和 `test_island_motion.py` 用 Qt 离屏事件驱动实际组件。
+  原生窗口与系统服务用替身，Wayland 输入区域和托盘 D-Bus 另由会话探针验证。
+  `tests/shell/runtime/test_surface_motion.py` 另测独立 Dock 的四边提示和主题切换。
+  `tests/shell/runtime/test_surface_projection.py` 验证平面和透视切换中途反向、
+  固定命中区、启动器单击与取消拖动、壁纸轮播和离开后释放。
 
 - **契约测试**：`tests/shell/bar/test_d4a_bar_config.py` … `test_d4h_bar_config.py`、`test_d4i_bar_decoupling.py`、`test_bar_end4.py`、`test_bar_layout_engine.py`、`test_bar_media_filter.py`、`test_bar_widget_wiring_567.py`、`test_dock_panel_contracts.py`、`test_residual_bar_island.py`、`test_super_key_reveal.py`、`test_super_key_watch.py`（含 mock a11y D-Bus 服务集成）。
 - **运行态探针**：`shell/scripts/dev/probe-bar.sh --json` 在 headless Wayland 会话（Sway/Weston）内覆盖六样式、自隐藏 lane、tray SNI、island OSD、键盘 OSD 与设置 sweep（`b97` 背景/分隔/编号/屏幕过滤/自动隐藏、`d4a`–`d4h` 含 probe shim `superDown`/`superUp` → `superShow` 显露、`b96`、`v8Decoupled`）；`tests/shell/bar/test_bar_runtime.py` 是门禁，要求 `ok=true`、`logErrors=[]`。

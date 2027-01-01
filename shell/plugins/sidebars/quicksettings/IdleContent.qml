@@ -134,9 +134,12 @@ WidgetPanel {
 
                 SettingsRow {
                     Layout.fillWidth: true
-                    iconName: Battery.isCharging ? "battery_charging_full" : (Battery.isLowAndNotCharging ? "battery_alert" : "battery_std")
-                    title: Math.round(Battery.percentage) + "%"
-                    supportingText: Battery.isCharging ? I18n.tr("Charging") : (Battery.isLowAndNotCharging ? I18n.tr("Low battery") : I18n.tr("On battery"))
+                    iconName: Battery.isCharging ? "battery_charging_full"
+                        : Battery.isLowAndNotCharging && !Battery.isPluggedIn ? "battery_alert" : "battery_std"
+                    title: Battery.hasPercentage ? Battery.percentageText : I18n.tr("Unavailable")
+                    supportingText: Battery.isFull ? I18n.tr("Fully charged") : Battery.isCharging ? I18n.tr("Charging")
+                        : Battery.isPluggedIn ? I18n.tr("Plugged in")
+                        : Battery.isLowAndNotCharging ? I18n.tr("Low battery") : I18n.tr("On battery")
                 }
             }
 

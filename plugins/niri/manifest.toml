@@ -39,3 +39,8 @@ default = "default"
 target = "layout.kdl"
 source_dir = "layout"
 default = "expressive"
+
+[forms.motion]
+target = "nyxuri-motion.kdl"
+source_dir = "motion"
+default = "default"

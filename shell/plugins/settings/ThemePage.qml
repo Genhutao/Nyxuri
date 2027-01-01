@@ -11,7 +11,7 @@ import qs.commons.i18n
 import qs.ui.m3 as M3
 import qs.ui.preferences
 
-// Keep the five tabs independent. A deep link instantiates just its own
+// Keep the tabs independent. A deep link instantiates just its own
 // controls, including expensive font/icon discovery only on the desktop tab.
 NexusPageBase {
     id: root
@@ -40,6 +40,11 @@ NexusPageBase {
             "label": I18n.tr("Styles"),
             "icon": "style",
             "value": "styles"
+        },
+        {
+            "label": I18n.tr("Spatial"),
+            "icon": "view_in_ar",
+            "value": "spatial"
         },
         {
             "label": I18n.tr("Colors"),
@@ -96,7 +101,7 @@ NexusPageBase {
     }
 
     function showTab(tab) {
-        const valid = tab === "styles" || tab === "surfaces" || tab === "desktop" || tab === "templates" ? tab : "colors";
+        const valid = tab === "styles" || tab === "spatial" || tab === "surfaces" || tab === "desktop" || tab === "templates" ? tab : "colors";
         if (valid !== "templates" && templatesTabLoader.item)
             templatesTabLoader.item.dismissAddForm();
         if (valid === "templates")
@@ -107,7 +112,12 @@ NexusPageBase {
             desktopTab.item.closeChildWindows();
         if (stylesTab.item)
             stylesTab.item.closeChildWindows();
+        if (spatialTab.item)
+            spatialTab.item.closeChildWindows();
+        const previousIndex = root.activeTabIndex;
         root.activeTab = valid;
+        if (root._ready)
+            root.presentTab(root.activeTabIndex > previousIndex ? 1 : -1);
         root.flickable.contentY = root.flickable.originY;
         Qt.callLater(root.revealTab);
     }
@@ -148,6 +158,9 @@ NexusPageBase {
         if (!anchorId || anchorId === "theme" || anchorId === "theme.section.styles"
                 || anchorId === "theme.section.style-export")
             return "styles";
+        if (anchorId === "theme.section.spatial" || anchorId === "theme.section.detail-motion"
+                || anchorId === "theme.section.interaction-share")
+            return "spatial";
         if (anchorId === "theme.section.matugen-template-generation")
             return "templates";
         if (anchorId === "theme.section.m3-expressive"
@@ -189,6 +202,8 @@ NexusPageBase {
             desktopTab.item.closeChildWindows();
         if (stylesTab.item)
             stylesTab.item.closeChildWindows();
+        if (spatialTab.item)
+            spatialTab.item.closeChildWindows();
         if (templatesTabLoader.item)
             templatesTabLoader.item.closeChildWindows();
         templateDialog.close();
@@ -300,10 +315,12 @@ NexusPageBase {
         Layout.preferredHeight: Math.max(M3Tokens.dp(176), M3Tokens.scaledSize(136))
         Layout.fillWidth: true
         surfaceColor: active ? selectedAccent : M3Tokens.color.m3surfaceContainer
-        radius: cardMouse.pressed ? M3Tokens.shape.medium : M3Tokens.shape.largeIncreased
-        scale: cardMouse.pressed && !M3Motion.reducedMotion ? 0.985 : 1
+        readonly property bool showPress: cardMouse.pressed && M3Motion.pressScale > 0 && M3Motion.detailActiveFor(themeCard)
+        radius: showPress ? M3Tokens.shape.medium : M3Tokens.shape.largeIncreased
+        scale: showPress ? 1 - 0.015 * M3Motion.pressScale : 1
 
         Behavior on scale {
+            enabled: M3Motion.pressScale > 0 && M3Motion.detailActiveFor(themeCard)
             M3.SpatialAnim {
                 speed: M3Motion.fast
             }
@@ -383,7 +400,7 @@ NexusPageBase {
                     trackOpacity: themeCard.darkPreview ? 0.42 : 0.54
                     wavePortion: 0.72
                     phaseDuration: 1600
-                    flowing: themeCard.active && root.presentationActive && !root.flickable.moving && !M3Motion.reducedMotion
+                    flowing: themeCard.active && root.presentationActive && !root.flickable.moving
                     endDotColor: themeCard.waveFill
                 }
 
@@ -537,6 +554,17 @@ NexusPageBase {
                 onLoaded: SettingsSearch.retrySearch()
                 sourceComponent: ThemeStylesTab {
                     onCustomize: root.showTab("surfaces")
+                    onRevealRequested: target => root.revealControl(target)
+                }
+            }
+
+            Loader {
+                id: spatialTab
+                active: root._ready && root.activeTab === "spatial"
+                visible: active
+                Layout.fillWidth: true
+                onLoaded: SettingsSearch.retrySearch()
+                sourceComponent: ThemeSpatialTab {
                     onRevealRequested: target => root.revealControl(target)
                 }
             }

@@ -1,513 +1,351 @@
-import qs.services
+// Fork & Trim: iNiR's pinned-app panel, Nyxuri DockWindowMarks and bar menus.
+pragma ComponentBehavior: Bound
+
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Effects
-import QtQuick.Layouts
 import Quickshell
-import Quickshell.Wayland
-import Quickshell.Widgets
 import qs.commons
 import qs.commons.i18n
+import qs.services
 import qs.ui
-import "../common"
-import "../common/BarStyle.js" as BarStyle
 import qs.ui.m3 as M3
-import qs.ui.legacy
+import "../components"
+import "../common"
+import "PanelModel.js" as PanelModel
 
 Item {
     id: root
 
-    // Upstream hardcoded 23/28 against its own fixed 40px bar. iNiR's bar
-    // height is user-configurable (bar.height), so at anything but 40 the
-    // icons floated as small chips in a taller bar. Scale off the real bar
-    // size and let bar.m3.dockToPanel.* override with an explicit px value.
     property var widgetEntry: null
     property var widgetBar: null
     property color contentColor: Appearance.colors.colOnLayer1
     property bool contentColorOverridden: false
     readonly property var barAxes: root.widgetBar ? root.widgetBar.axes : PersonalizationConfig.barAxes
-    readonly property real slotSize: root.vertical ? root.barAxes.verticalThickness : root.barAxes.barThickness
-    readonly property real naturalIconSize: Math.round(root.slotSize * 0.62)
-    readonly property real naturalButtonSize: Math.round(root.slotSize * 0.78)
-    readonly property real requestedIconSize: root.naturalIconSize
-    readonly property real requestedButtonSize: root.naturalButtonSize
-    property real btnSize: Math.max(root.requestedButtonSize, root.requestedIconSize + 4)
-    property real iconSize: Math.min(root.requestedIconSize, root.btnSize - 4) * BarScale.iconFor(root.widgetBar, root.widgetEntry)
-    property real btnSpacing: 2
-    property real buttonPadding: Math.max(2, Math.round(root.btnSize * 0.1))
     property bool vertical: root.barAxes.position === "left" || root.barAxes.position === "right"
-    implicitWidth: root.vertical ? Math.max(root.btnSize, flow.implicitWidth) : flow.implicitWidth + 4
-    implicitHeight: root.vertical ? flow.implicitHeight + 4 : Math.max(root.btnSize, flow.implicitHeight)
+    readonly property bool atEnd: root.barAxes.position === "bottom" || root.barAxes.position === "right"
+    readonly property real slotSize: root.vertical ? PersonalizationConfig.resolvedVerticalBarWidth(root.barAxes)
+                                                  : PersonalizationConfig.resolvedBarHeight(root.barAxes)
+    readonly property real cross: Math.max(18, root.slotSize - 2 * (root.widgetEntry?.overrides?.verticalInset ?? root.barAxes.capsuleVerticalInset ?? 4))
+    readonly property real btnSize: Math.min(root.cross, Math.max(18, Math.round(root.slotSize * 0.78)))
+    readonly property real iconSize: Math.min(root.btnSize - 4, Math.round(root.slotSize * 0.62 * BarScale.iconFor(root.widgetBar, root.widgetEntry)))
+    readonly property real btnSpacing: M3Tokens.dp(2)
+    readonly property real pitch: root.btnSize + root.btnSpacing
+    readonly property bool presented: BarMotion.presented(root)
+    readonly property bool consumesRightClick: true
+    readonly property bool hasContent: root._workOrder.length + root.activeUnpinned.length > 0
+    readonly property bool showSeparator: root._workOrder.length > 0 && root.activeUnpinned.length > 0
+        && root._workOrder[root._workOrder.length - 1] !== "SEPARATOR"
+    readonly property real extraGap: root.showSeparator ? M3Tokens.spacing.small : 0
+    readonly property real primary: Math.max(0, (root._workOrder.length + root.activeUnpinned.length) * root.pitch - root.btnSpacing + root.extraGap)
+    implicitWidth: root.hasContent ? (root.vertical ? root.btnSize : root.primary) : 0
+    implicitHeight: root.hasContent ? (root.vertical ? root.primary : root.btnSize) : 0
 
-    Item {
-        id: pill
-        anchors.centerIn: parent
-        implicitWidth: flow.implicitWidth + 4
-        implicitHeight: flow.implicitHeight + 4
+    // Keep service-owned data on the root. All delegates consume the same
+    // snapshot, so a focus change never rebuilds every button or its menu.
+    readonly property var pinnedApps: DockPinned.pinned ?? []
+    readonly property var runningWindows: CompositorDriver.windows ?? []
+    readonly property var projection: PanelModel.project(root.runningWindows, root.pinnedApps, root.toplevelFor)
+    readonly property var activeUnpinned: root.projection.unpinned
+    readonly property var focusedWindow: CompositorDriver.focusedWindow
+    readonly property int focusedWindowId: Number(root.focusedWindow?.id ?? -1)
+    property var _cycle: null
+    property var _recent: Object.create(null)
 
-        function toplevelFor(window) {
-            return {
-                appId: String(window.appId || ""),
-                title: String(window.title || ""),
-                niriWindowId: Number(window.id ?? -1),
-                activated: !!window.isFocused,
-                activate: () => CompositorDriver.focusWindow(window.id),
-                close: () => CompositorDriver.closeWindow(window.id)
-            };
-        }
-
-        readonly property var runningApps: {
-            const groups = [];
-            const indexByAppId = ({});
-            const windows = root.runningWindows;
-            for (let i = 0; i < windows.length; i += 1) {
-                const window = windows[i];
-                const appId = String(window.appId || window.app_id || "");
-                if (appId.length === 0)
-                    continue;
-                let group = indexByAppId[appId];
-                if (!group) {
-                    group = {
-                        appId: appId,
-                        pinned: root.pinnedApps.indexOf(appId) !== -1,
-                        toplevels: []
-                    };
-                    indexByAppId[appId] = group;
-                    groups.push(group);
-                }
-                group.toplevels.push(root.toplevelFor(window));
-            }
-            return groups;
-        }
-
-        function appEntryFor(appId) {
-            const key = String(appId || "").toLowerCase();
-            const entry = root.runningApps.find(app => String(app.appId || "").toLowerCase() === key);
-            return entry ?? null;
-        }
-
-        function deskEntryFor(appId) {
-            return ApplicationService.findById(String(appId || ""));
-        }
-
-        function launchEntry(entry) {
-            if (entry)
-                ApplicationService.launchApplication(entry);
-        }
-
-        function launchDesktopAction(entry, action) {
-            if (!entry || !action)
-                return;
+    function toplevelFor(window) {
+        return {id:Number(window.id), title:String(window.title || ""), activated:!!window.isFocused, iconPath:String(window.iconPath || "")};
+    }
+    function appEntryFor(appId) {
+        return root.projection.apps[PanelModel.appKey(appId)] ?? null;
+    }
+    function deskEntryFor(appId) {
+        const id = String(appId || "");
+        if (!id || id === "SEPARATOR")
+            return null;
+        return ApplicationService.findById(id) ?? (id.endsWith(".desktop") ? ApplicationService.findById(id.slice(0, -8)) : null);
+    }
+    function launchEntry(entry) {
+        if (entry)
+            ApplicationService.launchApplication(entry);
+    }
+    function launchDesktopAction(entry, action) {
+        if (entry && action)
             ApplicationService.launchApplicationAction(entry.id, action.id);
+    }
+    function togglePin(appId) {
+        DockPinned.toggle(String(appId || ""));
+    }
+    function focusApp(appId) {
+        const entry = root.appEntryFor(appId);
+        if (!entry?.toplevels.length) {
+            root.launchEntry(root.deskEntryFor(appId));
+            return;
         }
+        const recent = entry.toplevels.find(window => window.id === root._recent[entry.key]);
+        const target = PanelModel.cycleTarget(entry.key, entry.toplevels, root.focusedWindowId, recent, 1, root._cycle, Date.now());
+        root._cycle = target && CompositorDriver.focusWindow(target.id) ? target : null;
+    }
 
-        function guessIcon(appId) {
-            const entry = root.deskEntryFor(appId);
-            return entry && entry.icon ? ApplicationService.iconSource(entry.icon) : ApplicationService.iconSource(String(appId || "application-x-executable"));
-        }
-
-        function togglePin(appId) {
-            DockPinned.toggle(String(appId || ""));
-        }
-
-        readonly property var activeUnpinned: root.runningApps.filter(a => !a.pinned && a.appId !== "SEPARATOR" && a.toplevels.length > 0)
-        property bool showSeparator: _workOrder.length > 0 && activeUnpinned.length > 0
-        property var _workOrder: pinnedApps.slice()
-        property int activeDragVisualIndex: -1
-        property bool _dragging: false
-        readonly property var focusedWindow: CompositorDriver.focusedWindow
-        readonly property int focusedWindowId: Number(root.focusedWindow?.id ?? -1)
-
-        function toplevelIsActive(toplevel): bool {
-            if (!toplevel)
-                return false;
-            if (CompositorDriver.available) {
-                if (root.focusedWindowId < 0)
-                    return false;
-                if (Number(toplevel.niriWindowId ?? -1) === root.focusedWindowId)
-                    return true;
-                const focusedAppId = String(root.focusedWindow?.app_id ?? "").toLowerCase();
-                const toplevelAppId = String(toplevel.appId ?? "").toLowerCase();
-                if (focusedAppId.length === 0 || toplevelAppId !== focusedAppId)
-                    return false;
-                return String(toplevel.title ?? "") === String(root.focusedWindow?.title ?? "");
+    function recordFocus(): void {
+        const key = PanelModel.appKey(root.focusedWindow?.appId || root.focusedWindow?.app_id);
+        if (!key || root.focusedWindowId < 0)
+            return;
+        root._recent[key] = root.focusedWindowId;
+        if (root._cycle && (root._cycle.key !== key || root._cycle.id === root.focusedWindowId))
+            root._cycle = null;
+    }
+    onFocusedWindowChanged: root.recordFocus()
+    onProjectionChanged: {
+        if (!root.projection || !root._recent)
+            return;
+        for (const key of Object.keys(root._recent))
+            if (!root.projection.apps[key])
+                delete root._recent[key];
+    }
+    function actionsFor(id) {
+        const desk = root.deskEntryFor(id);
+        const pinned = root.pinnedApps.includes(id);
+        const entries = [{iconName:"open_in_new", monochromeIcon:true, text:I18n.tr("New window"), enabled:!!desk,
+            action:() => root.launchEntry(desk)}];
+        for (const action of desk?.actions ?? [])
+            entries.push({iconName:action.icon ?? "", text:action.name, action:() => root.launchDesktopAction(desk, action)});
+        const windows = root.appEntryFor(id)?.toplevels ?? [];
+        if (windows.length > 1) {
+            entries.push({type:"separator"});
+            for (const window of windows) {
+                entries.push({iconName:window.id === root.focusedWindowId ? "check" : "window", monochromeIcon:true,
+                    text:window.title || desk?.name || id, action:() => CompositorDriver.focusWindow(window.id)});
             }
-            return toplevel.activated ?? false;
+        }
+        entries.push({type:"separator"});
+        entries.push({iconName:pinned ? "keep_off" : "keep", monochromeIcon:true,
+            text:pinned ? I18n.tr("Unpin from dock") : I18n.tr("Pin to dock"), action:() => root.togglePin(id)});
+        if (windows.length) {
+            entries.push({iconName:"close", monochromeIcon:true, destructive:true,
+                text:windows.length > 1 ? I18n.tr("Close all windows") : I18n.tr("Close window"),
+                action:() => {
+                    for (const window of windows)
+                        CompositorDriver.closeWindow(window.id);
+                }});
+        }
+        return entries;
+    }
+
+    // Work on a private visual order. Only a completed drag that changed
+    // the order writes to DockPinned. A concurrent IPC update always wins.
+    property var _workOrder: root.pinnedApps.slice()
+    property int activeDragVisualIndex: -1
+    property int _dragSerial: 0
+    property real _dragOffset: 0
+    readonly property bool dragging: root.activeDragVisualIndex >= 0
+    function cancelDrag(): void {
+        ++root._dragSerial;
+        root.activeDragVisualIndex = -1;
+        root._dragOffset = 0;
+        root._workOrder = root.pinnedApps.slice();
+    }
+    function finishDrag(serial): void {
+        if (serial !== root._dragSerial || !root.dragging)
+            return;
+        root.activeDragVisualIndex = -1;
+        root._dragOffset = 0;
+        if (!root.presented || root.pinnedApps.length !== root._workOrder.length) {
+            root.cancelDrag();
+            return;
+        }
+        if (root._workOrder.some((id, i) => id !== root.pinnedApps[i]))
+            DockPinned.setPinnedIds(root._workOrder.slice());
+    }
+    function moveDrag(point): void {
+        if (!root.dragging)
+            return;
+        const local = root.mapFromItem(null, point);
+        const pos = root.vertical ? local.y : local.x;
+        const nearest = Math.max(0, Math.min(root._workOrder.length - 1, Math.floor((pos + root.btnSpacing / 2) / root.pitch)));
+        if (nearest !== root.activeDragVisualIndex) {
+            root._workOrder = PanelModel.reorder(root._workOrder, root.activeDragVisualIndex, nearest);
+            root.activeDragVisualIndex = nearest;
+        }
+        root._dragOffset = Math.min(root.pitch / 2, Math.max(-root.pitch / 2, pos - nearest * root.pitch - root.btnSize / 2));
+    }
+    onPinnedAppsChanged: root.cancelDrag()
+    onVerticalChanged: if (root.dragging) root.cancelDrag()
+    onPresentedChanged: if (!presented && root.dragging) root.cancelDrag()
+
+    function showMenu(button): void {
+        if (!button || !root.presented || root.dragging)
+            return;
+        menu.active = false;
+        menu.owner = button;
+        menu.appId = button.appId;
+        menu.active = true;
+    }
+    Loader {
+        id: menu
+        active: false
+        property Item owner: null
+        property string appId: ""
+        readonly property bool valid: !!owner && owner.appId === appId
+        onValidChanged: if (!valid) active = false
+        sourceComponent: SysTrayMenu {
+            widgetBar: root.widgetBar
+            widgetEntry: root.widgetEntry
+            trayItemMenuHandle: null
+            localActions: root.actionsFor(menu.appId)
+            anchor {
+                window: root.QsWindow.window
+                item: menu.owner
+                gravity: root.vertical ? (root.atEnd ? Edges.Left : Edges.Right) : (root.atEnd ? Edges.Top : Edges.Bottom)
+                edges: root.vertical ? (root.atEnd ? Edges.Left : Edges.Right) : (root.atEnd ? Edges.Top : Edges.Bottom)
+                adjustment: root.vertical ? PopupAdjustment.SlideY : PopupAdjustment.SlideX
+            }
+            Component.onCompleted: open()
+            onMenuClosed: menu.active = false
+        }
+    }
+
+    component AppButton: BarAction {
+        id: button
+
+        required property string appId
+        property bool picked: false
+        readonly property bool separator: button.appId === "SEPARATOR"
+        readonly property var desk: root.deskEntryFor(button.appId)
+        readonly property var windows: root.appEntryFor(button.appId)?.toplevels ?? []
+        readonly property int selected: button.windows.findIndex(window => CompositorDriver.available
+            ? root.focusedWindowId === window.id : window.activated)
+        readonly property real shift: button.picked ? root._dragOffset : 0
+        property real lift: button.motionAllowed && !button.separator && !root.dragging && button.hovered
+            ? M3Motion.travelScale * M3Tokens.dp(1) * (root.atEnd ? -1 : 1) : 0
+        width: root.btnSize
+        height: root.btnSize
+        z: button.picked ? 1 : 0
+        accessibleName: button.desk?.name || button.appId
+        Accessible.ignored: button.separator
+        buttons: button.separator ? Qt.NoButton : Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+        activeFocusOnTab: !button.separator
+        restingRadius: Appearance.rounding.small
+        stateLayerColor: root.contentColor
+        transform: Translate {
+            x: root.vertical ? 0 : button.shift
+            y: root.vertical ? button.shift : 0
+        }
+        onClicked: if (!button.separator && !root.dragging) root.focusApp(button.appId)
+        onMiddlePressed: root.launchEntry(button.desk)
+        onRightPressed: root.showMenu(button)
+        Keys.onMenuPressed: root.showMenu(button)
+        Behavior on lift {
+            enabled: button.motionAllowed && M3Motion.travelEnabled
+            M3.SpatialAnim { speed: M3Motion.fast }
         }
 
-        function indicatorIsActive(toplevels, index: int): bool {
-            if (!toplevels || index < 0 || index >= toplevels.length)
-                return false;
-            if (index === 2 && toplevels.length > 3)
-                return toplevels.slice(2).some(toplevel => root.toplevelIsActive(toplevel));
-            return root.toplevelIsActive(toplevels[index]);
-        }
-
-        Component.onDestruction: root._dragging = false
-
-        onPinnedAppsChanged: {
-            if (!_dragging)
-                _workOrder = pinnedApps.slice();
-        }
-
-        implicitWidth: vertical ? (isMaterial ? PersonalizationConfig.resolvedVerticalBarWidth(root.barAxes) : PersonalizationConfig.resolvedVerticalBarWidth(root.barAxes) - 10) : pill.implicitWidth
-        implicitHeight: vertical ? pill.implicitHeight : PersonalizationConfig.resolvedBarHeight(root.barAxes)
-
-        function swapSlots(from, to) {
-            if (from === to)
-                return;
-            if (from < 0 || from >= _workOrder.length)
-                return;
-            if (to < 0 || to >= _workOrder.length)
-                return;
-            let arr = _workOrder.slice();
-            let tmp = arr[from];
-            arr[from] = arr[to];
-            arr[to] = tmp;
-            _workOrder = arr;
-        }
-
-        function commitOrder() {
-            DockPinned.setPinnedIds(_workOrder.slice());
-        }
-
-        Rectangle {
-            id: pillRect
+        Divider { visible: button.separator }
+        ApplicationIcon {
+            active: !button.separator
+            visible: active
             anchors.centerIn: parent
-            color: "transparent"
-            radius: Appearance.rounding.full
-
-            implicitWidth: root.isMaterial && !root.vertical ? flow.implicitWidth + Math.round(root.btnSize * 0.36) : root.vertical ? (root.isMaterial ? root.btnSize + 6 : PersonalizationConfig.resolvedVerticalBarWidth(root.barAxes) - 10) : flow.implicitWidth + 4
-
-            implicitHeight: root.isMaterial && root.vertical ? flow.implicitHeight + Math.round(root.btnSize * 0.36) : root.isMaterial ? root.btnSize + 6 : root.vertical ? flow.implicitHeight + 4 : PersonalizationConfig.resolvedBarHeight(root.barAxes)
-
-            Behavior on implicitWidth {
-                M3.SpatialAnim {
-                    speed: M3Motion.fast
-                }
+            applicationId: button.appId
+            desktopEntry: button.desk
+            iconPath: button.windows[0]?.iconPath || ""
+            ink: root.contentColor
+            implicitSize: root.iconSize
+            scale: button.picked ? 1 + 0.06 * M3Motion.travelScale : button.iconScale
+            transform: Translate {
+                x: root.vertical ? button.lift : 0
+                y: root.vertical ? 0 : button.lift
             }
-            Behavior on implicitHeight {
-                M3.SpatialAnim {
-                    speed: M3Motion.fast
-                }
+            Behavior on scale {
+                enabled: button.motionAllowed
+                M3.SpatialAnim { speed: M3Motion.fast; exiting: button.pressed }
             }
+        }
 
-            Flow {
-                id: flow
-                anchors.centerIn: parent
-                flow: root.vertical ? Flow.TopToBottom : Flow.LeftToRight
-                spacing: root.btnSpacing
-
-                // ── 1. PINNED APPS ───────────────────────────────────────────
-                Repeater {
-                    id: pinnedRepeater
-                    model: root._workOrder.length
-
-                    delegate: Item {
-                        id: slotItem
-                        required property int index
-
-                        property string appId: root._workOrder[index] ?? ""
-                        readonly property var appEntry: root.appEntryFor(appId)
-                        readonly property var deskEntry: root.deskEntryFor(appId)
-                        property int _lastFocused: -1
-
-                        width: root.btnSize
-                        height: root.btnSize
-
-                        opacity: 1
-                        Behavior on opacity {
-                            M3.EffectsAnim {
-                                speed: M3Motion.fast
-                            }
-                        }
-
-                        RippleButton {
-                            id: pinnedButton
-                            anchors.fill: parent
-                            buttonRadius: Appearance.rounding.small
-                            hoverEnabled: true
-
-                            onClicked: {
-                                const entry = slotItem.appEntry;
-                                if (!entry || entry.toplevels.length === 0) {
-                                    root.launchEntry(slotItem.deskEntry);
-                                    return;
-                                }
-                                const next = (slotItem._lastFocused + 1) % entry.toplevels.length;
-                                slotItem._lastFocused = next;
-                                entry.toplevels[next].activate();
-                            }
-                            middleClickAction: () => {
-                                root.launchEntry(slotItem.deskEntry);
-                            }
-                            // Upstream unpinned the app on right click, so a stray
-                            // right click silently destroyed the layout. Right click
-                            // opens the menu, exactly like iNiR's own dock.
-                            altAction: () => {
-                                pinnedMenu.requestOpen();
-                            }
-
-                            ContextMenu {
-                                id: pinnedMenu
-                                anchorItem: pinnedButton
-                                anchorHovered: pinnedButton.hovered
-                                popupAbove: root.barAxes.position === "bottom"
-                                popupSide: root.vertical ? (root.barAxes.position === "right" ? Edges.Left : Edges.Right) : 0
-                                closeOnHoverLost: false
-                                model: [
-                                    {
-                                        iconName: "open_in_new",
-                                        text: I18n.tr("New window"),
-                                        monochromeIcon: true,
-                                        action: () => root.launchEntry(slotItem.deskEntry)
-                                    },
-                                    ...((slotItem.deskEntry?.actions?.length ?? 0) > 0 ? slotItem.deskEntry.actions.map(action => ({
-                                                    iconName: action.icon ?? "",
-                                                    text: action.name,
-                                                    action: () => root.launchDesktopAction(slotItem.deskEntry, action)
-                                                })).concat({
-                                            type: "separator"
-                                        }) : []),
-                                    {
-                                        iconName: "keep_off",
-                                        text: I18n.tr("Unpin from dock"),
-                                        monochromeIcon: true,
-                                        action: () => root.togglePin(slotItem.appId)
-                                    },
-                                    ...((slotItem.appEntry?.toplevels?.length ?? 0) > 0 ? [
-                                            {
-                                                type: "separator"
-                                            },
-                                            {
-                                                iconName: "close",
-                                                text: slotItem.appEntry.toplevels.length > 1 ? I18n.tr("Close all windows") : I18n.tr("Close window"),
-                                                monochromeIcon: true,
-                                                action: () => slotItem.appEntry.toplevels.forEach(toplevel => toplevel.close())
-                                            }
-                                        ] : [])]
-                            }
-
-                            contentItem: Item {
-                                anchors.centerIn: parent
-
-                                IconImage {
-                                    id: pinnedIcon
-                                    anchors.centerIn: parent
-                                    source: Quickshell.iconPath(root.guessIcon(slotItem.appId), "image-missing")
-                                    implicitSize: root.iconSize
-                                }
-
-                                Flow {
-                                    flow: root.vertical ? Flow.TopToBottom : Flow.LeftToRight
-                                    spacing: 2
-                                    anchors {
-                                        left: root.vertical ? pinnedIcon.right : undefined
-                                        top: root.vertical ? undefined : pinnedIcon.bottom
-                                        leftMargin: root.vertical ? 1 : 0
-                                        topMargin: root.vertical ? 0 : 1
-                                        horizontalCenter: root.vertical ? undefined : parent.horizontalCenter
-                                        verticalCenter: root.vertical ? parent.verticalCenter : undefined
-                                    }
-                                    Repeater {
-                                        model: Math.min(slotItem.appEntry?.toplevels?.length ?? 0, 3)
-                                        delegate: Rectangle {
-                                            required property int index
-                                            radius: Appearance.rounding.full
-                                            implicitWidth: root.vertical ? 2 : (slotItem.appEntry?.toplevels?.length ?? 0) <= 3 ? 4 : 2
-                                            implicitHeight: root.vertical ? ((slotItem.appEntry?.toplevels?.length ?? 0) <= 3 ? 4 : 2) : 2
-                                            color: root.indicatorIsActive(slotItem.appEntry?.toplevels, index) ? Appearance.colors.colPrimary : ColorUtils.transparentize(Appearance.colors.colOnLayer0, 0.4)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        DragHandler {
-                            id: dragHandler
-                            target: null
-                            grabPermissions: PointerHandler.CanTakeOverFromAnything
-
-                            onActiveChanged: {
-                                if (active) {
-                                    root._dragging = true;
-                                    root.activeDragVisualIndex = index;
-                                    return;
-                                }
-                                root.activeDragVisualIndex = -1;
-                                root._dragging = false;
-                                root.commitOrder();
-                            }
-
-                            onCentroidChanged: {
-                                if (!active)
-                                    return;
-                                const currentIdx = root.activeDragVisualIndex;
-                                if (currentIdx < 0)
-                                    return;
-                                const dragPos = root.vertical ? dragHandler.centroid.scenePosition.y : dragHandler.centroid.scenePosition.x;
-
-                                let minDist = Infinity, nearest = currentIdx;
-
-                                for (let i = 0; i < pinnedRepeater.count; i++) {
-                                    if (i === currentIdx)
-                                        continue;
-                                    const child = pinnedRepeater.itemAt(i);
-                                    if (!child)
-                                        continue;
-                                    const cc = child.mapToItem(null, child.width / 2, child.height / 2);
-                                    const ccPos = root.vertical ? cc.y : cc.x;
-                                    const dist = Math.abs(dragPos - ccPos);
-                                    if (dist < minDist) {
-                                        minDist = dist;
-                                        nearest = i;
-                                    }
-                                }
-
-                                if (nearest !== currentIdx) {
-                                    const nb = pinnedRepeater.itemAt(nearest);
-                                    if (!nb)
-                                        return;
-                                    const nc = nb.mapToItem(null, nb.width / 2, nb.height / 2);
-                                    const ncPos = root.vertical ? nc.y : nc.x;
-                                    const shouldSwap = (nearest > currentIdx) ? (dragPos >= ncPos) : (dragPos <= ncPos);
-                                    if (shouldSwap) {
-                                        root.swapSlots(currentIdx, nearest);
-                                        root.activeDragVisualIndex = nearest;
-                                    }
-                                }
-                            }
-                        }
+        Row {
+            id: marks
+            readonly property real inset: Math.max(1, root.btnSpacing / 2)
+            readonly property real edge: root.atEnd ? inset : root.btnSize - inset
+            x: (root.vertical ? marks.edge : button.width / 2) - width / 2
+            y: (root.vertical ? button.height / 2 : marks.edge) - height / 2
+            rotation: root.vertical ? 90 : 0
+            spacing: root.btnSpacing
+            Repeater {
+                model: Math.min(button.windows.length, 3)
+                delegate: Rectangle {
+                    required property int index
+                    readonly property bool lit: Math.min(button.selected, 2) === index
+                    width: Math.min(root.btnSize / 3, root.btnSpacing * (lit ? 3 : 1.5))
+                    height: root.btnSpacing
+                    radius: height / 2
+                    color: lit ? M3Tokens.color.m3primary : Qt.alpha(root.contentColor, 0.6)
+                    Behavior on width {
+                        enabled: button.motionAllowed && M3Motion.travelEnabled
+                        M3.SpatialAnim { speed: M3Motion.fast; schemeOverride: "standard" }
                     }
-                }
-
-                // ── 2. SEPARATOR ─────────────────────────────────────────────
-                Item {
-                    width: root.vertical ? root.btnSize : (root.showSeparator ? (1 + root.btnSpacing * 3) : 0)
-                    height: root.vertical ? (root.showSeparator ? (1 + root.btnSpacing * 3) : 0) : root.btnSize
-                    visible: root.showSeparator
-
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: root.vertical ? Math.round(root.btnSize * 0.6) : 1
-                        height: root.vertical ? 1 : Math.round(root.btnSize * 0.6)
-                        color: root.contentColorOverridden ? Qt.alpha(root.contentColor, 0.45) : Appearance.colors.colOutlineVariant
-                    }
-                }
-
-                // ── 3. ACTIVE UNPINNED APPS ───────────────────────────────────
-                Repeater {
-                    id: activeRepeater
-                    model: ScriptModel {
-                        values: root.activeUnpinned
-                    }
-
-                    delegate: Item {
-                        id: activeSlot
-                        required property var modelData
-
-                        property int _lastFocused: -1
-                        readonly property var deskEntry: root.deskEntryFor(activeSlot.modelData.appId)
-
-                        width: root.btnSize
-                        height: root.btnSize
-
-                        RippleButton {
-                            id: activeButton
-                            anchors.fill: parent
-                            buttonRadius: Appearance.rounding.small
-                            hoverEnabled: true
-
-                            onClicked: {
-                                if (activeSlot.modelData.toplevels.length === 0)
-                                    return;
-                                const next = (activeSlot._lastFocused + 1) % activeSlot.modelData.toplevels.length;
-                                activeSlot._lastFocused = next;
-                                activeSlot.modelData.toplevels[next].activate();
-                            }
-                            middleClickAction: () => {
-                                root.launchEntry(activeSlot.deskEntry);
-                            }
-                            altAction: () => {
-                                activeMenu.requestOpen();
-                            }
-
-                            ContextMenu {
-                                id: activeMenu
-                                anchorItem: activeButton
-                                anchorHovered: activeButton.hovered
-                                popupAbove: root.barAxes.position === "bottom"
-                                popupSide: root.vertical ? (root.barAxes.position === "right" ? Edges.Left : Edges.Right) : 0
-                                closeOnHoverLost: false
-                                model: [
-                                    {
-                                        iconName: "open_in_new",
-                                        text: I18n.tr("New window"),
-                                        monochromeIcon: true,
-                                        action: () => root.launchEntry(activeSlot.deskEntry)
-                                    },
-                                    ...((activeSlot.deskEntry?.actions?.length ?? 0) > 0 ? activeSlot.deskEntry.actions.map(action => ({
-                                                    iconName: action.icon ?? "",
-                                                    text: action.name,
-                                                    action: () => root.launchDesktopAction(activeSlot.deskEntry, action)
-                                                })).concat({
-                                            type: "separator"
-                                        }) : []),
-                                    {
-                                        iconName: "keep",
-                                        text: I18n.tr("Pin to dock"),
-                                        monochromeIcon: true,
-                                        action: () => root.togglePin(activeSlot.modelData.appId)
-                                    },
-                                    {
-                                        type: "separator"
-                                    },
-                                    {
-                                        iconName: "close",
-                                        text: activeSlot.modelData.toplevels.length > 1 ? I18n.tr("Close all windows") : I18n.tr("Close window"),
-                                        monochromeIcon: true,
-                                        action: () => activeSlot.modelData.toplevels.forEach(toplevel => toplevel.close())
-                                    }
-                                ]
-                            }
-
-                            contentItem: Item {
-                                anchors.centerIn: parent
-
-                                IconImage {
-                                    id: activeIcon
-                                    anchors.centerIn: parent
-                                    source: Quickshell.iconPath(root.guessIcon(activeSlot.modelData.appId), "image-missing")
-                                    implicitSize: root.iconSize
-                                }
-
-                                Flow {
-                                    flow: root.vertical ? Flow.TopToBottom : Flow.LeftToRight
-                                    spacing: 2
-                                    anchors {
-                                        left: root.vertical ? activeIcon.right : undefined
-                                        top: root.vertical ? undefined : activeIcon.bottom
-                                        leftMargin: root.vertical ? 1 : 0
-                                        topMargin: root.vertical ? 0 : 1
-                                        horizontalCenter: root.vertical ? undefined : parent.horizontalCenter
-                                        verticalCenter: root.vertical ? parent.verticalCenter : undefined
-                                    }
-                                    Repeater {
-                                        model: Math.min(activeSlot.modelData.toplevels.length, 3)
-                                        delegate: Rectangle {
-                                            required property int index
-                                            radius: Appearance.rounding.full
-                                            implicitWidth: root.vertical ? 2 : activeSlot.modelData.toplevels.length <= 3 ? 4 : 2
-                                            implicitHeight: root.vertical ? (activeSlot.modelData.toplevels.length <= 3 ? 4 : 2) : 2
-                                            color: root.indicatorIsActive(activeSlot.modelData.toplevels, index) ? Appearance.colors.colPrimary : ColorUtils.transparentize(Appearance.colors.colOnLayer0, 0.4)
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    Behavior on color {
+                        enabled: button.motionAllowed
+                        M3.ColorAnim { speed: M3Motion.fast }
                     }
                 }
             }
+        }
+    }
+
+    component Divider: Rectangle {
+        anchors.centerIn: parent
+        width: root.vertical ? Math.round(root.btnSize * 0.6) : M3Tokens.size.divider
+        height: root.vertical ? M3Tokens.size.divider : Math.round(root.btnSize * 0.6)
+        color: root.contentColorOverridden ? Qt.alpha(root.contentColor, 0.45) : Appearance.colors.colOutlineVariant
+    }
+
+    Repeater {
+        model: root._workOrder.length
+        delegate: Item {
+            id: slot
+            required property int index
+            width: root.btnSize
+            height: root.btnSize
+            x: root.vertical ? 0 : index * root.pitch
+            y: root.vertical ? index * root.pitch : 0
+            z: pinnedButton.picked ? 1 : 0
+            AppButton {
+                id: pinnedButton
+                appId: root._workOrder[slot.index] ?? ""
+                picked: slot.index === root.activeDragVisualIndex
+            }
+            DragHandler {
+                target: null
+                enabled: root.presented && root._workOrder.length > 1
+                acceptedButtons: Qt.LeftButton
+                grabPermissions: PointerHandler.CanTakeOverFromAnything
+                onActiveChanged: {
+                    if (active) {
+                        ++root._dragSerial;
+                        root.activeDragVisualIndex = slot.index;
+                        root.moveDrag(centroid.scenePosition);
+                    } else {
+                        Qt.callLater(root.finishDrag, root._dragSerial);
+                    }
+                }
+                onCentroidChanged: if (active) root.moveDrag(centroid.scenePosition)
+                onCanceled: root.cancelDrag()
+            }
+        }
+    }
+    Item {
+        readonly property real offset: root._workOrder.length * root.pitch
+        visible: root.showSeparator
+        width: root.vertical ? root.btnSize : root.extraGap
+        height: root.vertical ? root.extraGap : root.btnSize
+        x: root.vertical ? 0 : offset
+        y: root.vertical ? offset : 0
+        Divider {}
+    }
+    Repeater {
+        model: root.activeUnpinned.length
+        delegate: AppButton {
+            required property int index
+            readonly property real offset: (root._workOrder.length + index) * root.pitch + root.extraGap
+            appId: root.activeUnpinned[index]?.appId ?? ""
+            x: root.vertical ? 0 : offset
+            y: root.vertical ? offset : 0
         }
     }
 }

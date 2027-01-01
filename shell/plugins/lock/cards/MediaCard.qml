@@ -19,9 +19,9 @@ Rectangle {
     property string artist: (player && player.trackArtist) ? player.trackArtist : I18n.tr("Not playing")
 
     Layout.fillWidth: true
-    implicitHeight: contentLayout.implicitHeight + Metrics.lockOuterPadding * 2
+    implicitHeight: contentLayout.implicitHeight + M3Tokens.lock.outerPadding * 2
     color: Appearance.colors.colLayer2
-    radius: Metrics.lockCardRadius
+    radius: M3Tokens.lock.cardRadius
     clip: true
     layer.enabled: true
 
@@ -90,7 +90,7 @@ Rectangle {
             font.hintingPreference: Font.PreferNoHinting
             color: Appearance.colors.colOnSurfaceVariant
             font.family: Fonts.materialSymbolsRounded
-            font.pixelSize: NexusStyle.icon.extraLarge
+            font.pixelSize: M3Tokens.size.iconXL
             opacity: 0.2
         }
     }
@@ -101,19 +101,19 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.margins: Metrics.lockOuterPadding
+        anchors.margins: M3Tokens.lock.outerPadding
         spacing: 0
 
         Text {
-            Layout.topMargin: root.compact ? 0 : Metrics.spacingM
-            Layout.bottomMargin: root.compact ? Metrics.spacingS : Metrics.spacingM
+            Layout.topMargin: root.compact ? 0 : M3Tokens.lock.gapMedium
+            Layout.bottomMargin: root.compact ? M3Tokens.lock.gapSmall : M3Tokens.lock.gapMedium
             visible: !root.compact
             renderType: Fonts.renderType
             font.hintingPreference: Fonts.hintingPreference
             text: I18n.tr("Now playing")
             color: Appearance.colors.colOnSurfaceVariant
             font.family: Fonts.numeric
-            font.pixelSize: NexusStyle.font.bodyLarge
+            font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyLarge.size)
             font.weight: 500
             elide: Text.ElideRight
         }
@@ -125,7 +125,7 @@ Rectangle {
             font.hintingPreference: Fonts.hintingPreference
             color: Appearance.colors.colPrimary
             font.family: Fonts.numeric
-            font.pixelSize: NexusStyle.font.headlineSmall
+            font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.headlineSmall.size)
             font.weight: 600
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
@@ -138,15 +138,15 @@ Rectangle {
             font.hintingPreference: Fonts.hintingPreference
             color: Appearance.colors.colOnSurface
             font.family: Fonts.numeric
-            font.pixelSize: NexusStyle.font.titleLarge
+            font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.titleLarge.size)
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
         }
 
         RowLayout {
             Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: root.compact ? Metrics.spacingS : Metrics.spacingXL
-            spacing: Metrics.lockOuterPadding
+            Layout.topMargin: root.compact ? M3Tokens.lock.gapSmall : M3Tokens.lock.gapLarge
+            spacing: M3Tokens.lock.outerPadding
 
             PlayerControl {
                 icon: "skip_previous"
@@ -173,8 +173,8 @@ Rectangle {
                 buttonSize: 64
                 iconSize: 31
                 iconFontFamily: Fonts.materialSymbolsRounded
-                morphExpandWidth: Metrics.lockOuterPadding
-                morphPressWidth: Metrics.lockOuterPadding * 2
+                morphExpandWidth: M3Tokens.lock.outerPadding
+                morphPressWidth: M3Tokens.lock.outerPadding * 2
                 morphPlayingRadius: Appearance.rounding.normal
                 morphPressRadius: Appearance.rounding.normal
                 spatialAnimationDuration: M3Motion.spatialSpec(M3Motion.fast).duration
@@ -223,11 +223,11 @@ Rectangle {
         property string colour: "Secondary"
         readonly property int baseWidth: 69
         readonly property int baseHeight: 59
-        readonly property int iconBoxSize: Metrics.controlHeightM
+        readonly property int iconBoxSize: M3Tokens.dp(34)
 
         signal clicked
 
-        Layout.preferredWidth: baseWidth + (active ? Metrics.lockOuterPadding : 0)
+        Layout.preferredWidth: baseWidth + (active ? M3Tokens.lock.outerPadding : 0)
         implicitWidth: baseWidth
         implicitHeight: baseHeight
         color: active ? Appearance.colors[`col${colour}`] : Appearance.colors[`col${colour}Container`]
@@ -258,7 +258,7 @@ Rectangle {
             text: control.icon
             color: control.active ? Appearance.colors[`colOn${control.colour}`] : Appearance.colors[`colOn${control.colour}Container`]
             font.family: Fonts.materialSymbolsRounded
-            font.pixelSize: NexusStyle.icon.large
+            font.pixelSize: M3Tokens.size.iconL
             font.weight: 500
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter

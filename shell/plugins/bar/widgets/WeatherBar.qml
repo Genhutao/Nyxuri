@@ -22,6 +22,8 @@ MouseArea {
     property var widgetBar: null
     readonly property var barAxes: root.widgetBar ? root.widgetBar.axes : PersonalizationConfig.barAxes
     property bool vertical: root.barAxes.position === "left" || root.barAxes.position === "right"
+    readonly property real contentCross: BarScale.capsuleCross(root.widgetBar, root.widgetEntry, root.vertical)
+    readonly property real iconPx: Math.min(root.contentCross, M3Tokens.dp(root.compactMode ? 14 : 16) * BarScale.iconFor(root.widgetBar, root.widgetEntry))
 
     readonly property bool showTemp: BarWidgetDefaults.option("weather", root.widgetEntry, "showTemp") !== false
     readonly property bool showConditionIcon: BarWidgetDefaults.option("weather", root.widgetEntry, "showConditionIcon") !== false
@@ -34,8 +36,8 @@ MouseArea {
     readonly property string tempText: root.hasData ? (Math.round(UiPreferences.weatherTemperature(WeatherService.currentTemperatureC)) + "°") : "--°"
     readonly property string iconName: root.hasData ? WeatherService.currentIconName : "cloud"
 
-    implicitWidth: root.vertical ? Math.max(24, contentLoader.implicitWidth) : (contentLoader.item?.implicitWidth ?? 0)
-    implicitHeight: root.vertical ? (contentLoader.item?.implicitHeight ?? 0) : Math.max(20, contentLoader.implicitHeight)
+    implicitWidth: root.vertical ? Math.max(24, face.implicitWidth) : face.implicitWidth
+    implicitHeight: root.vertical ? face.implicitHeight : Math.max(20, face.implicitHeight)
 
     acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
     hoverEnabled: true
@@ -55,7 +57,7 @@ MouseArea {
             return;
         }
         if (mouse.button === Qt.LeftButton && root.clickForDetails)
-            weatherPopup.active = !weatherPopup.active;
+            weatherPopup.togglePinned();
     }
 
     onPressed: mouse => {
@@ -66,66 +68,46 @@ MouseArea {
         }
     }
 
-    Loader {
-        id: contentLoader
+    // Keep both orientations on one layout. Destroying an anchored Loader
+    // during an edge switch fed its transient size back into the capsule.
+    GridLayout {
+        id: face
         anchors.centerIn: parent
-        sourceComponent: root.vertical ? colContent : rowContent
-    }
+        columns: root.vertical ? 1 : 2
+        columnSpacing: 5
+        rowSpacing: 2
 
-    Component {
-        id: rowContent
-        RowLayout {
-            spacing: 5
-
-            MaterialSymbol {
-                visible: root.showConditionIcon
-                fill: 1
-                text: root.iconName
-                iconSize: (root.compactMode ? NexusStyle.font.bodyMedium : NexusStyle.font.bodyLarge) * BarScale.iconFor(root.widgetBar, root.widgetEntry)
-                color: root.resolvedIconColor
-                Layout.alignment: Qt.AlignVCenter
-            }
-
-            StyledText {
-                visible: root.showTemp
-                font.pixelSize: (root.compactMode ? NexusStyle.font.bodySmall : NexusStyle.font.bodyMedium) * BarScale.fontFor(root.widgetBar, root.widgetEntry)
-                color: root.contentColor
-                text: root.tempText
-                Layout.alignment: Qt.AlignVCenter
-            }
+        MaterialSymbol {
+            visible: root.showConditionIcon
+            fill: 1
+            text: root.iconName
+            iconSize: root.iconPx
+            color: root.resolvedIconColor
+            Layout.alignment: Qt.AlignCenter
         }
-    }
 
-    Component {
-        id: colContent
-        ColumnLayout {
-            spacing: 2
-
-            MaterialSymbol {
-                visible: root.showConditionIcon
-                fill: 1
-                text: root.iconName
-                iconSize: (root.compactMode ? NexusStyle.font.bodyMedium : NexusStyle.font.bodyLarge) * BarScale.iconFor(root.widgetBar, root.widgetEntry)
-                color: root.resolvedIconColor
-                Layout.alignment: Qt.AlignHCenter
-            }
-
-            StyledText {
-                visible: root.showTemp
-                font.pixelSize: (root.compactMode ? NexusStyle.font.labelSmall : NexusStyle.font.bodySmall) * BarScale.fontFor(root.widgetBar, root.widgetEntry)
-                color: root.contentColor
-                text: root.tempText
-                Layout.alignment: Qt.AlignHCenter
-            }
+        StyledText {
+            visible: root.showTemp
+            Layout.alignment: Qt.AlignCenter
+            Layout.maximumWidth: root.vertical ? root.contentCross : Number.POSITIVE_INFINITY
+            Layout.minimumWidth: 0
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: Math.min(font.pixelSize, 9)
+            font.pixelSize: root.vertical
+                ? (root.compactMode ? M3Tokens.type.baseline.labelSmall.size : M3Tokens.type.baseline.bodySmall.size) * BarScale.fontFor(root.widgetBar, root.widgetEntry)
+                : Math.min(BarScale.textLimit(root.contentCross, 1), (root.compactMode ? M3Tokens.type.baseline.bodySmall.size : M3Tokens.type.baseline.bodyMedium.size) * BarScale.fontFor(root.widgetBar, root.widgetEntry))
+            color: root.contentColor
+            text: root.tempText
         }
     }
 
     WeatherPopup {
+        widgetEntry: root.widgetEntry
         id: weatherPopup
         widgetBar: root.widgetBar
         hoverTarget: root
         hoverActivates: !root.clickForDetails
         closeOnOutsideClick: root.clickForDetails
-        onRequestClose: active = false
+        onRequestClose: pinnedOpen = false
     }
 }

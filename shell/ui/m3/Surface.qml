@@ -12,6 +12,7 @@ Rectangle {
     property int tonalElevation: 2
     // Visual shadow elevation level (0 = none, 1–5 = M3 shadow ladder).
     property int elevation: 0
+    property alias shadowBias: shadow.bias
     property color surfaceColor: M3Tokens.tonalSurface(root.tonalElevation)
     // Orthogonal variant hook: "solid" | "outlined" | "translucent".
     property string surfaceVariant: "solid"
@@ -24,9 +25,12 @@ Rectangle {
     // First-frame guard (inspired by QmlMaterial ButtonMotion._synchronizing).
     property bool _ready: false
 
+    function _enableAnimations() {
+        root._ready = true;
+    }
     Component.onCompleted: {
         if (root.animateColor || root.animateRadius)
-            Qt.callLater(() => { if (root) root._ready = true; });
+            Qt.callLater(root._enableAnimations);
     }
 
     color: root.surfaceVariant === "translucent"
@@ -36,6 +40,8 @@ Rectangle {
     border.color: M3Tokens.color.m3outlineVariant
 
     Elevation {
+        id: shadow
+
         z: -1
         anchors.fill: parent
         level: root.elevation
@@ -50,7 +56,7 @@ Rectangle {
     }
 
     Behavior on radius {
-        enabled: root._ready && root.animateRadius && M3Motion.enabled
+        enabled: root._ready && root.animateRadius && root.visible && M3Motion.detailEnabled
         SpatialAnim {
             speed: root.radiusAnimSpeed
         }

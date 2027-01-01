@@ -146,7 +146,7 @@ Item {
         id: rectangularShadowShape
 
         anchors.fill: parent
-        visible: root.usesRectangularShadow
+        visible: root.usesRectangularShadow && GraphicsInfo.api !== GraphicsInfo.Software
         radius: Appearance.rounding.extraLarge
         color: root.shadowSurfaceColor
         layer.enabled: visible
@@ -167,7 +167,7 @@ Item {
         anchors.centerIn: parent
         width: Math.max(72, Math.min(parent.width, parent.height) - Appearance.spacing.small)
         height: width
-        visible: root.shadowShape >= 0
+        visible: root.shadowShape >= 0 && GraphicsInfo.api !== GraphicsInfo.Software
         shape: root.shadowShape
         color: root.shadowSurfaceColor
         layer.enabled: visible
@@ -222,7 +222,7 @@ Item {
             chartActive: root.active
             updateInterval: root.chartUpdateInterval
             decorationSize: 50
-            valueSize: NexusStyle.font.headlineMedium
+            valueSize: M3Tokens.scaledSize(M3Tokens.type.baseline.headlineMedium.size)
             containerColor: root.surfaceColor(Appearance.m3colors.m3primaryContainer, Appearance.colors.colPrimaryContainer)
             foregroundColor: Appearance.colors.colOnPrimaryContainer
             accentColor: Appearance.colors.colPrimary
@@ -246,7 +246,7 @@ Item {
             updateInterval: root.chartUpdateInterval
             shapeOverride: MaterialShape.Gem
             decorationSize: 50
-            valueSize: NexusStyle.font.headlineMedium
+            valueSize: M3Tokens.scaledSize(M3Tokens.type.baseline.headlineMedium.size)
             containerColor: root.surfaceColor(Appearance.m3colors.m3secondaryContainer, Appearance.colors.colSecondaryContainer)
             foregroundColor: Appearance.colors.colOnSecondaryContainer
             accentColor: Appearance.colors.colSecondary

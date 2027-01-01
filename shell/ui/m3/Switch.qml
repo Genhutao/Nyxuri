@@ -22,13 +22,13 @@ Item {
     readonly property int stateLayerSize: M3Tokens.dp(40)
     readonly property int handleIconSize: M3Tokens.dp(16)
 
-    readonly property bool pressed: mouseArea.pressed || root.forcePressed
-    readonly property bool hovered: mouseArea.containsMouse || root.forceHovered
+    readonly property bool pressed: root.enabled && (mouseArea.pressed || root.forcePressed || root._activationKey !== 0)
+    readonly property bool hovered: root.enabled && (mouseArea.containsMouse || root.forceHovered)
     readonly property string activeIcon: root.checked ? root.checkedIcon : root.uncheckedIcon
     readonly property bool hasActiveIcon: root.activeIcon.length > 0
 
     readonly property int handleDiameter: {
-        if (root.pressed)
+        if (root.pressed && M3Motion.pressScale > 0)
             return M3Tokens.dp(28);
         if (root.checked || root.hasActiveIcon)
             return M3Tokens.dp(24);
@@ -41,9 +41,14 @@ Item {
     property real _dragCenterX: root._targetCenterX
     property bool _dragging: false
     property real _pressStartX: 0
+    property real _pressStartY: 0
+    property real _dragOriginX: 0
+    property int _activationKey: 0
     property bool _ready: false
 
     readonly property real handleCenterX: root._dragging ? root._dragCenterX : root._targetCenterX
+    readonly property bool _animate: root._ready && root.enabled && M3Motion.detailActiveFor(root)
+    readonly property bool _travel: root._animate && !root._dragging && M3Motion.travelScale > 0
 
     readonly property color _trackColor: {
         if (!root.enabled) {
@@ -109,17 +114,35 @@ Item {
     Accessible.focusable: root.enabled
     Accessible.onPressAction: root._toggle()
 
-    Component.onCompleted: Qt.callLater(() => {
-        if (root) root._ready = true;
-    })
-
-    Keys.onSpacePressed: event => {
-        event.accepted = true;
-        root._toggle();
+    function _enableAnimations() {
+        root._ready = true;
     }
-    Keys.onReturnPressed: event => {
+    Component.onCompleted: Qt.callLater(root._enableAnimations)
+
+    onActiveFocusChanged: if (!root.activeFocus) root._activationKey = 0
+    onEnabledChanged: if (!root.enabled) root.cancelInput()
+    onVisibleChanged: if (!root.visible) root.cancelInput()
+
+    function cancelInput() {
+        root._activationKey = 0;
+        root._dragging = false;
+    }
+
+    Keys.onPressed: event => {
+        if (!root.enabled || (event.key !== Qt.Key_Space && event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter))
+            return;
         event.accepted = true;
-        root._toggle();
+        if (!event.isAutoRepeat && !root._activationKey) {
+            root._activationKey = event.key;
+            root._toggle();
+        }
+    }
+    Keys.onReleased: event => {
+        if (event.key !== root._activationKey)
+            return;
+        event.accepted = true;
+        if (!event.isAutoRepeat)
+            root._activationKey = 0;
     }
 
     Rectangle {
@@ -132,14 +155,14 @@ Item {
         border.color: root._trackBorderColor
 
         Behavior on color {
-            enabled: root._ready && M3Motion.activeFor(root)
+            enabled: root._animate
             ColorAnim {
                 speed: M3Motion.fast
             }
         }
 
         Behavior on border.color {
-            enabled: root._ready && M3Motion.activeFor(root)
+            enabled: root._animate
             ColorAnim {
                 speed: M3Motion.fast
             }
@@ -157,13 +180,16 @@ Item {
     Item {
         id: handleAnchor
 
-        x: root.handleCenterX
+        property real animatedCenter: root.handleCenterX
+        // Disable interpolation immediately on pointer capture or reduced
+        // motion, even when a previous toggle is still settling.
+        x: root._travel ? Math.max(handle.width / 2, Math.min(root.trackWidth - handle.width / 2, animatedCenter)) : root.handleCenterX
         y: root.trackHeight / 2
         width: 0
         height: 0
 
-        Behavior on x {
-            enabled: root._ready && !root._dragging && M3Motion.activeFor(root)
+        Behavior on animatedCenter {
+            enabled: root._travel
             SpatialAnim {
                 speed: M3Motion.fast
             }
@@ -190,27 +216,24 @@ Item {
 
             x: -width / 2
             y: -height / 2
-            width: root.handleDiameter
-            height: root.handleDiameter
-            radius: width / 2
+            // Nyxuri Variant: stretch in flight and return to the exact
+            // circular M3 diameter at either endpoint. Reuse one spring.
+            readonly property real remaining: root._travel ? Math.abs(root.handleCenterX - handleAnchor.animatedCenter) : 0
+            property real diameter: root.handleDiameter
+            height: root._animate && M3Motion.pressScale > 0 ? diameter : root.handleDiameter
+            width: height + Math.min(M3Tokens.dp(4), remaining * 0.15 * M3Motion.travelScale)
+            radius: height / 2
             color: root._handleColor
 
             Behavior on color {
-                enabled: root._ready && M3Motion.activeFor(root)
+                enabled: root._animate
                 ColorAnim {
                     speed: M3Motion.fast
                 }
             }
 
-            Behavior on width {
-                enabled: root._ready && M3Motion.activeFor(root)
-                SpatialAnim {
-                    speed: M3Motion.fast
-                }
-            }
-
-            Behavior on height {
-                enabled: root._ready && M3Motion.activeFor(root)
+            Behavior on diameter {
+                enabled: root._animate && M3Motion.pressScale > 0
                 SpatialAnim {
                     speed: M3Motion.fast
                 }
@@ -223,10 +246,11 @@ Item {
                 iconSize: root.handleIconSize
                 color: root._iconColor
                 glyphWeight: Font.DemiBold
+                scale: 1 - Math.min(0.3, handle.remaining * 0.01 * M3Motion.travelScale)
                 opacity: root.hasActiveIcon ? 1 : 0
 
                 Behavior on opacity {
-                    enabled: root._ready && M3Motion.activeFor(root)
+                    enabled: root._animate
                     EffectsAnim {
                         speed: M3Motion.fast
                     }
@@ -246,23 +270,30 @@ Item {
         anchors.bottomMargin: -root._extraHitY
         enabled: root.enabled
         hoverEnabled: true
-        preventStealing: true
+        // A vertical flick that starts here still belongs to the list.
+        preventStealing: root._dragging
         cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
 
         onPressed: mouse => {
+            if (root.activeFocusOnTab)
+                root.forceActiveFocus(Qt.MouseFocusReason);
             root._pressStartX = mouse.x;
+            root._pressStartY = mouse.y;
+            root._dragOriginX = handleAnchor.x;
             root._dragging = false;
-            root._dragCenterX = root._targetCenterX;
+            root._dragCenterX = root._dragOriginX;
             stateLayer.startRipple(root.stateLayerSize / 2, root.stateLayerSize / 2);
         }
 
         onPositionChanged: mouse => {
             if (!pressed)
                 return;
-            if (!root._dragging && Math.abs(mouse.x - root._pressStartX) > 4)
+            const distance = Math.abs(mouse.x - root._pressStartX);
+            if (!root._dragging && distance > M3Tokens.dp(4) && distance > Math.abs(mouse.y - root._pressStartY))
                 root._dragging = true;
             if (root._dragging) {
-                root._dragCenterX = Math.max(root._minCenterX, Math.min(root._maxCenterX, mouse.x));
+                const center = root._dragOriginX + mouse.x - root._pressStartX;
+                root._dragCenterX = Math.max(root._minCenterX, Math.min(root._maxCenterX, center));
             }
         }
 
@@ -272,7 +303,8 @@ Item {
                 const nextChecked = root._dragCenterX >= root.trackWidth / 2;
                 root._dragging = false;
                 root.requestChecked(nextChecked);
-            } else {
+            } else if (mouseArea.contains(Qt.point(mouse.x, mouse.y))
+                    && Math.abs(mouse.y - root._pressStartY) <= Qt.styleHints.startDragDistance) {
                 root._toggle();
             }
         }

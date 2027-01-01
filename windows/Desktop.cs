@@ -7,6 +7,7 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
@@ -35,7 +36,7 @@ namespace Nyxuri.Windows
             bool portable;
             if (!Options(args, out start, out portable))
             {
-                MessageBox.Show("Nyxuri.exe [--apps | --home | --store] [--portable]", "Nyxuri");
+                MessageBox.Show("Nyxuri.exe [--apps | --home | --store | --spatial | --motion] [--portable]", "Nyxuri");
                 return;
             }
             try
@@ -67,7 +68,8 @@ namespace Nyxuri.Windows
             foreach (string arg in args)
             {
                 if (arg == "--portable" && !portable) portable = true;
-                else if (start == "" && (arg == "--store" || arg == "--home" || arg == "--apps"))
+                else if (start == "" && (arg == "--store" || arg == "--home" || arg == "--apps" ||
+                                         arg == "--spatial" || arg == "--motion"))
                     start = arg.Substring(2);
                 else return false;
             }
@@ -296,7 +298,18 @@ namespace Nyxuri.Windows
                     || uri.StartsWith("blob:https://nyxuri.invalid/", StringComparison.Ordinal);
             if (!uri.StartsWith("blob:https://nyxuri.invalid/", StringComparison.Ordinal)) return false;
             return name == "Nyxuri-Desktop.zip" || name == "nyxuri-profile.json" || name == "80-studio.toml" ||
-                   name == "Nyxuri-Style.json" || name == "Nyxuri-Apps.json" || name == "Nyxuri-Apps.txt";
+                   name == "Nyxuri-Style.json" || name == "Nyxuri-Apps.json" || name == "Nyxuri-Apps.txt" ||
+                   name == "Nyxuri-Spatial.png";
+        }
+
+        internal static string ExportName(string uri, string suggested)
+        {
+            if (String.IsNullOrEmpty(suggested)) return null;
+            // If Downloads already contains the file, WebView2 appends " (1)"
+            // before raising DownloadStarting. The picker still gets a fixed
+            // allowlisted name, never a browser-supplied destination.
+            string name = Regex.Replace(suggested, @" \([1-9][0-9]{0,2}\)(?=\.[a-z]+\z)", "");
+            return CanExport(uri, name) ? name : null;
         }
 
         private string PickExport(string name)
@@ -317,8 +330,8 @@ namespace Nyxuri.Windows
 
         private void OnDownload(object sender, CoreWebView2DownloadStartingEventArgs args)
         {
-            string name = Path.GetFileName(args.ResultFilePath);
-            if (disposed || !ready || Web.Source != Address || !CanExport(args.DownloadOperation.Uri, name))
+            string name = ExportName(args.DownloadOperation.Uri, Path.GetFileName(args.ResultFilePath));
+            if (disposed || !ready || Web.Source != Address || name == null)
             {
                 args.Cancel = true;
                 return;

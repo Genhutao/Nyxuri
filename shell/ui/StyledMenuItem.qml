@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import qs.commons
 import qs.ui
+import qs.ui.m3 as M3
 
 MenuItem {
     id: root
@@ -12,32 +13,40 @@ MenuItem {
     property bool destructive: false
     readonly property color foreground: !enabled ? Appearance.applyAlpha(Appearance.colors.colOnSurface, 0.38) : destructive ? Appearance.m3colors.m3error : Appearance.colors.colOnSurface
 
-    implicitHeight: visible ? 48 : 0
-    leftPadding: 12
-    rightPadding: 12
+    implicitHeight: visible ? Math.max(M3Tokens.size.touchTarget, contentItem.implicitHeight + 2 * M3Tokens.padding.small) : 0
+    leftPadding: M3Tokens.padding.medium
+    rightPadding: M3Tokens.padding.medium
     topPadding: 0
     bottomPadding: 0
     hoverEnabled: true
+    onPressed: {
+        if (!root.visualFocus)
+            highlight.startRipple(root.pressX, root.pressY);
+    }
     indicator: null
     arrow: null
 
     background: Rectangle {
-        radius: M3Tokens.innerRadius(Appearance.rounding.small, 8)
-        color: root.checked ? Appearance.m3colors.m3secondaryContainer : "transparent"
-        Rectangle {
+        radius: M3Tokens.innerRadius(M3Tokens.shape.medium, M3Tokens.padding.small)
+        color: root.checked ? M3Tokens.color.m3secondaryContainer : "transparent"
+        M3.StateLayer {
+            id: highlight
+
             anchors.fill: parent
-            radius: parent.radius
             color: root.foreground
-            opacity: root.down ? Appearance.interaction.pressedStateLayerOpacity : root.highlighted || root.activeFocus ? Appearance.interaction.focusStateLayerOpacity : root.hovered ? Appearance.interaction.hoverStateLayerOpacity : 0
+            hovered: root.hovered || root.highlighted
+            focused: root.visualFocus
+            focusInset: true
+            pressed: root.down
         }
     }
 
     contentItem: RowLayout {
-        spacing: 12
+        spacing: M3Tokens.spacing.medium
         MaterialSymbol {
             visible: root.iconName !== ""
             text: root.iconName
-            iconSize: 20
+            iconSize: M3Tokens.size.iconS
             color: root.foreground
         }
         StyledText {
@@ -45,8 +54,8 @@ MenuItem {
             text: root.text
             textFormat: Text.PlainText
             font.family: Fonts.ui
-            font.pixelSize: NexusStyle.font.labelLarge
-            font.weight: NexusStyle.font.labelLargeWeight
+            font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.labelLarge.size)
+            font.weight: M3Tokens.type.baseline.labelLarge.weight
             color: root.foreground
             elide: Text.ElideRight
         }
@@ -55,14 +64,14 @@ MenuItem {
             text: root.shortcutText
             textFormat: Text.PlainText
             font.family: Fonts.mono
-            font.pixelSize: NexusStyle.font.labelSmall
+            font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.labelSmall.size)
             color: Appearance.colors.colOnSurfaceVariant
         }
         MaterialSymbol {
             visible: root.checkable
             opacity: root.checked ? 1 : 0
             text: "check"
-            iconSize: 20
+            iconSize: M3Tokens.size.iconS
             color: root.foreground
         }
     }

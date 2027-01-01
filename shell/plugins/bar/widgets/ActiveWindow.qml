@@ -15,7 +15,6 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Widgets
 import qs.commons
 import qs.commons.i18n
 import qs.services
@@ -41,6 +40,9 @@ Item {
     readonly property bool hideWhenEmpty: BarWidgetDefaults.option("activeWindow", root.widgetEntry, "hideWhenEmpty")
     readonly property bool useFixedWidth: BarWidgetDefaults.option("activeWindow", root.widgetEntry, "useFixedWidth")
     readonly property bool barWidgetVisible: !root.hideWhenEmpty || root.activeTitle !== ""
+    readonly property real contentCross: BarScale.capsuleCross(root.widgetBar, root.widgetEntry, root.vertical)
+    readonly property real iconPx: Math.min(root.contentCross, Math.round(M3Tokens.dp(root.vertical ? 18 : 16) * BarScale.iconFor(root.widgetBar, root.widgetEntry)))
+    readonly property real textLimit: root.compactMode ? BarScale.textLimit(root.contentCross, 1) : Math.floor((root.contentCross + 4) * 0.44)
 
     readonly property string outputName: root.QsWindow.window?.screen?.name ?? ""
     readonly property var workspace: CompositorDriver.activeWorkspaceForOutput(root.outputName)
@@ -51,6 +53,7 @@ Item {
     readonly property string activeAppClass: root.primaryWindow?.appId ?? ""
     readonly property string activeTitle: root.primaryWindow?.title ?? ""
     readonly property string activeIcon: root.primaryWindow?.iconPath ?? ""
+    readonly property bool drawTint: root.colorizeIcons && root.GraphicsInfo.api !== GraphicsInfo.Software
     readonly property string workspaceFallbackTitle: `${I18n.tr("Workspace")} ${root.workspace?.idx ?? 1}`
 
     readonly property color subtextColor: root.contentColorOverridden ? Qt.alpha(root.contentColor, 0.7) : Appearance.colors.colSubtext
@@ -60,7 +63,7 @@ Item {
 
     visible: root.barWidgetVisible
     implicitWidth: !root.barWidgetVisible ? 0 : root.vertical ? PersonalizationConfig.resolvedVerticalBarWidth(root.barAxes) : (root.useFixedWidth ? root.maxWidth : Math.min(rowWrap.implicitWidth + 12, root.maxWidth))
-    implicitHeight: !root.barWidgetVisible ? 0 : root.vertical ? 22 : PersonalizationConfig.resolvedBarHeight(root.barAxes)
+    implicitHeight: !root.barWidgetVisible ? 0 : root.vertical ? Math.max(22, root.iconPx) : PersonalizationConfig.resolvedBarHeight(root.barAxes)
 
     MouseArea {
         anchors.fill: parent
@@ -77,25 +80,28 @@ Item {
 
         visible: root.vertical
         anchors.centerIn: parent
-        implicitWidth: 22
-        implicitHeight: 22
+        implicitWidth: Math.max(22, root.iconPx)
+        implicitHeight: implicitWidth
 
-        IconImage {
+        ApplicationIcon {
             id: vertAppIcon
             anchors.centerIn: parent
-            source: root.activeIcon
-            implicitSize: 18
-            visible: root.activeIcon !== "" && !root.colorizeIcons
+            active: root.vertical && !!root.primaryWindow
+            iconPath: root.activeIcon
+            applicationId: root.activeAppClass
+            ink: root.iconColorOverridden ? root.iconColor : root.contentColor
+            implicitSize: root.iconPx
+            visible: active && !root.drawTint
         }
 
         Colorizer {
             anchors.centerIn: parent
-            implicitWidth: 18
-            implicitHeight: 18
+            implicitWidth: root.iconPx
+            implicitHeight: root.iconPx
             source: vertAppIcon
             colorization: 1.0
             colorizationColor: root.iconColorOverridden ? root.iconColor : root.contentColor
-            visible: root.activeIcon !== "" && root.colorizeIcons
+            visible: vertAppIcon.active && root.drawTint
         }
 
         HoverHandler {
@@ -122,16 +128,19 @@ Item {
 
         Item {
             Layout.alignment: Qt.AlignVCenter
-            visible: root.showIcon && root.activeIcon !== ""
-            implicitWidth: Math.round(16 * BarScale.iconFor(root.widgetBar, root.widgetEntry))
+            visible: root.showIcon && !!root.primaryWindow
+            implicitWidth: root.iconPx
             implicitHeight: implicitWidth
 
-            IconImage {
+            ApplicationIcon {
                 id: horizAppIcon
                 anchors.fill: parent
-                source: root.activeIcon
+                active: !root.vertical && root.showIcon && !!root.primaryWindow
+                iconPath: root.activeIcon
+                applicationId: root.activeAppClass
+                ink: root.iconColorOverridden ? root.iconColor : root.contentColor
                 implicitSize: parent.implicitWidth
-                visible: !root.colorizeIcons
+                visible: !root.drawTint
             }
 
             Colorizer {
@@ -139,7 +148,7 @@ Item {
                 source: horizAppIcon
                 colorization: 1.0
                 colorizationColor: root.iconColorOverridden ? root.iconColor : root.contentColor
-                visible: root.colorizeIcons
+                visible: root.drawTint
             }
         }
 
@@ -153,7 +162,9 @@ Item {
             StyledText {
                 visible: !root.compactMode
                 Layout.fillWidth: true
-                font.pixelSize: NexusStyle.font.bodySmall * BarScale.fontFor(root.widgetBar, root.widgetEntry)
+                textFormat: Text.PlainText
+                maximumLineCount: 1
+                font.pixelSize: Math.min(root.textLimit, M3Tokens.type.baseline.bodySmall.size * BarScale.fontFor(root.widgetBar, root.widgetEntry))
                 color: root.subtextColor
                 elide: Text.ElideRight
                 text: root.activeAppClass !== "" ? root.activeAppClass : I18n.tr("Desktop")
@@ -161,7 +172,9 @@ Item {
 
             StyledText {
                 Layout.fillWidth: true
-                font.pixelSize: NexusStyle.font.bodyMedium * BarScale.fontFor(root.widgetBar, root.widgetEntry)
+                textFormat: Text.PlainText
+                maximumLineCount: 1
+                font.pixelSize: Math.min(root.textLimit, M3Tokens.type.baseline.bodyMedium.size * BarScale.fontFor(root.widgetBar, root.widgetEntry))
                 color: root.contentColor
                 elide: Text.ElideRight
                 text: root.activeTitle !== "" ? root.activeTitle : root.workspaceFallbackTitle

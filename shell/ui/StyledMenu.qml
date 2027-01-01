@@ -8,9 +8,12 @@ Menu {
     id: root
 
     popupType: Popup.Item
-    width: 240
-    padding: 8
-    margins: 8
+    readonly property real preferredWidth: Math.max(M3Tokens.dp(240), M3Tokens.scaledSize(216))
+    readonly property real collapsedScale: 1 - 0.06 * M3Motion.travelScale
+    width: parent && parent.Window.window
+        ? Math.min(preferredWidth, Math.max(0, parent.Window.window.width - 2 * margins)) : preferredWidth
+    padding: M3Tokens.padding.small
+    margins: M3Tokens.spacing.small
     overlap: 0
     modal: false
     dim: false
@@ -18,10 +21,10 @@ Menu {
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
     background: Rectangle {
-        radius: Appearance.rounding.small
-        color: Appearance.m3colors.m3surfaceContainerHigh
-        border.width: 1
-        border.color: Appearance.m3colors.m3outlineVariant
+        radius: M3Tokens.shape.medium
+        color: M3Tokens.color.m3surfaceContainerHigh
+        border.width: M3Tokens.size.divider
+        border.color: M3Tokens.surfaceBorder(M3Tokens.color.m3outlineVariant)
     }
 
     enter: Transition {
@@ -34,7 +37,7 @@ Menu {
             }
             M3.SpatialAnim {
                 property: "scale"
-                from: 0.94
+                from: root.collapsedScale
                 to: 1
                 speed: M3Motion.fast
             }
@@ -51,7 +54,7 @@ Menu {
             M3.SpatialAnim {
                 property: "scale"
                 from: 1
-                to: 0.94
+                to: root.collapsedScale
                 speed: M3Motion.fast
                 exiting: true
             }

@@ -10,11 +10,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
-import tempfile
 import unittest
 from pathlib import Path
-from tests.utils import REPO_ROOT
+from tests.utils import REPO_ROOT, TempEnv
 
 SHELL = REPO_ROOT / "shell"
 QML_RUNNER = Path("/usr/lib/qt6/bin/qml")
@@ -197,6 +197,30 @@ Window {
     M3.LoadingIndicator { id: ldContained; running: false; contained: true }
     M3.LoadingIndicator { id: ldSmall; size: 18; running: false; contained: false }
 
+    // Drop an entire page before its first-frame callbacks run. Its
+    // successor must still initialize each control exactly once.
+    property int mounts: 0
+    Loader {
+        id: quickPage
+        active: false
+        sourceComponent: Item {
+            Component.onCompleted: ++win.mounts
+            M3.Button {}
+            M3.IconButton { icon: "edit" }
+            M3.LoadingIndicator { running: false }
+            M3.Slider {}
+            M3.StateLayer {}
+            M3.Surface {}
+            M3.Switch {}
+            M3.TextField { label: "Test" }
+        }
+    }
+    Component.onCompleted: {
+        quickPage.active = true;
+        quickPage.active = false;
+        quickPage.active = true;
+    }
+
     Timer {
         interval: 80
         running: true
@@ -371,6 +395,8 @@ Window {
                     tfHasValidator: tfOutlined.validator !== undefined,
                     tfHasInputHints: tfOutlined.inputMethodHints !== undefined,
 
+                    pageMounts: win.mounts,
+                    readyAfterRemount: quickPage.item.children.filter(control => control._ready).length,
                     ldSizes: [ldDefault.clampedSize, ldDefault.activeSize],
                     ldSmallSize: ldSmall.clampedSize,
                     ldShapeCount: ldDefault.shapes.length,
@@ -441,8 +467,8 @@ class TestM3EControlsOffscreen(unittest.TestCase):
         if not QML_RUNNER.is_file():
             self.skipTest(f"Qt6 qml runner missing at {QML_RUNNER}")
 
-        with tempfile.TemporaryDirectory(prefix="nyxuri-m3e-probe-") as tmp:
-            root = Path(tmp)
+        with TempEnv() as sandbox:
+            root = sandbox.home
             _build_import_tree(root)
             probe_path = root / "probe.qml"
             probe_path.write_text(PROBE_QML, encoding="utf-8")
@@ -461,6 +487,7 @@ class TestM3EControlsOffscreen(unittest.TestCase):
                 timeout=20,
                 check=False,
             )
+            self.assertEqual(proc.args, [str(QML_RUNNER), "-I", str(root), str(probe_path)])
             combined = proc.stdout + "\n" + proc.stderr
             self.assertEqual(proc.returncode, 0, f"qml probe failed:\n{combined}")
 
@@ -470,13 +497,16 @@ class TestM3EControlsOffscreen(unittest.TestCase):
                 and "Gtk-WARNING" not in ln
                 and "Theme parsing error" not in ln
                 and "PROBE_JSON:" not in ln
-                and ("QML " in ln or "ReferenceError" in ln or "TypeError" in ln or "Error" in ln or "warning" in ln.lower())
+                and ("QML " in ln or "Error" in ln or "warning" in ln.lower()
+                     or "invalid context" in ln or "delayed function evaluation" in ln)
             ]
             self.assertEqual(warnings, [], "unexpected QML warnings/errors:\n" + "\n".join(warnings))
 
             json_lines = [ln for ln in combined.splitlines() if "PROBE_JSON:" in ln]
             self.assertEqual(len(json_lines), 1, f"missing PROBE_JSON in output:\n{combined}")
             data = json.loads(json_lines[0].split("PROBE_JSON:", 1)[1])
+            self.assertEqual(data["pageMounts"], 2)
+            self.assertEqual(data["readyAfterRemount"], 8)
 
             # M3.Label
             self.assertEqual(data["txtBaseFamily"], data["txtUiFamily"])
@@ -588,11 +618,19 @@ class TestM3ReadyGuards(unittest.TestCase):
             "Switch.qml",
             "TextField.qml",
         )
-        for name in names:
-            source = (SHELL / "ui" / "m3" / name).read_text(encoding="utf-8")
-            compact = "".join(source.split())
-            self.assertEqual(source.count("root._ready = true"), 1, name)
-            self.assertIn("Qt.callLater(()=>{if(root)root._ready=true;})", compact, name)
+        # A closure checking `if (root)` can still run after the object's
+        # QML context is invalidated in Qt 6.12. Only queue bound methods,
+        # whose receiver Qt can use to cancel the callback on destruction.
+        with TempEnv():
+            for name in (*names, "RevealContainer.qml", "ButtonGroup.qml"):
+                source = (SHELL / "ui" / "m3" / name).read_text(encoding="utf-8")
+                calls = re.findall(r"Qt\.callLater\(\s*([^)]+)\)", source)
+                self.assertTrue(calls, name)
+                for call in calls:
+                    self.assertRegex(call, r"^root\.\w+$", name)
+                if name in names:
+                    self.assertEqual(source.count("root._ready = true"), 1, name)
+                    self.assertIn("root._enableAnimations", calls, name)
 
 
 if __name__ == "__main__":

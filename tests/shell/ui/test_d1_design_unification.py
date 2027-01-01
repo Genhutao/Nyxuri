@@ -82,8 +82,11 @@ class StateLayerUnificationTest(unittest.TestCase):
 
     def test_workspaces_consume_the_m3_state_layer(self):
         content = read(bar_file("Workspaces.qml"))
-        self.assertIn("StateLayer {", content)
-        self.assertIn("dragged: true", content)
+        self.assertIn("M3.StateLayer {", content)
+        self.assertIn("hovered: root.pointerOver", content)
+        self.assertIn("pressed: root.containsPress", content)
+        self.assertIn("rippleEnabled: root.motionAllowed", content)
+        self.assertNotIn("dragged: true", content)
         self.assertNotIn("StateOverlay", content.replace("// D0: the end4 StateOverlay", ""))
 
     def test_no_state_layer_opacity_workarounds_left(self):

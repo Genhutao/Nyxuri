@@ -594,7 +594,7 @@ PanelWindow {
     // Soft scrim + click outside to close
     Rectangle {
         anchors.fill: parent
-        color: Appearance.applyAlpha(M3Tokens.color.m3scrim, Math.max(0, Math.min(1, panelReveal.effectsProgress)) * 0.24)
+        color: Appearance.applyAlpha(M3Tokens.color.m3scrim, panelReveal.visualOpacity * 0.24)
 
         MouseArea {
             anchors.fill: parent
@@ -611,21 +611,19 @@ PanelWindow {
         anchors.centerIn: parent
 
         Behavior on width {
-            M3.SpatialAnim {
-                speed: M3Motion.normal
-            }
+            enabled: panelReveal.settled && M3Motion.travelEnabled
+            M3.SpatialAnim { speed: M3Motion.normal }
         }
 
         Behavior on height {
-            M3.SpatialAnim {
-                speed: M3Motion.normal
-            }
+            enabled: panelReveal.settled && M3Motion.travelEnabled
+            M3.SpatialAnim { speed: M3Motion.normal }
         }
 
-        opacity: Math.max(0, Math.min(1, panelReveal.effectsProgress))
-        scale: M3Motion.reducedMotion ? 1 : (0.95 + 0.05 * panelReveal.spatialProgress)
+        opacity: panelReveal.visualOpacity
+        scale: 0.95 + 0.05 * panelReveal.visualProgress
         transform: Translate {
-            y: M3Motion.reducedMotion ? 0 : ((1 - panelReveal.spatialProgress) * -M3Tokens.spacing.large)
+            y: (1 - panelReveal.visualProgress) * -M3Tokens.spacing.large
         }
 
         Keys.priority: Keys.BeforeItem

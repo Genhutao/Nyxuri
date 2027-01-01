@@ -10,6 +10,8 @@ include "layout.kdl"
 include "glow.kdl"
 // 引入动画配置
 include "animations.kdl"
+// 可选窗口动效，由 nyxuri use niri slot motion 管理
+include optional=true "nyxuri-motion.kdl"
 // 引入窗口与图层规则
 include "rules.kdl"
 // 引入快捷键绑定配置

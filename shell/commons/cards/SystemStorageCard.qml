@@ -42,10 +42,14 @@ Item {
     readonly property color leftColor: root.surfaceColor
     readonly property color leftForeground: Appearance.colors.colOnTertiary
     readonly property color rightColor: root.panelColor
-    readonly property color rightForeground: Appearance.colors.colOnPrimaryContainer
+    readonly property color rightForeground: Appearance.colors.colOnTertiaryContainer
     readonly property color readDataColor: Appearance.mix(Appearance.colors.colPrimary, root.leftForeground, 0.62)
     readonly property color writeDataColor: Appearance.mix(Appearance.colors.colSecondary, root.leftForeground, 0.58)
-    readonly property real rightPanelX: Math.round(width * 0.53)
+    readonly property bool compact: width < M3Tokens.scaledSize(300)
+    readonly property real rightPanelX: Math.round(width * (compact ? 0.47 : 0.53))
+    readonly property int panelInset: Math.max(4, Math.round(Math.min(M3Tokens.spacing.medium, height * 0.08)))
+    readonly property int selectorHeight: Math.round(Math.min(height * 0.34,
+        Math.max(M3Tokens.dp(36), M3Tokens.scaledSize(26))))
     readonly property int chartHistoryLength: 18
     readonly property real chartMaximum: {
         let maximum = 0;
@@ -70,7 +74,7 @@ Item {
     signal diskSelected(string device)
 
     clip: true
-    layer.enabled: true
+    layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
     Accessible.name: root.disks.length > 0 ? I18n.tr("Disk %1, read %2, write %3").arg(root.selectedDevice).arg(Format.bytesPerSecond(root.disk.readBytesPerSecond)).arg(Format.bytesPerSecond(root.disk.writeBytesPerSecond)) : I18n.tr("No disk detected")
 
     Rectangle {
@@ -80,20 +84,28 @@ Item {
     }
 
     Text {
+        id: heading
+
+        width: Math.max(1, root.rightPanelX - 2 * root.panelInset)
+        height: Math.min(root.height * 0.34, M3Tokens.scaledSize(42))
+        fontSizeMode: Text.Fit
+        minimumPixelSize: 10
+        verticalAlignment: Text.AlignVCenter
+        elide: Text.ElideRight
         text: I18n.tr("Disk I/O")
         color: root.leftForeground
         renderType: Fonts.renderType
         font.hintingPreference: Fonts.hintingPreference
         font.family: Fonts.expressive
-        font.pixelSize: NexusStyle.font.headlineLarge
+        font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.headlineLarge.size)
         font.weight: Font.Black
         font.variableAxes: root.expressiveBoldAxes
 
         anchors {
             left: parent.left
             top: parent.top
-            leftMargin: Appearance.spacing.medium
-            topMargin: 16
+            leftMargin: root.panelInset
+            topMargin: root.panelInset
         }
     }
 
@@ -116,7 +128,7 @@ Item {
             right: ratePanel.left
             top: parent.top
             bottom: parent.bottom
-            topMargin: 46
+            topMargin: heading.y + heading.height + 2
             bottomMargin: Appearance.spacing.small
         }
     }
@@ -143,7 +155,7 @@ Item {
             right: ratePanel.left
             top: parent.top
             bottom: parent.bottom
-            topMargin: 46
+            topMargin: heading.y + heading.height + 2
             bottomMargin: Appearance.spacing.small
         }
     }
@@ -168,16 +180,13 @@ Item {
 
             anchors {
                 fill: parent
-                leftMargin: Appearance.spacing.medium
-                rightMargin: Appearance.spacing.medium
-                topMargin: 10
-                bottomMargin: 10
+                margins: root.panelInset
             }
 
             SplitMenuButton {
                 width: parent.width
-                height: 36
-                buttonHeight: 36
+                height: root.selectorHeight
+                buttonHeight: root.selectorHeight
                 inputRegionService: root.inputRegionService
                 minimumWidth: parent.width
                 maximumWidth: parent.width
@@ -185,7 +194,7 @@ Item {
                 menuMaximumWidth: Math.max(260, width)
                 model: root.diskOptions
                 currentValue: root.selectedDevice
-                leadingIcon: "hard_drive"
+                leadingIcon: root.compact ? "" : "hard_drive"
                 enabled: root.diskOptions.length > 0
                 visible: enabled
                 buttonColor: root.leftColor
@@ -198,7 +207,9 @@ Item {
 
             Text {
                 width: parent.width
-                height: 36
+                height: root.selectorHeight
+                fontSizeMode: Text.Fit
+                minimumPixelSize: 10
                 visible: root.diskOptions.length === 0
                 text: I18n.tr("No disk detected")
                 renderType: Fonts.renderType
@@ -206,14 +217,14 @@ Item {
                 color: root.rightForeground
                 verticalAlignment: Text.AlignVCenter
                 font.family: Fonts.expressive
-                font.pixelSize: NexusStyle.font.titleSmall
+                font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.titleSmall.size)
                 font.weight: Font.Bold
                 elide: Text.ElideRight
             }
 
             DiskMetric {
                 width: parent.width
-                height: (parent.height - 36 - parent.spacing * 2) / 2
+                height: Math.max(1, (parent.height - root.selectorHeight - parent.spacing * 2) / 2)
                 iconName: "input"
                 accessibilityLabel: I18n.tr("Read")
                 value: Format.bytesPerSecond(root.disk.readBytesPerSecond)
@@ -222,7 +233,7 @@ Item {
 
             DiskMetric {
                 width: parent.width
-                height: (parent.height - 36 - parent.spacing * 2) / 2
+                height: Math.max(1, (parent.height - root.selectorHeight - parent.spacing * 2) / 2)
                 iconName: "output"
                 accessibilityLabel: I18n.tr("Write")
                 value: Format.bytesPerSecond(root.disk.writeBytesPerSecond)
@@ -254,9 +265,9 @@ Item {
             id: metricIcon
 
             text: metric.iconName
-            iconSize: 27
+            iconSize: Math.min(M3Tokens.dp(27), parent.height * 0.72, parent.width * 0.18)
             fill: 1
-            color: metric.accentColor
+            color: Appearance.mix(root.rightForeground, metric.accentColor, 0.72)
             Accessible.ignored: true
 
             anchors {
@@ -266,12 +277,16 @@ Item {
         }
 
         Text {
+            height: parent.height
+            fontSizeMode: Text.Fit
+            minimumPixelSize: 10
+            verticalAlignment: Text.AlignVCenter
             text: metric.value
             color: root.rightForeground
             renderType: Fonts.renderType
             font.hintingPreference: Fonts.hintingPreference
             font.family: Fonts.expressive
-            font.pixelSize: NexusStyle.font.headlineMedium
+            font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.headlineMedium.size)
             font.weight: Font.Black
             font.variableAxes: root.expressiveBoldAxes
             elide: Text.ElideRight
@@ -280,7 +295,7 @@ Item {
                 left: metricIcon.right
                 right: parent.right
                 verticalCenter: parent.verticalCenter
-                leftMargin: Appearance.spacing.small
+                leftMargin: M3Tokens.spacing.small
             }
         }
     }

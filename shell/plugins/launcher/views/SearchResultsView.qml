@@ -13,6 +13,7 @@ Item {
     required property var results
     required property int selectedIndex
     property string query: ""
+    property ResultArrival arrival
     property bool quickKeys: false
     property real layoutWidth: width
     property real viewportMaskRadius: M3Tokens.shape.large
@@ -43,6 +44,7 @@ Item {
 
     CaelestiaResultList {
         anchors.fill: parent
+        arrival: root.arrival
         results: root.results
         style: root.style
         quickKeys: root.quickKeys

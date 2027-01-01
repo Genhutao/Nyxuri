@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
-import Quickshell.Widgets
 import qs.commons
 import qs.ui
 import qs.services
@@ -23,7 +22,7 @@ Item {
     readonly property bool vertical: root.host.vertical
     readonly property real slot: root.host.slotLength
     readonly property int count: root.model.shownCount
-    readonly property bool hovering: root.host.containsMouse
+    readonly property bool hovering: root.host.pointerOver
     readonly property color activeColor: root.host.activeIndicatorColor
     readonly property color occupiedColor: {
         if (root.host.occupiedColorMode === "none")
@@ -45,7 +44,10 @@ Item {
             return ColorUtils.transparentize(Appearance.m3colors.m3secondary, 0.45);
         if (root.host.emptyColorMode === "secondaryContainer")
             return ColorUtils.transparentize(Appearance.m3colors.m3secondaryContainer, 0.45);
-        return root.isPills ? ColorUtils.transparentize(Appearance.colors.colLayer2, 0.55) : (root.host.contentColorOverridden ? Qt.alpha(root.host.contentColor, 0.35) : Appearance.colors.colOnLayer1Inactive);
+        // Compact renderers already dim an empty mark. Keep one readable
+        // source ink instead of stacking several inactive alpha values.
+        return root.isPills ? ColorUtils.transparentize(Appearance.colors.colLayer2, 0.55)
+            : (root.host.contentColorOverridden ? root.host.contentColor : Appearance.colors.colOnLayer1);
     }
 
     readonly property real gnomeExtra: root.style === "gnome" ? 16 : 0
@@ -77,17 +79,18 @@ Item {
         }
         if (root.gnomeExtra === 0)
             return Math.floor(position / root.slot);
-        const active = root.host.workspaceIndexInGroup;
-        const activeEnd = (active + 1) * root.slot + root.gnomeExtra;
-        if (position < active * root.slot)
-            return Math.floor(position / root.slot);
-        if (position < activeEnd)
-            return active;
-        return active + 1 + Math.floor((position - activeEnd) / root.slot);
+        // Cell lengths interpolate while changing the active workspace.
+        // Hit the slot under the pointer, including during a quick reversal.
+        for (let i = 0; i < compactCells.count; ++i) {
+            const part = compactCells.itemAt(i);
+            if (part && position < part.cellStart + part.cellLength)
+                return i;
+        }
+        return Math.max(0, compactCells.count - 1);
     }
 
     function occupied(index) {
-        return root.model.occupied[index] && root.model.getWorkspaceIdAt(index) !== root.model.fakeWorkspace;
+        return !!root.model.occupied[index] && root.model.getWorkspaceIdAt(index) !== root.model.fakeWorkspace;
     }
 
     // Noctalia v5 Pills renderer: active elongated pill + circular/rounded slots.
@@ -116,7 +119,7 @@ Item {
                 readonly property bool isHovered: root.hovering && root.host.hoverIndex === index
                 readonly property string numStr: String(root.host.numberMap[wsId - 1] || wsId)
                 readonly property var bigWin: root.model.biggestWindow[index] ?? null
-                readonly property string appIconSource: (root.host.showAppIcons && bigWin) ? ApplicationService.iconSource(bigWin.appId ?? bigWin.app_id ?? "") : ""
+                readonly property bool hasIcon: root.host.showAppIcons && !!bigWin
                 readonly property string displayText: {
                     const lm = root.host.labelMode;
                     if (lm === "none")
@@ -129,9 +132,9 @@ Item {
                         return (wsObj && wsObj.name) ? (numStr + " " + String(wsObj.name)) : numStr;
                     return numStr;
                 }
-                readonly property real iconPx: Math.max(10, Math.round(root.pillBaseSize * root.host.configuredIconScale * BarScale.iconFor(root.host.widgetBar, root.host.widgetEntry)))
-                readonly property real contentLen: pillInner.implicitWidth + (displayText !== "" || appIconSource !== "" ? 10 : 0)
-                readonly property real targetLen: isActive ? Math.max(Math.round(root.pillBaseSize * root.host.activePillSize), contentLen) : Math.max(Math.round(root.pillBaseSize * root.host.inactivePillSize), (root.host.labelMode !== "index" && displayText !== "") || appIconSource !== "" ? contentLen : 0)
+                readonly property real iconPx: Math.min(root.pillBaseSize, Math.max(10, Math.round(root.pillBaseSize * root.host.configuredIconScale * BarScale.iconFor(root.host.widgetBar, root.host.widgetEntry))))
+                readonly property real contentLen: (root.vertical ? pillInner.implicitHeight : pillInner.implicitWidth) + (displayText !== "" || hasIcon ? 10 : 0)
+                readonly property real targetLen: isActive ? Math.max(Math.round(root.pillBaseSize * root.host.activePillSize), contentLen) : Math.max(Math.round(root.pillBaseSize * root.host.inactivePillSize), (root.host.labelMode !== "index" && displayText !== "") || hasIcon ? contentLen : 0)
 
                 readonly property color baseFill: isActive ? root.activeColor : (isOccupied ? root.occupiedColor : root.emptyColor)
                 color: isHovered && !isActive ? ColorUtils.mix(baseFill === "transparent" ? Appearance.colors.colLayer2 : baseFill, Appearance.colors.colPrimary, 0.25) : baseFill
@@ -143,29 +146,45 @@ Item {
                 implicitHeight: root.vertical ? Math.max(root.pillBaseSize, targetLen) : root.pillBaseSize
 
                 Behavior on implicitWidth {
+                    enabled: root.host.travel
                     M3.SpatialAnim {
                         speed: M3Motion.fast
                     }
                 }
                 Behavior on implicitHeight {
+                    enabled: root.host.travel
                     M3.SpatialAnim {
                         speed: M3Motion.fast
                     }
                 }
                 Behavior on color {
+                    enabled: root.host.motionAllowed
                     M3.ColorAnim {
                         speed: M3Motion.fast
                     }
                 }
 
-                Row {
+                GridLayout {
                     id: pillInner
                     anchors.centerIn: parent
-                    spacing: 4
+                    columns: root.vertical ? 1 : 2
+                    rows: root.vertical ? 2 : 1
+                    columnSpacing: root.pillSpacing
+                    rowSpacing: root.pillSpacing
 
                     StyledText {
+                        id: pillText
                         visible: wsPill.displayText !== ""
-                        anchors.verticalCenter: parent.verticalCenter
+                        Layout.alignment: Qt.AlignCenter
+                        Layout.maximumWidth: root.pillBaseSize * (root.vertical ? 1 : 5)
+                        Layout.maximumHeight: root.pillBaseSize
+                        textFormat: Text.PlainText
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
+                        maximumLineCount: 1
+                        fontSizeMode: Text.Fit
+                        minimumPixelSize: Math.min(font.pixelSize, M3Tokens.type.baseline.labelSmall.size)
                         text: wsPill.displayText
                         font.pixelSize: Math.max(9, Math.round(root.pillBaseSize * 0.58 * BarScale.fontFor(root.host.widgetBar, root.host.widgetEntry)))
                         font.family: BarScale.fontFamilyFor(root.host.widgetBar, root.host.widgetEntry)
@@ -177,12 +196,15 @@ Item {
                         }
                     }
 
-                    IconImage {
+                    ApplicationIcon {
                         id: pillAppIcon
-                        visible: wsPill.appIconSource !== ""
-                        anchors.verticalCenter: parent.verticalCenter
+                        active: wsPill.hasIcon
+                        visible: active
+                        Layout.alignment: Qt.AlignCenter
                         implicitSize: wsPill.iconPx
-                        source: wsPill.appIconSource
+                        applicationId: wsPill.bigWin?.appId ?? wsPill.bigWin?.app_id ?? ""
+                        iconPath: wsPill.bigWin?.iconPath ?? ""
+                        ink: pillText.color
                     }
                 }
             }
@@ -191,6 +213,7 @@ Item {
 
     // Legacy compact modes: gnome / dots / ticks.
     Repeater {
+        id: compactCells
         model: root.isPills ? 0 : root.count
 
         delegate: Item {
@@ -206,13 +229,13 @@ Item {
             property real cellLength: root.slot + (cell.active ? root.gnomeExtra : 0)
 
             Behavior on cellStart {
-                enabled: root.style === "gnome"
+                enabled: root.style === "gnome" && root.host.travel
                 M3.SpatialAnim {
                     speed: M3Motion.normal
                 }
             }
             Behavior on cellLength {
-                enabled: root.style === "gnome"
+                enabled: root.style === "gnome" && root.host.travel
                 M3.SpatialAnim {
                     speed: M3Motion.normal
                 }
@@ -225,6 +248,7 @@ Item {
 
             // gnome
             Rectangle {
+                id: gnomeMark
                 visible: root.style === "gnome"
                 anchors.centerIn: parent
                 width: root.vertical ? 10 : Math.max(10, cell.width - 6)
@@ -234,11 +258,13 @@ Item {
                 opacity: cell.active ? 1 : (cell.isOccupied ? 0.72 : (cell.hovered ? 0.65 : 0.4))
 
                 Behavior on color {
+                    enabled: gnomeMark.visible && root.host.motionAllowed
                     M3.ColorAnim {
                         speed: M3Motion.fast
                     }
                 }
                 Behavior on opacity {
+                    enabled: gnomeMark.visible && root.host.motionAllowed
                     M3.EffectsAnim {
                         speed: M3Motion.fast
                     }
@@ -247,10 +273,12 @@ Item {
 
             // ticks
             Rectangle {
+                id: tickMark
                 visible: root.style === "ticks"
                 anchors.centerIn: parent
 
-                readonly property real longSide: (cell.active ? 22 : cell.isOccupied ? 14 : 8) + (cell.hovered ? 4 : 0)
+                readonly property real longSide: Math.min(root.host.barCapsuleCross,
+                    (cell.active ? 22 : cell.isOccupied ? 14 : 8) + (cell.hovered && root.host.travel ? 4 * M3Motion.travelScale : 0))
 
                 width: root.vertical ? longSide : (cell.active ? 4 : 3)
                 height: root.vertical ? (cell.active ? 4 : 3) : longSide
@@ -259,16 +287,19 @@ Item {
                 opacity: cell.active ? 1 : (cell.isOccupied ? 0.75 : (cell.hovered ? 0.7 : 0.42))
 
                 Behavior on width {
+                    enabled: tickMark.visible && root.host.travel
                     M3.SpatialAnim {
                         speed: M3Motion.fast
                     }
                 }
                 Behavior on height {
+                    enabled: tickMark.visible && root.host.travel
                     M3.SpatialAnim {
                         speed: M3Motion.fast
                     }
                 }
                 Behavior on color {
+                    enabled: tickMark.visible && root.host.motionAllowed
                     M3.ColorAnim {
                         speed: M3Motion.fast
                     }
@@ -277,19 +308,17 @@ Item {
 
             // dots fallback
             Circle {
+                id: dotMark
                 visible: root.style === "dots"
                 anchors.centerIn: parent
-                property real popScale: cell.hovered && !cell.active ? 1.4 : 1
+                property real popScale: cell.hovered && !cell.active && root.host.travel
+                    ? 1 + Math.min(0.3, 0.26 * M3Motion.travelScale) : 1
                 diameter: (cell.active ? 10 : (cell.isOccupied ? 7 : 5)) * popScale
                 color: cell.active ? "transparent" : cell.tone
                 opacity: cell.active ? 0 : (cell.isOccupied ? 0.8 : (cell.hovered ? 0.85 : 0.45))
 
-                Behavior on popScale {
-                    M3.SpatialAnim {
-                        speed: M3Motion.fast
-                    }
-                }
                 Behavior on diameter {
+                    enabled: dotMark.visible && root.host.travel
                     M3.SpatialAnim {
                         speed: M3Motion.fast
                     }
@@ -305,36 +334,22 @@ Item {
         sourceComponent: Item {
             id: blobLayer
             readonly property real blobSize: 12
-            property real pop: 1
             property var pair: AnimatedTabIndexPair {
                 index: root.host.workspaceIndexInGroup
+                page: root.host.pageKey
+                animated: root.host.travel
             }
             readonly property real start: Math.min(pair.idx1, pair.idx2)
             readonly property real span: Math.abs(pair.idx1 - pair.idx2)
             readonly property real squash: 1 - 0.3 * Math.min(1, blobLayer.span / 1.5)
 
-            onSpanChanged: {
-                if (blobLayer.span > 0.01) {
-                    blobLayer.pop = 1.16;
-                    popBack.restart();
-                }
-            }
-
-            Timer {
-                id: popBack
-                interval: 180
-                onTriggered: blobLayer.pop = 1
-            }
-
-            Behavior on pop {
-                M3.SpatialAnim {
-                    speed: M3Motion.normal
-                }
-            }
+            // End the stretch on the new slot without restarting a timer
+            // for every animation frame. The shape recovers as the tail lands.
+            readonly property real pop: 1 + Math.min(0.12, blobLayer.span * 0.28)
 
             Rectangle {
-                readonly property real length: (blobLayer.span * root.slot + blobLayer.blobSize) * (blobLayer.span > 0.05 ? 1 : blobLayer.pop)
-                readonly property real thickness: blobLayer.blobSize * blobLayer.squash * (blobLayer.span > 0.05 ? 1 : blobLayer.pop)
+                readonly property real length: (blobLayer.span * root.slot + blobLayer.blobSize) * blobLayer.pop
+                readonly property real thickness: blobLayer.blobSize * blobLayer.squash * blobLayer.pop
                 readonly property real offset: blobLayer.start * root.slot + (root.slot - blobLayer.blobSize) / 2 - (length - (blobLayer.span * root.slot + blobLayer.blobSize)) / 2
 
                 x: root.vertical ? (blobLayer.width - thickness) / 2 : offset

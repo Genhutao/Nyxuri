@@ -8,28 +8,28 @@ Surface {
     id: root
 
     Behavior on topLeftRadius {
-        enabled: root._ready && root.animateRadius && M3Motion.enabled
+        enabled: root._ready && root.animateRadius && root.visible && M3Motion.detailEnabled
         SpatialAnim {
             speed: root.radiusAnimSpeed
         }
     }
 
     Behavior on topRightRadius {
-        enabled: root._ready && root.animateRadius && M3Motion.enabled
+        enabled: root._ready && root.animateRadius && root.visible && M3Motion.detailEnabled
         SpatialAnim {
             speed: root.radiusAnimSpeed
         }
     }
 
     Behavior on bottomLeftRadius {
-        enabled: root._ready && root.animateRadius && M3Motion.enabled
+        enabled: root._ready && root.animateRadius && root.visible && M3Motion.detailEnabled
         SpatialAnim {
             speed: root.radiusAnimSpeed
         }
     }
 
     Behavior on bottomRightRadius {
-        enabled: root._ready && root.animateRadius && M3Motion.enabled
+        enabled: root._ready && root.animateRadius && root.visible && M3Motion.detailEnabled
         SpatialAnim {
             speed: root.radiusAnimSpeed
         }

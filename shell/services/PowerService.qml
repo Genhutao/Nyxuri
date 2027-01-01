@@ -10,7 +10,10 @@ Singleton {
     readonly property bool ready: device !== null && device.ready
     readonly property bool present: ready && device.isPresent
     readonly property bool onBattery: UPower.onBattery
-    readonly property real percentage: present ? device.percentage : NaN
+    // Quickshell exposes the charge as a fraction, unlike healthPercentage.
+    // Preserve the missing-data sentinel for consumers, including a hot swap.
+    readonly property real percentage: present && Number.isFinite(device.percentage)
+        && device.percentage >= 0 && device.percentage <= 1 ? device.percentage : NaN
     readonly property int state: ready ? device.state : UPowerDeviceState.Unknown
     readonly property bool charging: state === UPowerDeviceState.Charging
     readonly property bool full: state === UPowerDeviceState.FullyCharged

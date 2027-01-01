@@ -69,7 +69,11 @@ Item {
     }
     readonly property var downloadHistory: root.preferredInterface === "all" ? root.aggregateDownloadHistory : root.downloadHistories[root.selectedInterfaceName] || []
     readonly property var uploadHistory: root.preferredInterface === "all" ? root.aggregateUploadHistory : root.uploadHistories[root.selectedInterfaceName] || []
-    readonly property real rightPanelX: Math.round(width * 0.53)
+    readonly property bool compact: width < M3Tokens.scaledSize(300)
+    readonly property real rightPanelX: Math.round(width * (compact ? 0.47 : 0.53))
+    readonly property int panelInset: Math.max(4, Math.round(Math.min(M3Tokens.spacing.medium, height * 0.08)))
+    readonly property int selectorHeight: Math.round(Math.min(height * 0.34,
+        Math.max(M3Tokens.dp(36), M3Tokens.scaledSize(26))))
     readonly property int chartHistoryLength: 18
     readonly property real chartMaximum: {
         let maximum = 0;
@@ -94,7 +98,7 @@ Item {
     signal interfaceSelected(string networkInterface)
 
     clip: true
-    layer.enabled: true
+    layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
     Accessible.name: I18n.tr("Network, download ") + Format.bytesPerSecond(root.selectedInterface.downloadBytesPerSecond) + I18n.tr(", upload ") + Format.bytesPerSecond(root.selectedInterface.uploadBytesPerSecond)
 
     Rectangle {
@@ -104,20 +108,28 @@ Item {
     }
 
     Text {
+        id: heading
+
+        width: Math.max(1, root.rightPanelX - 2 * root.panelInset)
+        height: Math.min(root.height * 0.34, M3Tokens.scaledSize(42))
+        fontSizeMode: Text.Fit
+        minimumPixelSize: 10
+        verticalAlignment: Text.AlignVCenter
+        elide: Text.ElideRight
         text: I18n.tr("Network")
         color: root.leftForeground
         renderType: Fonts.renderType
         font.hintingPreference: Fonts.hintingPreference
         font.family: Fonts.expressive
-        font.pixelSize: NexusStyle.font.headlineLarge
+        font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.headlineLarge.size)
         font.weight: Font.Black
         font.variableAxes: root.expressiveBoldAxes
 
         anchors {
             left: parent.left
             top: parent.top
-            leftMargin: Appearance.spacing.medium
-            topMargin: 16
+            leftMargin: root.panelInset
+            topMargin: root.panelInset
         }
     }
 
@@ -142,7 +154,7 @@ Item {
             bottom: parent.bottom
             leftMargin: 0
             rightMargin: 0
-            topMargin: 46
+            topMargin: heading.y + heading.height + 2
             bottomMargin: Appearance.spacing.small
         }
     }
@@ -171,7 +183,7 @@ Item {
             bottom: parent.bottom
             leftMargin: 0
             rightMargin: 0
-            topMargin: 46
+            topMargin: heading.y + heading.height + 2
             bottomMargin: Appearance.spacing.small
         }
     }
@@ -196,16 +208,13 @@ Item {
 
             anchors {
                 fill: parent
-                leftMargin: Appearance.spacing.medium
-                rightMargin: Appearance.spacing.medium
-                topMargin: 10
-                bottomMargin: 10
+                margins: root.panelInset
             }
 
             SplitMenuButton {
                 width: parent.width
-                height: 36
-                buttonHeight: 36
+                height: root.selectorHeight
+                buttonHeight: root.selectorHeight
                 inputRegionService: root.inputRegionService
                 minimumWidth: parent.width
                 maximumWidth: parent.width
@@ -213,7 +222,7 @@ Item {
                 menuMaximumWidth: Math.max(260, width)
                 model: root.interfaceOptions
                 currentValue: root.preferredInterface
-                leadingIcon: "lan"
+                leadingIcon: root.compact ? "" : "lan"
                 buttonColor: root.leftColor
                 buttonTextColor: root.leftForeground
                 Accessible.name: I18n.tr("Select network interface")
@@ -224,7 +233,7 @@ Item {
 
             NetworkRate {
                 width: parent.width
-                height: (parent.height - 36 - parent.spacing * 2) / 2
+                height: Math.max(1, (parent.height - root.selectorHeight - parent.spacing * 2) / 2)
                 iconName: "download"
                 value: Format.bytesPerSecond(root.selectedInterface.downloadBytesPerSecond)
                 accentColor: root.downloadIconColor
@@ -232,7 +241,7 @@ Item {
 
             NetworkRate {
                 width: parent.width
-                height: (parent.height - 36 - parent.spacing * 2) / 2
+                height: Math.max(1, (parent.height - root.selectorHeight - parent.spacing * 2) / 2)
                 iconName: "upload"
                 value: Format.bytesPerSecond(root.selectedInterface.uploadBytesPerSecond)
                 accentColor: root.uploadIconColor
@@ -260,9 +269,9 @@ Item {
             id: rateIcon
 
             text: rate.iconName
-            iconSize: 27
+            iconSize: Math.min(M3Tokens.dp(27), parent.height * 0.72, parent.width * 0.18)
             fill: 1
-            color: rate.accentColor
+            color: Appearance.mix(root.rightForeground, rate.accentColor, 0.72)
 
             anchors {
                 left: parent.left
@@ -271,12 +280,16 @@ Item {
         }
 
         Text {
+            height: parent.height
+            fontSizeMode: Text.Fit
+            minimumPixelSize: 10
+            verticalAlignment: Text.AlignVCenter
             text: rate.value
             color: root.rightForeground
             renderType: Fonts.renderType
             font.hintingPreference: Fonts.hintingPreference
             font.family: Fonts.expressive
-            font.pixelSize: NexusStyle.font.headlineMedium
+            font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.headlineMedium.size)
             font.weight: Font.Black
             font.variableAxes: root.expressiveBoldAxes
             elide: Text.ElideRight
@@ -285,7 +298,7 @@ Item {
                 left: rateIcon.right
                 right: parent.right
                 verticalCenter: parent.verticalCenter
-                leftMargin: Appearance.spacing.small
+                leftMargin: M3Tokens.spacing.small
             }
         }
     }

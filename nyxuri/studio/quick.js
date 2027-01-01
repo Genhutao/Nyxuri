@@ -16,7 +16,7 @@ function quickResults(query) {
       "",a.name+" "+a.keywords+" "+a.folder,pinnedApp(a.id)));
   }
   const common=[
-    ["home","桌面设计","Desktop","home"],["store","程序商店","App store","store"],
+    ["home","桌面设计","Desktop","home"],["spatial","空间","Spatial","cube"],["store","程序商店","App store","store"],
     ["library","插件库","Plugin library","library"],["keys","快捷键","Keyboard shortcuts","keys"],
     ["appearance","定制界面","Customize interface","tuning"],["collection","我的清单","My app list","bookmark"],
     ["kits","工具组合","Toolkits","layers"]

@@ -347,7 +347,7 @@ class TestShellManagement(unittest.TestCase):
         ui_dir = os.path.join(shell_dir, "ui")
         ui_subdirs = sorted(e for e in os.listdir(ui_dir)
                             if os.path.isdir(os.path.join(ui_dir, e)))
-        self.assertEqual(ui_subdirs, ["legacy", "m3", "preferences", "shapes"])
+        self.assertEqual(ui_subdirs, ["legacy", "m3", "preferences", "shaders", "shapes"])
 
         # 4. KM4.6: fallback/ executed. The M3Shapes named-module shim (pure-QML
         # stand-in for the retired external plugin) lives beside the vendored

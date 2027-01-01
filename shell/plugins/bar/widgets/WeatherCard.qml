@@ -6,6 +6,8 @@ import qs.services
 
 Rectangle {
     id: root
+    property real textScale: M3Tokens.fontScale
+    property real glyphScale: 1
     radius: Appearance.rounding.small
     property color bgColor: Appearance.colors.colSurfaceContainerHigh
     property color fgColor: Appearance.colors.colOnSurfaceVariant
@@ -13,6 +15,7 @@ Rectangle {
     implicitWidth: columnLayout.implicitWidth + 14 * 2
     implicitHeight: columnLayout.implicitHeight + 10 * 2
     Layout.fillWidth: true
+    Layout.minimumWidth: 0
     property alias title: title.text
     property alias value: value.text
     property alias symbol: symbol.text
@@ -30,27 +33,32 @@ Rectangle {
 
             StyledText {
                 id: title
-                Layout.alignment: Qt.AlignLeft
-                font.pixelSize: NexusStyle.font.bodySmall
-                color: root.fgColor
-            }
-
-            Item {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                font.pixelSize: M3Tokens.type.baseline.bodySmall.size * root.textScale
+                color: root.fgColor
             }
 
             MaterialSymbol {
                 id: symbol
                 Layout.alignment: Qt.AlignRight
                 fill: 0
-                iconSize: NexusStyle.font.bodyLarge
+                iconSize: M3Tokens.dp(16) * root.glyphScale
                 color: root.fgColor
             }
         }
 
         StyledText {
             id: value
-            font.pixelSize: NexusStyle.font.bodyMedium
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            textFormat: Text.PlainText
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: Math.min(font.pixelSize, M3Tokens.type.baseline.bodySmall.size)
+            elide: Text.ElideRight
+            font.pixelSize: M3Tokens.type.baseline.bodyMedium.size * root.textScale
             color: root.fgColor
             opacity: 0.6
         }

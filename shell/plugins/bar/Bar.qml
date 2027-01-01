@@ -707,7 +707,7 @@ Scope {
                                         RoundCorner {
                                             id: leftPillCorner
                                             visible: !barRoot.vertical && barRoot.styleContext.showCenterPillCorners
-                                            opacity: barRoot.barVisualOpacity
+                                            opacity: contentLoader.opacity
                                             x: barRoot.centerPillX - implicitSize
                                             implicitSize: barRoot.shellRadius
                                             color: barRoot.resolvedSurfaceColor
@@ -743,7 +743,13 @@ Scope {
                                             // injected in BarContent.injectWidgetEntry).
                                             // D4d: hideHold parks the slide-out through the
                                             // autoHideDelay grace.
-                                            readonly property real slideOffset: barRoot.autoHideEnabled && !barRoot.mustShow && !barRoot.hideHold ? -barRoot.thickness : 0
+                                            readonly property BarEdgeSlide slide: BarEdgeSlide {
+                                                hidden: barRoot.autoHideEnabled && !barRoot.mustShow && !barRoot.hideHold
+                                                edge: barRoot.edge
+                                                thickness: barRoot.thickness
+                                                available: barRoot.visible && !barRoot.hideForOverview && barRoot.barVisualOpacity > 0 && !GlobalStates.screenLocked
+                                            }
+                                            readonly property real slideOffset: slide.offset
                                             // Explicit geometry, never conditional anchors: QML does
                                             // not clear an anchor when the binding yields
                                             // `undefined`, so a top->left->top switch used to leave
@@ -752,17 +758,8 @@ Scope {
                                             y: barRoot.vertical ? 0 : (barRoot.edge === "bottom" ? parent.height - height + slideOffset : slideOffset)
                                             width: barRoot.vertical ? barRoot.thickness : parent.width
                                             height: barRoot.vertical ? parent.height : barRoot.thickness
-                                            opacity: barRoot.barVisualOpacity
-                                            Behavior on x {
-                                                M3.SpatialAnim {
-                                                    speed: M3Motion.fast
-                                                }
-                                            }
-                                            Behavior on y {
-                                                M3.SpatialAnim {
-                                                    speed: M3Motion.fast
-                                                }
-                                            }
+                                            opacity: barRoot.barVisualOpacity * slide.alpha
+                                            enabled: !slide.hidden && opacity > 0
                                             sourceComponent: barContent
 
                                             Component {
@@ -776,7 +773,7 @@ Scope {
                                         RoundCorner {
                                             id: rightPillCorner
                                             visible: !barRoot.vertical && barRoot.styleContext.showCenterPillCorners
-                                            opacity: barRoot.barVisualOpacity
+                                            opacity: contentLoader.opacity
                                             x: barRoot.centerPillX + barRoot.centerPillWidth
                                             implicitSize: barRoot.shellRadius
                                             color: barRoot.resolvedSurfaceColor
@@ -807,7 +804,7 @@ Scope {
                                         RoundCorner {
                                             id: topPillCorner
                                             visible: barRoot.vertical && barRoot.styleContext.showCenterPillCorners
-                                            opacity: barRoot.barVisualOpacity
+                                            opacity: contentLoader.opacity
                                             y: barRoot.centerPillY - implicitSize
                                             x: contentLoader.x + (barRoot.edge === "right" ? -implicitSize : contentLoader.width)
                                             implicitSize: barRoot.shellRadius
@@ -818,7 +815,7 @@ Scope {
                                         RoundCorner {
                                             id: bottomPillCorner
                                             visible: barRoot.vertical && barRoot.styleContext.showCenterPillCorners
-                                            opacity: barRoot.barVisualOpacity
+                                            opacity: contentLoader.opacity
                                             y: barRoot.centerPillY + (barRoot.barContent?.centerPillHeight ?? 0)
                                             x: contentLoader.x + (barRoot.edge === "right" ? -implicitSize : contentLoader.width)
                                             implicitSize: barRoot.shellRadius
@@ -835,7 +832,7 @@ Scope {
                                             y: barRoot.vertical ? contentLoader.y : (barRoot.edge === "bottom" ? contentLoader.y - height : contentLoader.y + contentLoader.height)
                                             width: barRoot.vertical ? barRoot.shellRadius : contentLoader.width
                                             height: barRoot.vertical ? contentLoader.height : barRoot.shellRadius
-                                            opacity: barRoot.barVisualOpacity
+                                            opacity: contentLoader.opacity
                                             active: barRoot.styleContext.showScreenDecorators
 
                                             sourceComponent: Item {
@@ -878,7 +875,8 @@ Scope {
                                         targetWindow: barRoot
                                         backgroundItem: barRoot.barContent?.blurPrimaryItem ?? null
                                         additionalBackgroundItems: barRoot.barContent?.blurAdditionalItems ?? []
-                                        blurEnabled: !barRoot.hideForOverview && (barRoot.axes.blurEnabled !== false) && (barRoot.barVisualOpacity > 0) && (barRoot.styleContext.showBackplateFill || barRoot.styleContext.showCenterPill || barRoot.styleContext.lanePill || !barRoot.styleContext.isFlat)
+                                        blurEnabled: contentLoader.slide.atRest && (barRoot.axes.blurEnabled !== false)
+                                            && (barRoot.styleContext.showBackplateFill || barRoot.styleContext.showCenterPill || barRoot.styleContext.lanePill || !barRoot.styleContext.isFlat)
                                         radius: barRoot.styleContext.isFloating ? PersonalizationConfig.resolvedBarShellRadius(Appearance.rounding.windowRounding, barRoot.axes) : 0
                                     }
                                 }

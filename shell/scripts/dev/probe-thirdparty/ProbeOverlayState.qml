@@ -45,7 +45,7 @@ PanelWindow {
     Text {
         anchors.centerIn: parent
         color: "#f4f4f8"
-        font.pixelSize: NexusStyle.font.bodyMedium
+        font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyMedium.size)
         text: "third-party probe"
     }
 

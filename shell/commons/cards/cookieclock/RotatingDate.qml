@@ -20,6 +20,12 @@ Item {
         delegate: Text {
             required property int index
             readonly property real angle: index * root.angleStep - Math.PI / 2
+            width: root.radius * root.angleStep - 1
+            height: root.radius * 0.35
+            fontSizeMode: Text.Fit
+            minimumPixelSize: 10
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
 
             x: parent.width / 2 + root.radius * Math.cos(angle) - width / 2
             y: parent.height / 2 + root.radius * Math.sin(angle) - height / 2
@@ -28,7 +34,7 @@ Item {
             text: root.dateText.charAt(index)
             color: root.color
             font.family: Fonts.expressive
-            font.pixelSize: NexusStyle.font.headlineMedium
+            font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.headlineMedium.size)
         }
     }
 }

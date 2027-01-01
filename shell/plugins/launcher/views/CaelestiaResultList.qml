@@ -24,6 +24,7 @@ Item {
     property bool unifiedSearch: false
     property bool controlHeld: false
     property bool quickKeys: false
+    property ResultArrival arrival
     property bool hasMore: false
     property bool keyboardNavActive: false
     property bool _pointerSelecting: false
@@ -31,8 +32,11 @@ Item {
     property real bottomSpacer: 0
 
     onSelectedIndexChanged: {
-        if (!_pointerSelecting)
-            keyboardNavActive = true;
+        if (!root.visible || root._pointerSelecting)
+            return;
+        keyboardNavActive = true;
+        if (selectedIndex > 0 && root.arrival?.running)
+            root.arrival.settle();
     }
 
     signal selectionRequested(int index)
@@ -117,7 +121,13 @@ Item {
                 listView.contentY = y;
             }
         }
-        onContentYChanged: if (root.hasMore) Qt.callLater(listView.checkLoadMore)
+        onContentYChanged: {
+            if (root.visible && !atYBeginning && root.arrival?.running)
+                root.arrival.settle();
+            if (root.hasMore)
+                Qt.callLater(listView.checkLoadMore);
+        }
+        onMovementStarted: if (root.visible && root.arrival?.running) root.arrival.settle()
         footer: Item {
             width: listView.width
             height: root.bottomSpacer
@@ -130,6 +140,7 @@ Item {
 
         // Keep one tracking selection behind the row content.
         highlight: Rectangle {
+            id: cursorSurface
             radius: listView.maskRadius
             color: M3Tokens.color.m3secondaryContainer
             y: listView.currentItem ? listView.currentItem.y : 0
@@ -148,31 +159,22 @@ Item {
             }
 
             Behavior on y {
+                id: follow
+                // Never send the cursor flying across an entire page on Home,
+                // End or a result reset. Adjacent arrow presses still glide.
+                enabled: M3Motion.detailEnabled && M3Motion.travelScale > 0 && M3Motion.activeFor(root)
+                    && Math.abs(follow.targetValue - cursorSurface.y) <= 2 * (root.style.resultRowHeight + listView.spacing)
                 M3.SpatialAnim {
-                    speed: M3Motion.normal
+                    speed: M3Motion.fast
+                    schemeOverride: "standard"
                 }
             }
 
             Behavior on height {
+                enabled: M3Motion.detailEnabled && M3Motion.activeFor(root)
                 M3.SpatialAnim {
                     speed: M3Motion.fast
                 }
-            }
-        }
-
-        add: Transition {
-            M3.EffectsAnim {
-                speed: M3Motion.normal
-                property: "opacity"
-                from: 0
-                to: 1
-            }
-        }
-
-        displaced: Transition {
-            M3.SpatialAnim {
-                speed: M3Motion.fast
-                property: "y"
             }
         }
 
@@ -181,6 +183,15 @@ Item {
             height: root.style.resultRowHeight
             cornerRadius: listView.maskRadius
             selected: index === root.selectedIndex
+            readonly property int entryRow: {
+                if (!root.arrival?.running)
+                    return -1;
+                const rows = Math.min(listView.count, Math.ceil(listView.height / Math.max(1, height + listView.spacing)));
+                return index >= rows ? -1 : root.arrival.fromBottom ? rows - 1 - index : index;
+            }
+            entryOffset: entryRow < 0 ? 0 : root.arrival.slide(entryRow)
+            entryFold: entryRow < 0 ? 0 : root.arrival.fold(entryRow)
+            onInteractionStarted: if (root.arrival?.running) root.arrival.settle()
             query: root.query
             fileMode: root.fileMode
             commandList: root.commandList

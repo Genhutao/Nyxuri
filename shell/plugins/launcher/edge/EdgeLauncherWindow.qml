@@ -38,7 +38,7 @@ PanelWindow {
     Material.accent: M3Tokens.color.m3primary
 
     property string windowPhase: "hidden"
-    property real offsetScale: 1 - drawerReveal.spatialProgress
+    property real offsetScale: 1 - drawerReveal.visualProgress
     property string mode: "apps"
     property string query: ""
     property int selectedResultIndex: 0
@@ -356,7 +356,7 @@ PanelWindow {
         anchors.bottomMargin: -(height + 8) * root.offsetScale
         width: (contentLoader.item ? contentLoader.item.implicitWidth : 632) + root.skirtRadius * 2
         height: contentLoader.item ? contentLoader.item.implicitHeight : 94
-        opacity: M3Motion.reducedMotion ? drawerReveal.effectsProgress : 1
+        opacity: drawerReveal.visualOpacity
 
         Item {
             id: drawerBlurAnchor
@@ -409,6 +409,7 @@ PanelWindow {
                 active: root.resultsRetained
 
                 sourceComponent: EdgeContent {
+                    presented: root.accepting
                     reviewOpen: fileProvider.reviewOpen
                     mode: root.effectiveMode
                     query: root.query

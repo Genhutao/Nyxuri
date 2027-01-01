@@ -12,8 +12,10 @@ class TestResourceIntegrity(unittest.TestCase):
     """Runtime resource integrity contracts."""
 
     def test_all_shader_binaries_exist(self):
-        """Assert all required GLSL fragment shaders have precompiled .qsb assets."""
+        """Assert all required GLSL shaders have precompiled .qsb assets."""
         required_qsbs = [
+            SHELL_DIR / "ui" / "shaders" / "qsb" / "spatial_sweep.vert.qsb",
+            SHELL_DIR / "ui" / "shaders" / "qsb" / "spatial_sweep.frag.qsb",
             SHELL_DIR / "plugins" / "launcher" / "shaders" / "qsb" / "spotlight_mode_field.frag.qsb",
             SHELL_DIR / "plugins" / "wallpaper" / "shaders" / "qsb" / "wp_disc.frag.qsb",
             SHELL_DIR / "plugins" / "wallpaper" / "shaders" / "qsb" / "wp_fade.frag.qsb",

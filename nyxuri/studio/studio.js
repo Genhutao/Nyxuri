@@ -9,6 +9,7 @@ const esc = value => String(value).replace(/[&<>"']/g, ch => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
 })[ch]);
 const paths = {
+  cube:"M12 2 2.8 7v10L12 22l9.2-5V7Z M3 7l9 5 9-5 M12 12v10 M7.4 4.5l9.2 5",
   store:"M3 10l2-7h14l2 7 M4 13v7h16v-7 M9 20v-6h6v6 M3 10q3 4 6 0 3 4 6 0 3 4 6 0 M9 10l1-7 M15 10l-1-7",
   apps:"M3 3h8v8H3z M15 3h6v6h-6z M3 15h6v6H3z M13 13h8v8h-8z",
   list:"M4 5h.1M4 12h.1M4 19h.1M8 5h12M8 12h12M8 19h12",
@@ -148,6 +149,8 @@ function checkedPrefs(raw) {
     if (limits[k] && (!Number.isInteger(v) || v<limits[k][0] || v>limits[k][1])) continue;
     prefs[k] = v;
   }
+  const spatial=spatialOverrides(raw);
+  if (spatial) prefs.spatial=spatial;
   return prefs;
 }
 function restore() {
@@ -230,7 +233,11 @@ function drop(key,label,choices,value) {
     choices.map(([v,s])=>`<option value="${esc(v)}" ${v===value?"selected":""}>${esc(s)}</option>`).join("")}</select></label>`;
 }
 function tabs(group,choices,active) {
-  return choices.map(([id,label,glyph])=>`<button data-${group}="${esc(id)}" aria-pressed="${active===id}" class="${active===id?"active":""}">${glyph?icon(glyph):""}${esc(label)}</button>`).join("");
+  return choices.map(([id,label,glyph])=>{
+    const name=esc(label);
+    const attributes=group==="page"?` title="${name}" aria-label="${name}"`:"";
+    return `<button data-${group}="${esc(id)}" aria-pressed="${active===id}" class="${active===id?"active":""}"${attributes}>${glyph?icon(glyph):""}${group==="page"?`<span>${name}</span>`:name}</button>`;
+  }).join("");
 }
 // Desktop preview
 const appIcons = [
@@ -390,7 +397,17 @@ function pluginDetail(id) {
   const packages=Object.values(m.packages).flat();
   const info=(caption,content)=>`<div class="detailblock"><h3>${esc(caption)}</h3>${content}</div>`;
   const badges=items=>`<div class="row wrap">${items.map(v=>`<span class="tag">${esc(v)}</span>`).join("")}</div>`;
-  const variant=(key,title,values,current)=>drop(key,title,[["",tr("沿用本机","Keep local")],...values.map(v=>[v,v])],current||"");
+  const variant=(key,title,values,current)=>{
+    const motion=id==="niri" && key==="slot/motion";
+    const labels=motion?{
+      default:tr("原动画","Original animations"),
+      spatial:tr("空间抬升","Spatial lift"),
+      off:tr("关闭合成器动画","Disable compositor animations")
+    }:null;
+    const choices=values.map(v=>[v,labels && Object.hasOwn(labels,v)?labels[v]:v]);
+    return drop(key,motion?tr("窗口动效","Window motion"):title,
+      [["",tr("沿用本机","Keep local")],...choices],current||"");
+  };
   const variants=chosen?(m.forms.length?variant("form",tr("形态","Form"),m.forms,chosen.form):"")+
     Object.entries(m.slots).map(([key,config])=>variant("slot/"+key,key,config.variants,chosen.slots?.[key])).join(""):"";
   return `<div class="stack">
@@ -482,6 +499,10 @@ function zip(files) {
   return new Blob([...local,...central,record(22,[[0,0x06054b50,1],[8,count],[10,count],
     [12,dirSize,1],[16,offset,1]])],{type:"application/zip"});
 }
+function studioProject() {
+  const prefs=checkedPrefs(state.prefs);
+  return {studioVersion:hasSpatial(prefs)?3:2,profile:state.profile,prefs};
+}
 function portableBundle() {
   const scene=state.prefs.scene;
   const image=Uint8Array.from(atob(scenes[scene].split(",")[1]),ch=>ch.charCodeAt(0));
@@ -523,7 +544,7 @@ Drop the original ZIP or studio-project.json into Studio to continue editing.
 `);
   return zip([["README.txt",readme],["nyxuri-profile.json",pretty(state.profile)],
     ["80-studio.toml",preferences(state.prefs)],[`nyxuri-${scene}.webp`,image],
-    ["studio-project.json",pretty({studioVersion:2,...state})]]);
+    ["studio-project.json",pretty(studioProject())]]);
 }
 const dialog=$("dialog");
 let exportPart="profile", pending=null, focusOwner=null;
@@ -538,7 +559,7 @@ matugenScheme = "${p.scheme}"
 [effects]
 shellBackgroundOpacity = ${(p.opacity/100).toFixed(2)}
 shellCornerRadiusScale = ${(p.corners/100).toFixed(2)}
-shellBlurEnabled = ${p.blur}${legacy?"":effectSettings(p)}
+shellBlurEnabled = ${p.blur}${legacy?"":effectSettings(p)+spatialSettings(p)}
 
 [preferences]
 useTwelveHourClock = ${p.clock12}
@@ -650,13 +671,17 @@ function exportDialog() {
   show("export",tr("导出桌面","Export desktop"),tabs+content,button("download",name,"download","btn primary"));
 }
 function uniqueJSON(source) {
-  // JSON.parse validates syntax but silently replaces duplicate fields. Scan
-  // the already valid tokens to match the CLI, including escaped key names.
+  // Scan the original tokens once. Reject repeated names (including escaped
+  // spellings) and numbers that would silently turn an effect off on import.
   const parsed=JSON.parse(source);
   const objects=[];
-  const tokens=/[{}]|"(?:[^"\\]|\\.)*"\s*:?/g;
-  for (const [token] of source.matchAll(tokens)) {
-    if (token==="{") objects.push(new Set());
+  const tokens=/[{}]|"(?:[^"\\]|\\.)*"\s*:?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g;
+  for (const [token,number] of source.matchAll(tokens)) {
+    if (number) {
+      const value=Number(number);
+      if (!Number.isFinite(value) || (value===0 && /[1-9]/.test(number.split(/[eE]/,1)[0])))
+        throw Error(tr("数值超出可表示的范围。","A number is outside the supported range."));
+    } else if (token==="{") objects.push(new Set());
     else if (token==="}") objects.pop();
     else if (token.endsWith(":")) {
       const key=JSON.parse(token.slice(0,-1)), fields=objects[objects.length-1];
@@ -668,11 +693,15 @@ function uniqueJSON(source) {
 }
 function parseProfile(source) {
   const parsed=uniqueJSON(source);
-  if (parsed && (parsed.studioVersion===1 || parsed.studioVersion===2)) {
+  if (parsed && [1,2,3].includes(parsed.studioVersion)) {
     const prefs=checkedPrefs(parsed.prefs);
     const required=Object.keys(parsed.studioVersion===1?legacyPrefs:defaults);
+    // A v3 extension must be complete and non-default. A malformed draft can
+    // fall back to inheritance, whereas an imported project must round-trip.
+    const spatial=parsed.studioVersion===3;
     if (Object.keys(parsed).some(k=>!["studioVersion","profile","prefs"].includes(k)) ||
-        !parsed.prefs || Object.keys(parsed.prefs).length!==required.length ||
+        !parsed.prefs || Object.keys(parsed.prefs).length!==required.length+Number(spatial) ||
+        spatial!==hasSpatial(prefs) ||
         required.some(k=>prefs[k]!==parsed.prefs[k])) {
       throw Error(tr("工程文件中的外观设置无效。","Invalid appearance settings in this project."));
     }
@@ -788,8 +817,10 @@ function remember() {
 function returnFocus(mark) {
   if (!mark) return;
   const parent=$(mark.area)||document;
-  const target=mark.id?$(mark.id):Array.from(parent.querySelectorAll("input,button,select"))
+  let target=mark.id?$(mark.id):Array.from(parent.querySelectorAll("input,button,select"))
     .find(el=>JSON.stringify(el.dataset)===mark.data);
+  // Hidden fields may keep focus until layout, swallowing an immediate "/".
+  if (target?.closest("[hidden]")) target=$("nav").querySelector('[aria-pressed="true"]');
   if (target && !target.disabled) target.focus({preventScroll:true});
 }
 function render() {
@@ -797,7 +828,8 @@ function render() {
   const root=document.documentElement;
   root.lang=tr("zh-CN","en");
   applyUI();
-  const nav=[["home",tr("桌面设计","Desktop"),"home"],["store",tr("程序商店","Store"),"store"],
+  const nav=[["home",tr("桌面设计","Desktop"),"home"],["spatial",tr("空间","Spatial"),"cube"],
+    ["store",tr("程序商店","Store"),"store"],
     ["library",tr("插件库","Plugins"),"library"],["keys",tr("快捷键","Shortcuts"),"keys"]];
   if (host.active) nav.splice(1,0,["apps",tr("程序库","Apps"),"apps"]);
   const programs=page==="store"||page==="apps";
@@ -819,7 +851,9 @@ function render() {
     <div class="row actions">${button("undo",tr("撤销","Undo"),"undo","round",before.length?"":"disabled")}
     ${button("redo",tr("重做","Redo"),"redo","round",after.length?"":"disabled")}${button("preset",tr("预设","Presets"),"layers","btn tonal")}</div>`;
   for (const [id] of nav) $(id).hidden=id!==page;
-  if (page==="store") renderStore();
+  if (page!=="spatial") spatialUI.leave();
+  if (page==="spatial") spatialUI.render();
+  else if (page==="store") renderStore();
   else if (page==="apps") renderApps();
   else if (page==="library") renderLibrary();
   else if (page==="keys") renderKeys();
@@ -833,11 +867,16 @@ function render() {
   if (modal==="plugin") show("plugin",tr("插件详情","Plugin details"),pluginDetail(current));
   returnFocus(mark);
 }
-function navigate(destination) {
-  if (page==="apps" && destination!==page) unwatchIcons();
-  page=destination;
-  render();
-  window.scrollTo({top:0,behavior:"instant"});
+function navigate(destination,animate=false) {
+  const next=destination==="motion"?"spatial":destination;
+  // Search, native startup and quick commands use the destination immediately.
+  pageTurn.go(page,next,animate,()=>{
+    if (page==="apps" && next!==page) unwatchIcons();
+    page=next;
+    render();
+    window.scrollTo(0,0);
+    if (destination==="motion") spatialUI.previewMotion();
+  });
 }
 async function zoom() {
   const area=$("preview");
@@ -862,12 +901,12 @@ const actions={
     closeDialog();
     if (candidate) update(s=>Object.assign(s,candidate));
   },
-  export(){exportPart=page==="home"?"bundle":"profile"; exportDialog();},
+  export(){exportPart=page==="home"||page==="spatial"?"bundle":"profile"; exportDialog();},
   download(){saveFile(exportPart);},
   wall(){saveFile("wall");},
   reset(){update(s=>s.prefs={...defaults});},
-  selected(){filter="selected"; query=""; navigate("library");},
-  catalog(){filter="all";query="";navigate("library");},
+  selected(){filter="selected"; query=""; navigate("library",true);},
+  catalog(){filter="all";query="";navigate("library",true);},
   clear(){query="";keyQuery="";filter="all";render();focusSearch();}
 };
 function changePreference(key,value) {
@@ -887,7 +926,7 @@ document.addEventListener("click",event=>{
   const {action,setting,value,page:dest,toggle:key,filter:group,detail,preset}=node.dataset;
   if (node.dataset.preview) {view=view===node.dataset.preview?"desktop":node.dataset.preview;render();}
   else if (node.dataset.quick) update(s=>s.prefs[node.dataset.quick]=!s.prefs[node.dataset.quick]);
-  else if (dest) navigate(dest);
+  else if (dest) navigate(dest,true);
   else if (action && Object.hasOwn(actions,action)) actions[action]();
   else if (setting) changePreference(setting,setting==="dark"?value==="true":value);
   else if (key && byId.has(key)) {
@@ -963,7 +1002,7 @@ document.addEventListener("change",event=>{
   } else if (select && Object.hasOwn(defaults,select)) changePreference(select,node.value);
 });
 function focusSearch() {
-  if (page==="home") navigate("library");
+  if (page==="home" || page==="spatial") navigate("library");
   const field=document.querySelector(`#${page} input[type=search]`);
   field?.focus();field?.select();
 }
@@ -1003,4 +1042,19 @@ document.addEventListener("visibilitychange",clock);
 document.addEventListener("fullscreenchange",refreshScenes);
 setInterval(clock,30000);
 /* MODULES */
-restore();save();render();
+function startStudio() {
+  restore();save();
+  // The companion owns its initial page and keeps a fixed document URL.
+  if (host.active) return render();
+  function openPreview(initial) {
+    const hash=globalThis.location?.hash;
+    if (hash!=="#motion" && hash!=="#spatial") return false;
+    if (!initial && (document.fullscreenElement || document.querySelector("dialog[open], #preview.expanded"))) return false;
+    navigate(hash.slice(1));
+    if (!initial && hash==="#spatial") spatialUI.overview();
+    return true;
+  }
+  if (!openPreview(true)) render();
+  window.addEventListener("hashchange",()=>openPreview(false));
+}
+startStudio();

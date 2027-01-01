@@ -297,7 +297,7 @@ Rectangle {
                 text: root.accountIdentity
                 color: Appearance.colors.colOnSurface
                 font.family: Fonts.ui
-                font.pixelSize: NexusStyle.font.titleLarge
+                font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.titleLarge.size)
                 font.weight: Font.DemiBold
                 elide: Text.ElideRight
             }
@@ -310,7 +310,7 @@ Rectangle {
                     text: root.distroLogo()
                     color: Appearance.colors.colPrimary
                     font.family: Fonts.numeric
-                    font.pixelSize: NexusStyle.font.bodyLarge
+                    font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyLarge.size)
                 }
 
                 StyledText {
@@ -319,7 +319,7 @@ Rectangle {
                     text: root.distroName
                     color: Appearance.colors.colOnSurfaceVariant
                     font.family: Fonts.ui
-                    font.pixelSize: NexusStyle.font.bodyMedium
+                    font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyMedium.size)
                     elide: Text.ElideRight
                 }
 
@@ -334,7 +334,7 @@ Rectangle {
                     text: I18n.tr("Up for %1").arg(root.uptimeText)
                     color: Appearance.colors.colOnSurfaceVariant
                     font.family: Fonts.ui
-                    font.pixelSize: NexusStyle.font.bodyMedium
+                    font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyMedium.size)
                     elide: Text.ElideRight
                 }
             }

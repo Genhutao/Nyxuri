@@ -14,6 +14,15 @@ Item {
     Layout.fillWidth: true
     implicitHeight: col.implicitHeight
 
+    // A missing interface field must not leave a blank tile behind. The
+    // delegate owns the child, so inspecting inherited visible would loop.
+    function atVisibleEnd(index: int, step: int): bool {
+        for (let next = index + step; next >= 0 && next < root.items.length; next += step)
+            if (root.items[next]?.hasValue !== false)
+                return false;
+        return true;
+    }
+
     ColumnLayout {
         id: col
         anchors.fill: parent
@@ -23,8 +32,9 @@ Item {
             model: root.items.length
             delegate: Rectangle {
                 required property int index
-                readonly property bool isFirst: index === 0
-                readonly property bool isLast: index === root.items.length - 1
+                visible: root.items[index]?.hasValue !== false
+                readonly property bool isFirst: root.atVisibleEnd(index, -1)
+                readonly property bool isLast: root.atVisibleEnd(index, 1)
                 Layout.fillWidth: true
                 implicitHeight: (root.items[index]?.implicitHeight ?? 0) + root.itemVerticalPadding
                 color: root.bgcolor

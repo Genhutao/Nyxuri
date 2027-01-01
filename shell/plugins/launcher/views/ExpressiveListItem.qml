@@ -27,8 +27,11 @@ Item {
     property bool hoverEnabled: true
     property int iconSize: M3Tokens.size.controlS
     property bool quickKeys: false
+    property real entryOffset: 0
+    property real entryFold: 0
     required property real cornerRadius
 
+    signal interactionStarted()
     signal selectionRequested(int idx)
     signal activationRequested(int idx)
     signal revealRequested(int idx)
@@ -73,6 +76,9 @@ Item {
         id: itemMouse
         anchors.fill: parent
         anchors.rightMargin: revealButton.active ? revealButton.width + M3Tokens.padding.medium : 0
+        // Keep the entire row selectable when the pointer is over rich
+        // highlighted text. The file action retains its own reserved slot.
+        z: 1
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         acceptedButtons: root.fileMode ? Qt.LeftButton | Qt.RightButton : Qt.LeftButton
@@ -91,6 +97,7 @@ Item {
                 root.selectionRequested(root.index);
         }
         onPressed: mouse => {
+            root.interactionStarted();
             feedback.startRipple(mouse.x, mouse.y);
             if (appDrag.item)
                 appDrag.item.resetGesture();
@@ -111,13 +118,27 @@ Item {
         anchors.leftMargin: M3Tokens.padding.medium
         anchors.rightMargin: M3Tokens.padding.medium
         spacing: M3Tokens.spacing.medium
+        transform: Translate { y: root.entryOffset }
 
-        Loader {
-            id: iconContainer
+        AppIconFold {
+            id: fold
             Layout.preferredWidth: root.isWallpaper ? M3Tokens.dp(56) : root.iconSize
             Layout.preferredHeight: root.isWallpaper ? M3Tokens.size.iconL : root.iconSize
             Layout.alignment: Qt.AlignVCenter
-            sourceComponent: root.isApp ? appIcon : root.fileMode && root.modelData?.file ? fileIcon : root.isWallpaper ? wallpaperThumb : symbolBadge
+            phase: root.entryFold
+
+            Loader {
+                id: iconContainer
+                anchors.fill: parent
+                sourceComponent: root.isApp ? appIcon : root.fileMode && root.modelData?.file ? fileIcon : root.isWallpaper ? wallpaperThumb : symbolBadge
+                property real pressScale: itemMouse.pressed ? 1 - 0.08 * M3Motion.pressScale : 1
+                scale: pressScale * fold.artworkScale
+                transform: fold.faceTransform
+                Behavior on pressScale {
+                    enabled: M3Motion.detailEnabled && M3Motion.activeFor(root)
+                    M3.SpatialAnim { speed: M3Motion.fast }
+                }
+            }
         }
 
         ColumnLayout {
@@ -194,6 +215,7 @@ Item {
         anchors.fill: parent
         active: !!root.modelData?.appObject
         sourceComponent: SpotlightAppDrag {
+            hitTarget: itemMouse
             desktopId: String(root.modelData?.appObject?.id || "")
             iconItem: iconContainer
         }
@@ -212,20 +234,12 @@ Item {
 
     Component {
         id: appIcon
-        ThemeIcon {
-            iconSource: ApplicationService.iconSource(root.modelData?.appIcon || root.modelData?.icon || "")
-            sourceSize.width: root.iconSize * 2
-            sourceSize.height: root.iconSize * 2
-            asynchronous: true
-            fillMode: Image.PreserveAspectFit
-
-            MaterialSymbol {
-                anchors.centerIn: parent
-                visible: parent.status === Image.Error || parent.status === Image.Null
-                text: "apps"
-                iconSize: M3Tokens.size.iconM
-                color: M3Tokens.color.m3onSurfaceVariant
-            }
+        ApplicationIcon {
+            applicationId: root.modelData?.appObject?.id || ""
+            desktopEntry: root.modelData?.appObject ?? null
+            iconPath: root.modelData?.appIcon || root.modelData?.icon || ""
+            sourceScale: 2
+            ink: M3Tokens.color.m3onSurfaceVariant
         }
     }
 

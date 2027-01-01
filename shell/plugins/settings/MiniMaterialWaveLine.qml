@@ -71,12 +71,14 @@ Item {
             return path;
         }
 
+        // One wavelength on selection. The endpoint is identical to the
+        // origin, so a static theme swatch never needs an idle animation.
         NumberAnimation on wavePhase {
+            id: sweep
             from: 0
             to: Math.PI * 2
-            duration: root.phaseDuration
-            loops: Animation.Infinite
-            running: root.visible && root.flowing
+            duration: M3Motion.scaledDuration(root.phaseDuration)
+            running: root.flowing && M3Motion.detailActiveFor(root)
         }
 
         Rectangle {
@@ -102,7 +104,7 @@ Item {
                 width: waveContainer.span + waveContainer.wavelength + root.lineWidth
                 height: waveContainer.height
                 preferredRendererType: Shape.CurveRenderer
-                layer.enabled: root.visible && width > 0 && height > 0
+                layer.enabled: sweep.running && width > 0 && height > 0 && GraphicsInfo.api !== GraphicsInfo.Software
 
                 transform: Translate {
                     x: -(waveContainer.wavePhase / (Math.PI * 2)) * waveContainer.wavelength

@@ -17,16 +17,16 @@ Rectangle {
     readonly property string feelsLike: I18n.tr("Feels like: %1").arg(fmtTemp(WeatherService.currentFeelsLikeC, "--"))
     readonly property string humidity: I18n.tr("Humidity: %1").arg(fmtPercent(WeatherService.currentRelativeHumidity))
     readonly property bool loadingState: WeatherService.loading || !WeatherService.hasValidData
-    readonly property bool veryCompact: root.availableHeight < Metrics.lockVeryCompactBreakpoint
-    readonly property bool showTitle: root.availableHeight >= Metrics.lockCompactBreakpoint
-    readonly property bool allowForecast: root.availableHeight >= Metrics.lockForecastBreakpoint
+    readonly property bool veryCompact: root.availableHeight < M3Tokens.lock.veryCompactBreakpoint
+    readonly property bool showTitle: root.availableHeight >= M3Tokens.lock.compactBreakpoint
+    readonly property bool allowForecast: root.availableHeight >= M3Tokens.lock.forecastBreakpoint
     readonly property bool showSkeletonForecast: root.loadingState && root.allowForecast
     readonly property bool showForecast: WeatherService.hasValidData && root.allowForecast && WeatherService.hourlyForecast.count() > 0
-    readonly property int forecastCount: root.availableHeight < Metrics.lockFetchExpandedBreakpoint ? 3 : root.width < 360 ? 4 : 5
-    readonly property int forecastSpacing: root.width < 400 ? Metrics.spacingM : Metrics.spacingXL
+    readonly property int forecastCount: root.availableHeight < M3Tokens.lock.fetchExpandedBreakpoint ? 3 : root.width < 360 ? 4 : 5
+    readonly property int forecastSpacing: root.width < 400 ? M3Tokens.lock.gapMedium : M3Tokens.lock.gapLarge
     readonly property int forecastFontSize: root.width < 400 ? 18 : 20
     readonly property int forecastIconSize: root.width < 400 ? 50 : 56
-    readonly property int contentMargin: root.veryCompact ? Metrics.lockOuterPadding : Metrics.lockOuterPadding * 2
+    readonly property int contentMargin: root.veryCompact ? M3Tokens.lock.outerPadding : M3Tokens.lock.outerPadding * 2
     property real skeletonPulse: 0
 
     function validNumber(value) {
@@ -80,7 +80,7 @@ Rectangle {
     Layout.fillWidth: true
     implicitHeight: Math.max(contentLayout.implicitHeight + contentLayout.anchors.topMargin + contentLayout.anchors.bottomMargin, skeletonLayout.implicitHeight + skeletonLayout.anchors.topMargin + skeletonLayout.anchors.bottomMargin)
     color: Appearance.colors.colLayer2
-    radius: Metrics.lockCardRadius
+    radius: M3Tokens.lock.cardRadius
     clip: true
     property string weatherLeaseId: ""
     Component.onCompleted: {
@@ -96,8 +96,8 @@ Rectangle {
         anchors.fill: parent
         anchors.leftMargin: root.contentMargin
         anchors.rightMargin: root.contentMargin
-        anchors.topMargin: root.showTitle ? Metrics.lockOuterPadding * 2 : Metrics.lockOuterPadding
-        anchors.bottomMargin: root.showForecast ? Metrics.lockOuterPadding * 2 : Metrics.lockOuterPadding
+        anchors.topMargin: root.showTitle ? M3Tokens.lock.outerPadding * 2 : M3Tokens.lock.outerPadding
+        anchors.bottomMargin: root.showForecast ? M3Tokens.lock.outerPadding * 2 : M3Tokens.lock.outerPadding
         opacity: root.loadingState ? 0 : 1
         scale: root.loadingState ? 0.98 : 1
         spacing: 7
@@ -109,10 +109,10 @@ Rectangle {
             font.hintingPreference: Fonts.hintingPreference
             color: Appearance.colors.colPrimary
             font.family: Fonts.ui
-            font.pixelSize: NexusStyle.font.displaySmall
+            font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.displaySmall.size)
             font.weight: 500
             Layout.alignment: Qt.AlignHCenter
-            Layout.bottomMargin: -Metrics.lockOuterPadding
+            Layout.bottomMargin: -M3Tokens.lock.outerPadding
         }
 
         RowLayout {
@@ -141,7 +141,7 @@ Rectangle {
                     font.hintingPreference: Fonts.hintingPreference
                     color: Appearance.colors.colSecondary
                     font.family: Fonts.ui
-                    font.pixelSize: NexusStyle.font.headlineSmall
+                    font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.headlineSmall.size)
                     font.weight: 500
                     elide: Text.ElideRight
                 }
@@ -153,7 +153,7 @@ Rectangle {
                     font.hintingPreference: Fonts.hintingPreference
                     color: Appearance.colors.colOnSurfaceVariant
                     font.family: Fonts.ui
-                    font.pixelSize: NexusStyle.font.bodyLarge
+                    font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyLarge.size)
                     elide: Text.ElideRight
                 }
             }
@@ -171,7 +171,7 @@ Rectangle {
                     font.hintingPreference: Fonts.hintingPreference
                     color: Appearance.colors.colPrimary
                     font.family: Fonts.ui
-                    font.pixelSize: NexusStyle.font.displaySmall
+                    font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.displaySmall.size)
                     font.weight: 500
                     horizontalAlignment: Text.AlignRight
                     elide: Text.ElideLeft
@@ -185,7 +185,7 @@ Rectangle {
                     font.hintingPreference: Fonts.hintingPreference
                     color: Appearance.colors.colOutline
                     font.family: Fonts.ui
-                    font.pixelSize: NexusStyle.font.bodyLarge
+                    font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyLarge.size)
                     horizontalAlignment: Text.AlignRight
                     elide: Text.ElideLeft
                 }
@@ -273,15 +273,15 @@ Rectangle {
             anchors.fill: parent
             anchors.leftMargin: root.contentMargin
             anchors.rightMargin: root.contentMargin
-            anchors.topMargin: root.showTitle ? Metrics.lockOuterPadding * 2 : Metrics.lockOuterPadding
-            anchors.bottomMargin: root.showSkeletonForecast ? Metrics.lockOuterPadding * 2 : Metrics.lockOuterPadding
+            anchors.topMargin: root.showTitle ? M3Tokens.lock.outerPadding * 2 : M3Tokens.lock.outerPadding
+            anchors.bottomMargin: root.showSkeletonForecast ? M3Tokens.lock.outerPadding * 2 : M3Tokens.lock.outerPadding
             spacing: 7
 
             SkeletonBlock {
                 Layout.preferredWidth: 128
                 Layout.preferredHeight: 28
                 Layout.alignment: Qt.AlignHCenter
-                Layout.bottomMargin: -Metrics.lockOuterPadding
+                Layout.bottomMargin: -M3Tokens.lock.outerPadding
                 visible: root.showTitle
                 pulse: root.skeletonPulse
             }
@@ -294,7 +294,7 @@ Rectangle {
                     Layout.preferredWidth: root.width < 320 ? 72 : 92
                     Layout.preferredHeight: root.width < 320 ? 72 : 92
                     Layout.alignment: Qt.AlignVCenter
-                    radius: Metrics.lockCardRadiusSmall
+                    radius: M3Tokens.lock.cardRadiusSmall
                     pulse: root.skeletonPulse
                 }
 
@@ -359,7 +359,7 @@ Rectangle {
                             Layout.preferredWidth: root.forecastIconSize
                             Layout.preferredHeight: root.forecastIconSize
                             Layout.alignment: Qt.AlignHCenter
-                            radius: Metrics.lockCardRadiusSmall
+                            radius: M3Tokens.lock.cardRadiusSmall
                             pulse: root.skeletonPulse
                         }
 

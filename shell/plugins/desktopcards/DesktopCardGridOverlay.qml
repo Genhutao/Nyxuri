@@ -8,12 +8,21 @@ Item {
     id: root
 
     property bool active: false
+    property bool animate: true
     property var highlightRect: null
     property bool validDrop: true
     property bool showGuides: true
 
-    visible: opacity > 0
-    opacity: active ? 1 : 0
+    // Guides and the target only exist during a drag. Returning to idle
+    // should never spend animation frames fading an empty overlay.
+    visible: root.active
+    onActiveChanged: {
+        if (root.active && root.animate)
+            appear.restart();
+        else
+            appear.complete();
+    }
+    onAnimateChanged: if (!root.animate) appear.complete()
 
     Loader {
         anchors.fill: parent
@@ -33,9 +42,13 @@ Item {
         border.color: Appearance.applyAlpha((root.validDrop ? Appearance.colors.colPrimary : Appearance.colors.colError), 0.82)
     }
 
-    Behavior on opacity {
-        M3.EffectsAnim {
-            speed: M3Motion.fast
-        }
+    M3.EffectsAnim {
+        id: appear
+
+        target: root
+        property: "opacity"
+        speed: M3Motion.fast
+        from: 0
+        to: 1
     }
 }

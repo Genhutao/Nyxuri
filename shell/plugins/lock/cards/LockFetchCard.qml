@@ -10,9 +10,9 @@ Rectangle {
     readonly property string systemUser: SystemIdentityService.accountName
     readonly property string hostName: SystemIdentityService.hostName
     readonly property string distroId: SystemIdentityService.distroId
-    readonly property int sidePadding: detailLevel <= 1 ? Metrics.lockOuterPadding : Metrics.lockOuterPadding * 2
-    readonly property int topPadding: Metrics.lockOuterPadding
-    readonly property int bottomPadding: detailLevel <= 1 ? Metrics.lockOuterPadding : Metrics.lockOuterPadding * 2
+    readonly property int sidePadding: detailLevel <= 1 ? M3Tokens.lock.outerPadding : M3Tokens.lock.outerPadding * 2
+    readonly property int topPadding: M3Tokens.lock.outerPadding
+    readonly property int bottomPadding: detailLevel <= 1 ? M3Tokens.lock.outerPadding : M3Tokens.lock.outerPadding * 2
     readonly property int promptSize: 45
     readonly property int fetchFontSize: width >= 533 ? 20 : 17
     readonly property int headerFontSize: width >= 533 ? 20 : 17
@@ -49,7 +49,7 @@ Rectangle {
 
     implicitHeight: contentLayout.implicitHeight + topPadding + bottomPadding
     color: Appearance.colors.colLayer2
-    radius: Metrics.lockCardRadius
+    radius: M3Tokens.lock.cardRadius
     clip: true
 
     ColumnLayout {
@@ -72,7 +72,7 @@ Rectangle {
                 Layout.preferredWidth: root.promptSize
                 Layout.preferredHeight: root.promptSize
                 color: Appearance.colors.colPrimary
-                radius: Metrics.lockCardRadiusSmall
+                radius: M3Tokens.lock.cardRadiusSmall
 
                 Text {
                     anchors.centerIn: parent
@@ -242,7 +242,7 @@ Rectangle {
             font.hintingPreference: Font.PreferNoHinting
             color: line.accent
             font.family: Fonts.materialSymbolsOutlined
-            font.pixelSize: NexusStyle.icon.medium
+            font.pixelSize: M3Tokens.size.iconM
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }

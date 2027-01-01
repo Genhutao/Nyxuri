@@ -13,6 +13,14 @@ Item {
     required property var scene
     required property string screenName
     property Item hostItem: root
+    property bool retiring: false
+    // Fullscreen clients can be translucent. Keep the clock, graphs and
+    // handoff state live, but drop the decorative pointer response.
+    readonly property bool previewMotion: M3Motion.travelEnabled && M3Motion.detailActiveFor(root)
+        && !GlobalStates.screenLocked
+        && !(CompositorDriver.fullscreenOutputs || {})[root.screenName]
+        && !(Battery.isLowAndNotCharging && !Battery.isPluggedIn)
+    readonly property bool feedbackAllowed: root.previewMotion && !root.externalCardDragging && !root.screenTransitionActive
     property Item inputSlot0: null
     property Item inputSlot1: null
     property Item inputSlot2: null
@@ -127,6 +135,10 @@ Item {
     }
 
     function updateInputSlots() {
+        // A Repeater can retire the host context one event turn before
+        // Qt deletes the item and drops its queued refresh.
+        if (!root || root.retiring)
+            return;
         root.inputSlot0 = root.inputItemAt(0);
         root.inputSlot1 = root.inputItemAt(1);
         root.inputSlot2 = root.inputItemAt(2);
@@ -349,10 +361,12 @@ Item {
     x: 0
     y: 0
     Component.onCompleted: root.updateInputSlots()
+    Component.onDestruction: root.retiring = true
 
     DesktopCardGridOverlay {
         anchors.fill: parent
         active: root.anyCardDragging || root.externalCardDragging
+        animate: root.previewMotion
         showGuides: PersonalizationConfig.desktopCardGridVisibleWhileDragging
         validDrop: root.validDrop
         highlightRect: root.activeDragRect
@@ -400,6 +414,11 @@ Item {
             property real screenTransitionTargetY: 0
             readonly property bool dragging: cardLoader.item && cardLoader.item.dragging
             readonly property var collisionPreviewPosition: root.collisionPreviewPositions[slot.tileId] || null
+            readonly property var animatedPreview: root.previewMotion && slot.positionInitialized && slot.visible && !slot.dragging
+                ? slot.collisionPreviewPosition : null
+            property var previewTarget: null
+            property point previewFrom
+            property real previewProgress: 1
             readonly property real projectedWallpaperX: slot.layoutWallpaperX + Number(root.scene ? root.scene.animatedOffsetX : 0)
             readonly property real projectedWallpaperY: slot.layoutWallpaperY + Number(root.scene ? root.scene.animatedOffsetY : 0)
             readonly property bool positionReady: slot.active && root.width > 1 && root.height > 1 && cardLoader.item !== null
@@ -457,8 +476,11 @@ Item {
             }
 
             function cancelCardDrag() {
+                if (root.collisionDraggedId !== slot.tileId)
+                    return;
                 root.completeCollisionPreview();
-                SystemCardService.requestDesktopLayout();
+                if (slot.active && slot.visible && !GlobalStates.screenLocked)
+                    SystemCardService.requestDesktopLayout();
             }
 
             function prepareScreenTransition(targetX, targetY) {
@@ -544,12 +566,37 @@ Item {
                     root.handoffReady(slot.tileId);
             }
 
-            x: slot.visualScreenX
-            y: slot.visualScreenY
+            // Only neighbours interpolate. Keep both axes on one interruptible
+            // animation so suppression stops an in-flight slide immediately.
+            onAnimatedPreviewChanged: {
+                const next = slot.animatedPreview;
+                if (next && slot.previewTarget && next.x === slot.previewTarget.x && next.y === slot.previewTarget.y)
+                    return;
+
+                previewSlide.stop();
+                if (!next) {
+                    slot.previewTarget = null;
+                    slot.previewProgress = 1;
+                    return;
+                }
+                slot.previewFrom = Qt.point(slot.x, slot.y);
+                slot.previewTarget = next;
+                if (slot.previewFrom.x !== next.x || slot.previewFrom.y !== next.y)
+                    previewSlide.start();
+                else
+                    slot.previewProgress = 1;
+            }
+            x: slot.previewTarget ? Placement.interpolate(slot.previewFrom.x, slot.previewTarget.x, slot.previewProgress) : slot.visualScreenX
+            y: slot.previewTarget ? Placement.interpolate(slot.previewFrom.y, slot.previewTarget.y, slot.previewProgress) : slot.visualScreenY
+            // The grabbed card stays above neighbours while they make room,
+            // regardless of their order in the catalogue.
+            z: slot.dragging ? 1 : 0
             width: active ? size.width : 0
             height: active ? size.height : 0
             visible: active && !slot.waitingForVisualHandoff
             onActiveChanged: {
+                if (!active)
+                    slot.cancelCardDrag();
                 wallpaperTransition.stop();
                 screenTransition.stop();
                 slot.wallpaperTransitionActive = false;
@@ -587,6 +634,8 @@ Item {
                         tileId: slot.tileId
                         hostItem: root.hostItem
                         placementController: slot
+                        feedbackAllowed: root.feedbackAllowed && !slot.wallpaperTransitionActive
+                            && (!root.anyCardDragging || slot.dragging)
                     }
                 }
             }
@@ -611,20 +660,14 @@ Item {
                 onStopped: slot.finishScreenTransition()
             }
 
-            Behavior on x {
-                enabled: slot.positionInitialized && slot.active && !slot.dragging && slot.collisionPreviewPosition !== null
+            M3.SpatialAnim {
+                id: previewSlide
 
-                M3.SpatialAnim {
-                    speed: M3Motion.normal
-                }
-            }
-
-            Behavior on y {
-                enabled: slot.positionInitialized && slot.active && !slot.dragging && slot.collisionPreviewPosition !== null
-
-                M3.SpatialAnim {
-                    speed: M3Motion.normal
-                }
+                target: slot
+                property: "previewProgress"
+                speed: M3Motion.fast
+                from: 0
+                to: 1
             }
 
             Behavior on layoutWallpaperX {

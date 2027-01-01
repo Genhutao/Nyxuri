@@ -28,6 +28,8 @@ Item {
         ? root.selectionMode
         : (root.isConnected ? "single" : "none")
     readonly property bool useModel: root.model !== undefined && root.model !== null && root.model.length > 0
+    readonly property int _segmentCount: root.useModel ? modelRepeater.count : root._customKids.length
+    readonly property bool _mirrored: (root.useModel ? modelRow : customRow).effectiveLayoutDirection === Qt.RightToLeft
 
     property var _customKids: []
     property var _customHandlers: []
@@ -67,10 +69,65 @@ Item {
     signal itemClicked(int index)
 
     function segmentItemAt(index) {
-        const count = root.useModel ? modelRepeater.count : root._customKids.length;
+        const count = root._segmentCount;
         if (!Number.isInteger(index) || index < 0 || index >= count)
             return null;
         return root.useModel ? modelRepeater.itemAt(index) : root._customKids[index];
+    }
+
+    // The ring exceeds a connected row's 2dp seam. Lift only the focused
+    // segment and restore the previous stacking order on focus loss.
+    readonly property int _focusIndex: {
+        if (root.isConnected) {
+            for (let i = 0; i < root._segmentCount; ++i) {
+                if (root._buttonAt(i)?.activeFocus)
+                    return i;
+            }
+        }
+        return -1;
+    }
+
+    Binding {
+        target: root.segmentItemAt(root._focusIndex)
+        when: !!target
+        property: "z"
+        value: 1
+    }
+
+    on_FocusIndexChanged: {
+        // Cooperate only with a directly owning horizontal fade viewport.
+        // Never scroll the item away from a pointer that has just pressed it.
+        if (root._focusIndex < 0 || root._buttonAt(root._focusIndex)?.pressed)
+            return;
+        const viewport = root.parent?.parent;
+        if (viewport && viewport.contentItem === root.parent && viewport.horizontalOverflow
+                && typeof viewport.revealItem === "function")
+            viewport.revealItem(root.segmentItemAt(root._focusIndex));
+    }
+
+    // Move focus without applying a setting. Space/Enter still activate it.
+    // Unhandled arrows and modifier shortcuts remain available to the host.
+    Keys.priority: Keys.AfterItem
+    Keys.onPressed: event => root._handleSegmentKey(event)
+
+    function _handleSegmentKey(event) {
+        if (root._focusIndex < 0 || event.modifiers !== Qt.NoModifier)
+            return;
+        const key = event.key;
+        if (key !== Qt.Key_Left && key !== Qt.Key_Right && key !== Qt.Key_Home && key !== Qt.Key_End)
+            return;
+        const forward = key === Qt.Key_Home || key === (root._mirrored ? Qt.Key_Left : Qt.Key_Right);
+        const count = root._segmentCount;
+        let index = key === Qt.Key_Home ? -1 : key === Qt.Key_End ? count : root._focusIndex;
+        for (let i = 0; i < count; ++i) {
+            index = (index + (forward ? 1 : -1) + count) % count;
+            const button = root._buttonAt(index);
+            if (button?.visible && button.enabled && button.activeFocusOnTab) {
+                event.accepted = true;
+                button.forceActiveFocus(forward ? Qt.TabFocusReason : Qt.BacktabFocusReason);
+                return;
+            }
+        }
     }
 
     function isItemSelected(idx) {
@@ -114,7 +171,7 @@ Item {
             return M3Tokens.shape.full;
         if (count <= 1)
             return root.connectedOuterRadius;
-        if (side === "left")
+        if ((side === "left") !== root._mirrored)
             return idx === 0 ? root.connectedOuterRadius : root.connectedInnerRadius;
         return idx === count - 1 ? root.connectedOuterRadius : root.connectedInnerRadius;
     }
@@ -140,22 +197,38 @@ Item {
         return -1;
     }
 
+    readonly property real _pressScale: M3Motion.pressScale
+    readonly property int _pressedSegment: root.isConnected || !root._pressScale
+        ? -1 : root._activePressedIndex(root._segmentCount)
+
+    function _buttonAt(index) {
+        const entry = root.segmentItemAt(index);
+        return root.useModel ? entry?.item : entry;
+    }
+
+    function _compressionFor(index, requested) {
+        const button = root._buttonAt(index);
+        if (!button)
+            return 0;
+        const room = button.baseWidth - (button.minimumContentWidth ?? 0);
+        // Leave room for expressive spatial overshoot at the end of a press.
+        return Math.min(requested, Math.max(0, Math.floor(room * 0.9)));
+    }
+
     function _widthDeltaFor(idx, count, baseW) {
-        if (root.isConnected)
+        if (root.isConnected || !root._pressScale)
             return 0;
-        const pIdx = root._activePressedIndex(count);
-        if (pIdx < 0 || count < 2)
+        const pIdx = root._pressedSegment;
+        if (pIdx < 0 || count < 2 || Math.abs(idx - pIdx) > 1)
             return 0;
-        const expandPx = Math.round(Math.max(M3Tokens.dp(40), baseW) * root.expansionRatio);
-        if (idx === pIdx)
-            return expandPx;
-        const hasLeft = pIdx - 1 >= 0;
-        const hasRight = pIdx + 1 < count;
-        if (idx === pIdx - 1)
-            return hasRight ? -expandPx / 2 : -expandPx;
-        if (idx === pIdx + 1)
-            return hasLeft ? -expandPx / 2 : -expandPx;
-        return 0;
+        // Compute from the same pressed button for every segment. Using each
+        // neighbour's own width made mixed-length labels move the whole row.
+        const origin = root._buttonAt(pIdx)?.baseWidth ?? baseW;
+        const expansion = Math.max(0, Math.round(origin * root.expansionRatio * root._pressScale));
+        const share = pIdx > 0 && pIdx + 1 < count ? expansion / 2 : expansion;
+        const left = root._compressionFor(pIdx - 1, share);
+        const right = root._compressionFor(pIdx + 1, share);
+        return idx === pIdx ? left + right : idx < pIdx ? -left : -right;
     }
 
     function _equalSegmentWidth(count) {
@@ -262,9 +335,11 @@ Item {
     onSelectedIndexChanged: root._syncCustomChildren()
     onSelectedIndicesChanged: root._syncCustomChildren()
     onPressedIndexChanged: root._syncCustomChildren()
+    on_PressScaleChanged: root._syncCustomChildren()
+    on_MirroredChanged: root._syncCustomChildren()
     onUseModelChanged: root._rebuildCustomChildren()
 
-    Component.onCompleted: Qt.callLater(() => root._rebuildCustomChildren())
+    Component.onCompleted: Qt.callLater(root._rebuildCustomChildren)
     Component.onDestruction: root._disconnectCustomChildren()
 
     implicitWidth: root.useModel ? modelRow.implicitWidth : customRow.implicitWidth
@@ -363,6 +438,6 @@ Item {
 
         visible: !root.useModel
         spacing: root.groupSpacing
-        onChildrenChanged: Qt.callLater(() => root._rebuildCustomChildren())
+        onChildrenChanged: Qt.callLater(root._rebuildCustomChildren)
     }
 }

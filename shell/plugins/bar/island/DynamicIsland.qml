@@ -77,10 +77,16 @@ Item {
     // already consumes. Only the primary island publishes, otherwise every
     // monitor's island would flash the same pill.
     property bool _osdReady: false
+    property bool _mounted: false
     property real _lastVolume: -1
     property real _lastBrightness: -1
+    readonly property var osdHost: ActionGateway.islandHost
+    readonly property bool osdRetiring: osdHideTimer.retiring
+    readonly property int osdRetreatDuration: osdHideTimer.retreatDuration
 
     readonly property string osdKind: GlobalStates.osdKind
+
+    readonly property bool motionAllowed: BarMotion.detailFor(root)
 
     readonly property bool isAlwaysWinActive: IslandModel.isAlwaysWin(root.activeProvider, root.alwaysWinIds)
     readonly property var displayedProvider: IslandModel.displayedProvider(root.activeProvider, root.forceIdle, root.isAlwaysWinActive)
@@ -93,26 +99,65 @@ Item {
 
     Component.onCompleted: {
         root._lyricsHoldActive = root.lyricsFaceWanted;
-        if (root.isPrimaryScreen) {
-            ActionGateway.registerHost("islandHost", root, "shell.bar");
-            Qt.callLater(function () {
-                // Deferred: the host may be torn down between queue and run
-                // (lane rebuilds recreate the island); a dead instance must
-                // not touch services (probe caught the null conversion).
-                if (ActionGateway.islandHost !== root)
-                    return;
-                root._lastVolume = VolumeService.sinkVolume;
-                root._lastBrightness = BrightnessService.brightnessValue;
-                root._osdReady = true;
-            });
-        }
+        root._mounted = true;
+        if (root.isPrimaryScreen)
+            root.registerHost();
     }
 
     Component.onDestruction: {
+        root._mounted = false;
+        root.releaseHost();
+    }
+
+    function releaseHost(): void {
         if (ActionGateway.unregisterHost("islandHost", root, "shell.bar")) {
             if (GlobalStates.osdKind !== "")
                 GlobalStates.osdKind = "";
         }
+    }
+
+    function registerHost(): void {
+        ActionGateway.registerHost("islandHost", root, "shell.bar");
+        Qt.callLater(root.primeOsd);
+    }
+
+    function primeOsd(): void {
+        // Lane rebuilds can replace or destroy the host before the deferred
+        // priming runs. Only the surviving owner may touch the services.
+        if (ActionGateway.islandHost !== root || !root._mounted)
+            return;
+        root._lastVolume = VolumeService.sinkVolume;
+        root._lastBrightness = BrightnessService.brightnessValue;
+        root._osdReady = true;
+        if (root.osdKind !== "")
+            osdHideTimer.arm();
+    }
+
+    function claimVacancy(): void {
+        if (root._mounted && root.isPrimaryScreen && !root.osdHost)
+            root.registerHost();
+    }
+
+    onIsPrimaryScreenChanged: {
+        if (!root._mounted)
+            return;
+        if (root.isPrimaryScreen)
+            Qt.callLater(root.claimVacancy);
+        else
+            root.releaseHost();
+    }
+
+    // Multiple bars can share a primary screen. A previous host's keyboard
+    // timeout must not clear a later volume event on the current host.
+    onOsdHostChanged: {
+        if (!root._mounted || root.osdHost === root)
+            return;
+        root._osdReady = false;
+        osdHideTimer.stop();
+        osdHideTimer.retiring = false;
+        osdHideTimer.retreatDuration = 0;
+        if (!root.osdHost && root.isPrimaryScreen)
+            Qt.callLater(root.claimVacancy);
     }
 
     function invoke(method) {
@@ -305,25 +350,35 @@ Item {
 
     Connections {
         target: Battery
+        function onHasPercentageChanged() {
+            if (!Battery.hasPercentage && root.batteryAlertKind !== "charging") {
+                batteryAlertTimer.stop();
+                root.batteryAlertActive = false;
+            }
+        }
         function onIsCriticalAndNotChargingChanged() {
-            if (Battery.isCriticalAndNotCharging)
+            if (Battery.isCriticalAndNotCharging && !Battery.isPluggedIn)
                 root.triggerBatteryAlert("critical");
         }
         function onIsLowAndNotChargingChanged() {
-            if (Battery.isLowAndNotCharging && !Battery.isCriticalAndNotCharging)
+            if (Battery.isLowAndNotCharging && !Battery.isCriticalAndNotCharging && !Battery.isPluggedIn)
                 root.triggerBatteryAlert("low");
         }
         function onIsPluggedInChanged() {
-            if (Battery.isPluggedIn)
+            if (Battery.available && Battery.isPluggedIn)
                 root.triggerBatteryAlert("charging");
         }
     }
 
     function batteryStatusText() {
+        if (root.batteryAlertKind === "charging" && !Battery.isCharging)
+            return Battery.isFull ? I18n.tr("Fully charged") : I18n.tr("Plugged in");
         return IslandModel.batteryStatusText(root.batteryAlertKind, text => I18n.tr(text));
     }
 
     function batteryIcon() {
+        if (!Battery.hasPercentage && !Battery.isCharging)
+            return "battery_android_question";
         return IslandModel.batteryIcon(root.batteryAlertKind, Battery.isCharging, Battery.percentage);
     }
 
@@ -335,10 +390,10 @@ Item {
     }
 
     function showOsd(kind) {
-        if (!root._osdReady || !root.isPrimaryScreen)
+        if (!root._osdReady || !root.isPrimaryScreen || root.osdHost !== root)
             return;
+        osdHideTimer.arm();
         GlobalStates.osdKind = kind;
-        osdHideTimer.restart();
     }
 
     function osdBrightnessValue() {
@@ -363,9 +418,33 @@ Item {
 
     Timer {
         id: osdHideTimer
-        interval: 1400
+        readonly property int dwell: 1400
+        property int retreatDuration: 0
+        property bool retiring: false
         repeat: false
-        onTriggered: GlobalStates.osdKind = ""
+
+        // Both phases share the original 1.4 s budget and the same timer.
+        // Capture the duration at the event so a speed change cannot reset
+        // the timeout, and do not shorten the readout at slow speeds.
+        function arm(): void {
+            stop();
+            retiring = false;
+            const fast = M3Motion.effectsSpec(M3Motion.fast).duration;
+            retreatDuration = root.motionAllowed ? Math.min(fast, M3Motion.scaledDuration(fast)) : 0;
+            interval = dwell - retreatDuration;
+            restart();
+        }
+
+        onTriggered: {
+            if (retreatDuration > 0 && !retiring) {
+                retiring = true;
+                interval = retreatDuration;
+                restart();
+                return;
+            }
+            retiring = false;
+            GlobalStates.osdKind = "";
+        }
     }
 
     Connections {
@@ -405,10 +484,8 @@ Item {
         target: KeyboardIndicators
 
         function onPopupSequenceChanged() {
-            if (!root.isPrimaryScreen || !KeyboardIndicators.popupActive)
-                return;
-            GlobalStates.osdKind = "keyboard";
-            osdHideTimer.restart();
+            if (KeyboardIndicators.popupActive)
+                root.showOsd("keyboard");
         }
     }
 
@@ -521,15 +598,36 @@ Item {
     implicitHeight: root.vertical ? root.railPillLength : root.pillHeight
     implicitWidth: root.vertical ? root.railCrossSize : root.providerWidth(root.displayedProvider) + root.detachedBadgeExtent * 2
 
+    // Disabling a Behavior in Qt leaves its current animation running.
+    // Apply its endpoint once, then restore the original measurement binding.
+    // This also works for a rail flipping into a row mid-transition.
+    Binding {
+        id: snapSize
+        when: false
+        restoreMode: Binding.RestoreBinding
+    }
+
+    function settleSize(behavior): void {
+        if (behavior.enabled || !behavior.animation?.running)
+            return;
+        snapSize.target = behavior.targetProperty.object;
+        snapSize.property = behavior.targetProperty.name;
+        snapSize.value = behavior.targetValue;
+        snapSize.when = true;
+        snapSize.when = false;
+    }
+
     Behavior on implicitWidth {
-        enabled: !root.vertical
+        enabled: !root.vertical && root.motionAllowed && M3Motion.travelEnabled
+        onEnabledChanged: root.settleSize(this)
         M3.SpatialAnim {
             speed: M3Motion.normal
         }
     }
 
     Behavior on implicitHeight {
-        enabled: root.vertical
+        enabled: root.vertical && root.motionAllowed && M3Motion.travelEnabled
+        onEnabledChanged: root.settleSize(this)
         M3.SpatialAnim {
             speed: M3Motion.normal
         }
@@ -553,14 +651,16 @@ Item {
         clip: true
 
         Behavior on width {
-            enabled: !root.vertical
+            enabled: !root.vertical && root.motionAllowed && M3Motion.travelEnabled
+            onEnabledChanged: root.settleSize(this)
             M3.SpatialAnim {
                 speed: M3Motion.normal
             }
         }
 
         Behavior on height {
-            enabled: root.vertical
+            enabled: root.vertical && root.motionAllowed && M3Motion.travelEnabled
+            onEnabledChanged: root.settleSize(this)
             M3.SpatialAnim {
                 speed: M3Motion.normal
             }
@@ -615,9 +715,14 @@ Item {
             onTriggered: idleToggleWheelHandler.coolingDown = false
         }
 
-        Loader {
+        IslandFaceLoader {
             id: contentLoader
             anchors.fill: parent
+            vertical: root.vertical
+            motionAllowed: root.motionAllowed
+            faceKey: root.activeContentId === "osd" ? "osd/" + root.osdKind : root.activeContentId
+            retiring: root.activeContentId === "osd" && (root.osdHost?.osdRetiring ?? false)
+            retreatDuration: root.osdHost?.osdRetreatDuration ?? 0
             sourceComponent: root.displayedProvider?.component ?? idleComponent
         }
 
@@ -680,14 +785,14 @@ Item {
                         Layout.alignment: Qt.AlignHCenter
                         text: root.batteryIcon()
                         fill: 1
-                        iconSize: Appearance.sizes.barUtilIconSize * BarScale.iconFor(root.widgetBar)
+                        iconSize: Appearance.sizes.barUtilIconSize * BarScale.iconFor(root.widgetBar, root.widgetEntry)
                         color: root.batteryAlertColor()
                     }
 
                     StyledText {
                         Layout.alignment: Qt.AlignHCenter
-                        text: `${Math.round(Battery.percentage * 100)}`
-                        font.pixelSize: NexusStyle.font.bodySmall * BarScale.fontFor(root.widgetBar)
+                        text: Battery.percentageLabel
+                        font.pixelSize: M3Tokens.type.baseline.bodySmall.size * BarScale.fontFor(root.widgetBar, root.widgetEntry)
                         font.features: {
                             "tnum": 1
                         }
@@ -707,7 +812,7 @@ Item {
                     StyledText {
                         Layout.alignment: Qt.AlignVCenter
                         text: root.batteryStatusText()
-                        font.pixelSize: NexusStyle.font.bodyMedium * BarScale.fontFor(root.widgetBar)
+                        font.pixelSize: M3Tokens.type.baseline.bodyMedium.size * BarScale.fontFor(root.widgetBar, root.widgetEntry)
                         font.weight: Font.DemiBold
                         color: root.batteryAlertColor()
                     }
@@ -720,14 +825,14 @@ Item {
                         Layout.alignment: Qt.AlignVCenter
                         text: root.batteryIcon()
                         fill: 1
-                        iconSize: Appearance.sizes.barUtilIconSize * BarScale.iconFor(root.widgetBar)
+                        iconSize: Appearance.sizes.barUtilIconSize * BarScale.iconFor(root.widgetBar, root.widgetEntry)
                         color: root.batteryAlertColor()
                     }
 
                     StyledText {
                         Layout.alignment: Qt.AlignVCenter
-                        text: `${Math.round(Battery.percentage * 100)}`
-                        font.pixelSize: NexusStyle.font.bodyMedium * BarScale.fontFor(root.widgetBar)
+                        text: Battery.percentageLabel
+                        font.pixelSize: M3Tokens.type.baseline.bodyMedium.size * BarScale.fontFor(root.widgetBar, root.widgetEntry)
                         font.features: {
                             "tnum": 1
                         }
@@ -762,7 +867,7 @@ Item {
                     color: root.isMaterial ? Appearance.colors.colPrimary : Appearance.colors.colLayer0
                     colSymbol: root.isMaterial ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer0
                     text: root.iconForProviderId(badgeItem.modelData.id)
-                    iconSize: Appearance.sizes.barUtilIconSize * BarScale.iconFor(root.widgetBar)
+                    iconSize: Appearance.sizes.barUtilIconSize * BarScale.iconFor(root.widgetBar, root.widgetEntry)
                     fill: 1
                     padding: 4
                 }

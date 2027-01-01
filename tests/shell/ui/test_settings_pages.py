@@ -196,11 +196,15 @@ class TestThemePageRebuild(unittest.TestCase):
 
     def test_direct_navigation_loads_only_the_requested_controls(self):
         source = _read("ThemePage.qml")
-        for tab in ("styles", "colors", "surfaces", "desktop"):
+        for tab in ("styles", "spatial", "colors", "surfaces", "desktop"):
             self.assertIn(f'active: root._ready && root.activeTab === "{tab}"', source)
         self.assertIn('if (desktopTab.active) IconThemeService.ensureAvailableThemes()', source)
         self.assertIn('Qt.callLater(root.revealTab)', source)
-        self.assertIn('!M3Motion.reducedMotion', source)
+        self.assertIn("M3Motion.detailActiveFor(themeCard)", source)
+        self.assertIn("M3Motion.pressScale > 0", source)
+        wave = _read("MiniMaterialWaveLine.qml")
+        self.assertIn("running: root.flowing && M3Motion.detailActiveFor(root)", wave)
+        self.assertNotIn("Animation.Infinite", wave)
 
     def test_window_contract_surface_survives(self):
         source = _read("ThemePage.qml")

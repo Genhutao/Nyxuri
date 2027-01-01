@@ -74,7 +74,7 @@ Item {
     property real animatedSecondary: stack.secondary
 
     Behavior on animatedPrimary {
-        enabled: root.contentOperational && root.revealProgress >= 0.99 && M3Motion.activeFor(root)
+        enabled: root.contentOperational && revealController.settled && M3Motion.travelEnabled && M3Motion.activeFor(root)
         M3.SpatialAnim {
             speed: M3Motion.fast
             schemeOverride: "standard"
@@ -82,7 +82,7 @@ Item {
     }
 
     Behavior on animatedSecondary {
-        enabled: root.contentOperational && root.revealProgress >= 0.99 && M3Motion.activeFor(root)
+        enabled: root.contentOperational && revealController.settled && M3Motion.travelEnabled && M3Motion.activeFor(root)
         M3.SpatialAnim {
             speed: M3Motion.fast
             schemeOverride: "standard"
@@ -203,10 +203,24 @@ Item {
     }
 
     readonly property real cardX: root.onLeft ? root.leftClearance : root.width - root.rightClearance - root.sidebarWidth
+    readonly property bool animateBlur: PersonalizationConfig.shellBlurEnabled && PersonalizationConfig.sidebarBlurEnabled
+
+    SidebarGrip {
+        id: grip
+
+        sheet: root.primaryHeight > 0 ? primarySurface : secondarySurface
+        onLeft: root.onLeft
+        presented: root.panelPresented
+        operational: root.contentOperational
+        exposure: revealController.visualOpacity
+        onDismissRequested: WidgetState.setSidebarOpen(root.roleId, false)
+    }
 
     // 1. Detached Primary Quick Settings card (top)
     FloatingCardSurface {
         id: primarySurface
+        presentDepth: root.panelPresented && revealController.open
+        pull: grip.fraction
 
         active: root.panelPresented
         enabled: root.contentOperational
@@ -216,10 +230,11 @@ Item {
         onLeft: root.onLeft
         slideFromBelow: root.bottomInset > 0
         revealProgress: root.revealProgress
-        spatialProgress: revealController.spatialProgress
-        effectsProgress: revealController.effectsProgress
+        spatialProgress: revealController.visualProgress
+        effectsProgress: revealController.visualOpacity * grip.strength
+        defocusEnabled: root.animateBlur
         uiScale: root.uiScale
-        x: root.cardX
+        x: root.cardX + grip.offset
         y: root.primaryTopY
         width: root.sidebarWidth
         height: root.primaryHeight
@@ -237,6 +252,8 @@ Item {
     // 2. Detached Subview card (opened between primarySurface and mediaSurface)
     FloatingCardSurface {
         id: secondarySurface
+        presentDepth: active && revealController.open
+        pull: grip.fraction
 
         active: root.panelPresented && root.hasSubView && root.secondaryHeight > 0
         enabled: root.contentOperational
@@ -250,10 +267,12 @@ Item {
         onLeft: root.onLeft
         slideFromBelow: root.bottomInset > 0
         revealProgress: root.revealProgress
-        spatialProgress: revealController.spatialProgress
-        effectsProgress: revealController.effectsProgress
+        spatialProgress: revealController.visualProgress
+        effectsProgress: revealController.visualOpacity * grip.strength
+        staggerIndex: root.primaryHeight > 0 ? 1 : 0
+        defocusEnabled: root.animateBlur
         uiScale: root.uiScale
-        x: root.cardX
+        x: root.cardX + grip.offset
         y: root.secondaryTopY
         width: root.sidebarWidth
         height: root.secondaryHeight
@@ -272,19 +291,23 @@ Item {
     FloatingCardSurface {
         id: mediaSurface
 
+        presentDepth: active && revealController.open
+        pull: grip.fraction
         active: root.panelPresented && !!root.mediaCard
         enabled: root.contentOperational
         cardRadius: M3Tokens.shape.extraLarge
         onLeft: root.onLeft
         slideFromBelow: root.bottomInset > 0
         revealProgress: root.revealProgress
-        spatialProgress: revealController.spatialProgress
-        effectsProgress: revealController.effectsProgress
+        spatialProgress: revealController.visualProgress
+        effectsProgress: revealController.visualOpacity * grip.strength
+        staggerIndex: root.hasSubView ? 2 : 1
+        defocusEnabled: root.animateBlur && !!root.mediaCard && !root.mediaCard.hasReadyArt
         uiScale: root.uiScale
         borderWidth: mediaCard && mediaCard.hasReadyArt ? 0 : 1
         blurEnabled: !(mediaCard && mediaCard.hasReadyArt)
         surfaceColor: mediaCard && mediaCard.hasReadyArt ? "transparent" : root.panelColor
-        x: root.cardX
+        x: root.cardX + grip.offset
         y: root.mediaTopY
         width: root.sidebarWidth
         height: root.mediaHeight

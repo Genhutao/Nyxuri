@@ -67,6 +67,7 @@ Variants {
         property int analysisGeneration: 0
         property string requestedAnalysisKey: ""
         property bool layoutScheduled: false
+        property bool promotionPending: false
         property string layoutRequestReason: ""
         property string layoutPriorityId: ""
         readonly property string analysisRequestKey: "desktop-cards:" + String(modelData.name)
@@ -98,12 +99,23 @@ Variants {
                 return;
 
             window.layoutScheduled = true;
-            Qt.callLater(function () {
-                window.layoutScheduled = false;
-                const requestReason = window.layoutRequestReason;
-                window.layoutRequestReason = "";
-                window.reconcileDesktopLayout(requestReason);
-            });
+            Qt.callLater(window.flushDesktopLayout);
+        }
+
+        function flushDesktopLayout() {
+            if (!window || !window.layoutScheduled)
+                return;
+            window.layoutScheduled = false;
+            const reason = window.layoutRequestReason;
+            window.layoutRequestReason = "";
+            // Global mode changes originate in SystemCardService.state. Wait
+            // for that binding and any canceled drag to finish before writing
+            // screen coordinates back to the same service.
+            if (window.promotionPending && !cardCanvas.anyCardDragging && !SystemCardDragSession.visualHandoffPending) {
+                window.promotionPending = false;
+                cardCanvas.promoteCardsToScreen();
+            }
+            window.reconcileDesktopLayout(reason);
         }
 
         function layoutBlocked() {
@@ -245,12 +257,11 @@ Variants {
             const oldMode = window.lastLayoutMode;
             const wasWallpaper = SystemCardService.isWallpaperLayoutMode(oldMode);
             const isWallpaper = SystemCardService.isWallpaperLayoutMode(window.layoutMode);
-            if (SystemCardService.isFreeLayoutMode(window.layoutMode)) {
+            const isFree = SystemCardService.isFreeLayoutMode(window.layoutMode);
+            window.promotionPending = isFree || SystemCardService.isScreenLayoutMode(window.layoutMode);
+            if (isFree) {
                 window.analysis = null;
                 window.requestedAnalysisKey = "";
-                cardCanvas.promoteCardsToScreen();
-            } else if (SystemCardService.isScreenLayoutMode(window.layoutMode)) {
-                cardCanvas.promoteCardsToScreen();
             } else if (isWallpaper) {
                 if (!wasWallpaper) {
                     window.analysis = null;
@@ -264,15 +275,13 @@ Variants {
             if (ActionGateway.sceneHost && ActionGateway.sceneHost.sceneFor)
                 ActionGateway.sceneHost.sceneFor(window.screenKey);
             DesktopPresentationService.registerHost(window.screenKey, viewport);
-            Qt.callLater(function () {
-                window.lastLayoutMode = window.layoutMode;
-                if (SystemCardService.isFreeLayoutMode(window.layoutMode) || SystemCardService.isScreenLayoutMode(window.layoutMode))
-                    cardCanvas.promoteCardsToScreen();
-
-                window.scheduleDesktopLayout("host-ready");
-            });
+            window.lastLayoutMode = window.layoutMode;
+            window.promotionPending = SystemCardService.isFreeLayoutMode(window.layoutMode)
+                || SystemCardService.isScreenLayoutMode(window.layoutMode);
+            window.scheduleDesktopLayout("host-ready");
         }
         Component.onDestruction: {
+            window.layoutScheduled = false;
             wallpaperAnalyzer.release(window.analysisRequestKey);
             DesktopPresentationService.unregisterHost(window.screenKey, viewport);
         }

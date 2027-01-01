@@ -1,7 +1,10 @@
 .pragma library
 
 function normalizePath(path, homeDir) {
-    let value = String(path || "").trim();
+    let value = String(path || "");
+    // A trailing space can distinguish two real file names on Linux.
+    if (!value.startsWith("/"))
+        value = value.trim();
     if (value.startsWith("file://")) {
         try {
             value = decodeURIComponent(value.substring(7));
@@ -33,6 +36,14 @@ function encodeFileUrl(path, homeDir) {
     if (normalized === "")
         return "";
     return "file://" + normalized.split("/").map(segment => encodeURIComponent(segment)).join("/");
+}
+
+// Some Qt Labs models turn the local path back into a URL. Only their
+// directory input needs the extra quoting. Thumbnails and accepted paths
+// must continue to use the original single URL / local path respectively.
+function folderModelUrl(path, homeDir, reparsesPath) {
+    const url = encodeFileUrl(path, homeDir);
+    return reparsesPath ? url.replace(/%(23|25|3F)/gi, "%25$1") : url;
 }
 
 function breadcrumbModel(path, homeDir) {

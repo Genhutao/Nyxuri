@@ -22,6 +22,15 @@ Item {
     property color contentColor: Appearance.colors.colOnPrimaryContainer
     readonly property real targetLevel: root.valueAvailable ? Math.max(0, Math.min(1, root.level)) : 0
     property real animatedLevel: targetLevel
+    readonly property bool useEffects: GraphicsInfo.api !== GraphicsInfo.Software
+    readonly property bool animateFill: valueAvailable && M3Motion.detailActiveFor(root)
+    readonly property real displayLevel: animateFill ? Math.max(0, Math.min(1, animatedLevel)) : targetLevel
+    // Check both sides of the waterline once per palette, not on every frame.
+    readonly property color mixedLiquid: Qt.alpha(Appearance.mix(liquidColor, shapeColor, liquidColor.a), 1)
+    readonly property color ink: ColorUtils.meetsWcagAA(contentColor, mixedLiquid)
+        ? ColorUtils.ensureReadable(contentColor, shapeColor)
+        : ColorUtils.ensureReadable(contentColor, shapeColor, 7)
+    readonly property color visibleLiquid: ColorUtils.readableAccentInk(mixedLiquid, ink, 4.5, shapeColor)
     readonly property string metricFontFamily: Fonts.expressive
     readonly property var metricFontAxes: Fonts.bundledFamilyAvailable && Fonts.expressive === Fonts.bundledFamilyName ? ({
             "ROND": 25,
@@ -31,6 +40,7 @@ Item {
     Accessible.name: root.accessibilityName
 
     Behavior on animatedLevel {
+        enabled: root.animateFill
         M3.SpatialAnim {
             speed: M3Motion.slow
             schemeOverride: "standard"
@@ -57,12 +67,31 @@ Item {
             shape: root.shapeId
             color: "white"
             visible: false
-            layer.enabled: true
+            layer.enabled: root.useEffects
+        }
+
+        // The software scene graph cannot apply shader masks. Reveal the
+        // same silhouette from below, keeping the value readable at rest.
+        Item {
+            visible: !root.useEffects && root.displayLevel > 0
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: parent.height * root.displayLevel
+            clip: true
+
+            MaterialShape {
+                anchors.bottom: parent.bottom
+                width: shapeFrame.width
+                height: shapeFrame.height
+                shape: root.shapeId
+                color: root.visibleLiquid
+            }
         }
 
         Item {
             anchors.fill: parent
-            layer.enabled: true
+            visible: root.useEffects
+            layer.enabled: root.useEffects
             layer.effect: OpacityMask {
                 maskSource: vesselMask
             }
@@ -75,15 +104,15 @@ Item {
                     right: parent.right
                     bottom: parent.bottom
                 }
-                height: Math.min(parent.height + 8, parent.height * root.animatedLevel + 8)
-                visible: root.animatedLevel > 0
+                height: Math.min(parent.height + 8, parent.height * root.displayLevel + 8)
+                visible: root.displayLevel > 0
                 preferredRendererType: Shape.CurveRenderer
 
                 ShapePath {
                     id: liquidPath
 
                     strokeWidth: 0
-                    fillColor: root.liquidColor
+                    fillColor: root.visibleLiquid
                     startX: 0
                     startY: 4
 
@@ -110,9 +139,9 @@ Item {
         ColumnLayout {
             anchors {
                 fill: parent
-                margins: Appearance.spacing.small
+                margins: Math.min(M3Tokens.spacing.small, shapeFrame.width * 0.07)
             }
-            spacing: -3
+            spacing: 0
 
             Item {
                 Layout.fillHeight: true
@@ -120,21 +149,28 @@ Item {
 
             MaterialSymbol {
                 Layout.alignment: Qt.AlignHCenter
+                Layout.preferredWidth: renderedIconSize
+                Layout.preferredHeight: renderedIconSize
                 text: root.iconName
-                color: root.contentColor
-                iconSize: NexusStyle.font.headlineSmall + 4
+                color: root.ink
+                iconSize: Math.min(M3Tokens.dp(28), shapeFrame.width * 0.2)
                 fill: 1
             }
 
             Text {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.preferredHeight: Math.min(shapeFrame.height * 0.33, M3Tokens.scaledSize(38))
+                fontSizeMode: Text.Fit
+                minimumPixelSize: 10
+                verticalAlignment: Text.AlignVCenter
                 text: root.valueText
-                color: root.contentColor
+                color: root.ink
                 renderType: Fonts.renderType
                 font.hintingPreference: Fonts.hintingPreference
                 font {
                     family: root.metricFontFamily
-                    pixelSize: NexusStyle.font.headlineMedium
+                    pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.headlineMedium.size)
                     weight: Font.DemiBold
                     variableAxes: root.metricFontAxes
                 }
@@ -144,12 +180,17 @@ Item {
 
             Text {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.preferredHeight: Math.min(shapeFrame.height * 0.18, M3Tokens.scaledSize(17))
+                fontSizeMode: Text.Fit
+                minimumPixelSize: 10
+                verticalAlignment: Text.AlignVCenter
                 text: root.supportingText
                 renderType: Fonts.renderType
                 font.hintingPreference: Fonts.hintingPreference
-                color: root.contentColor
+                color: root.ink
                 font.family: Fonts.expressive
-                font.pixelSize: NexusStyle.font.labelSmall
+                font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.labelSmall.size)
                 font.weight: Font.DemiBold
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideMiddle

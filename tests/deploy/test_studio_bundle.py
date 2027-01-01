@@ -8,6 +8,7 @@ import unittest
 import zipfile
 
 from nyxuri.deploy import profiles
+from tests.shell._config_js import _module
 from tests.utils import TempEnv
 
 
@@ -135,22 +136,350 @@ _PROBE = r"""
 
 @unittest.skipUnless(shutil.which("node"), "requires the optional Node test runner")
 class StudioBundleTest(unittest.TestCase):
-    def test_desktop_zip_roundtrip_and_invalid_inputs(self):
-        env = self.enterContext(TempEnv())
+    def run_studio(self, env, probe, *, setup=""):
         target = env.home / "studio.html"
         profiles.write_studio(target)
         page = target.read_text(encoding="utf-8")
         data = page.split('type="application/json">', 1)[1].split("</script>", 1)[0]
         (env.home / "bundle.json").write_text(data, encoding="utf-8")
         script = page.split("<script>", 1)[1].split("</script>", 1)[0].strip()
-        boot = "restore();save();render();"
+        boot = "startStudio();"
         self.assertTrue(script.endswith(boot))
-        source = _PRELUDE + script.removesuffix(boot) + _PROBE
+        source = _PRELUDE + setup + script.removesuffix(boot) + probe
         (env.home / "roundtrip.cjs").write_text(source, encoding="utf-8")
         result = subprocess.run(["node", "roundtrip.cjs"], cwd=env.home, capture_output=True, timeout=40)
         self.assertEqual(result.args, ["node", "roundtrip.cjs"])
         self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
-        for style in json.loads(data)["styles"]:
+        return json.loads(data)
+
+    def test_spatial_surface_is_lazy_shared_and_disposable(self):
+        env = self.enterContext(TempEnv())
+        self.run_studio(env, r"""
+const requests=[], shaders=[], draws=[], blits=[];
+let enabled=false, lost=false, disposed=0, uniform;
+const gpu=new Proxy({
+  getProgramParameter:()=>true,
+  shaderSource:(_,src)=>shaders.push(src),
+  bufferSubData:(_,offset,data)=>{ uniform=data.slice(); },
+  drawElements:(_,count)=>draws.push(count),
+  getExtension:key=>key==="WEBGL_lose_context"?{loseContext(){ disposed++; }}:null,
+  getError:()=>0,NO_ERROR:0,isContextLost:()=>lost,
+}, {get:(obj,key)=>obj[key]??(()=>({}))});
+document.createElement=tag=>({
+  getContext(type,options){ requests.push([tag,type,options]);return enabled?gpu:null; }
+});
+const ctx={canvas:{width:1024,height:1024},drawImage:(...args)=>blits.push(args)};
+const scene=createSpatialScene();
+const plan=scene.prepare(512,512,{
+  kind:2,spin:10,yaw:35,pitch:15,zoom:1,perspective:.8,depth:1,
+  objectFocus:1,controlsFocus:0,dockFocus:0,
+  colors:tones[state.prefs.scene][state.prefs.scheme].dark
+});
+const fallback=createSpatialVolume();
+assert.equal(requests.length,0);
+assert.equal(fallback.draw(ctx,plan),false);
+assert.equal(fallback.draw(ctx,plan),false);
+assert.deepEqual(requests,[["canvas","webgl2",{
+  alpha:true,antialias:true,depth:true,failIfMajorPerformanceCaveat:true
+}]]);
+fallback.dispose();
+enabled=true;
+const volume=createSpatialVolume();
+assert.equal(volume.draw(ctx,plan),true);
+assert.equal(volume.draw(ctx,plan),true);
+assert.equal(requests.length,2);
+assert.equal(shaders.length,2);
+assert.ok(shaders.every(src=>src.startsWith("#version 300 es") && !src.includes("binding =")));
+assert.ok(shaders[0].includes("sampleRing") && shaders[1].includes("fragColor"));
+assert.deepEqual(draws,[144*32*6,144*32*6]);
+assert.equal(blits[0][0],blits[1][0]);
+assert.equal(uniform.length,48);
+assert.equal(uniform[17],2);
+assert.deepEqual(uniform.slice(24,32),new Float32Array([
+  ...plan.mark.center,plan.mark.size,plan.mark.yaw,plan.mark.pitch,plan.mark.roll,.8
+]));
+volume.dispose();
+assert.equal(volume.draw(ctx,plan),false);
+assert.equal(disposed,1);
+const restored=createSpatialVolume();
+assert.equal(restored.draw(ctx,plan),true);
+lost=true;
+assert.equal(restored.draw(ctx,plan),false);
+assert.equal(blits.length,3);
+""")
+
+    def test_page_turn_keeps_only_the_latest_route_and_honours_early_input(self):
+        env = self.enterContext(TempEnv())
+        self.run_studio(env, r"""
+const window={scrollTo(){},addEventListener(){},scrollY:0};
+const getComputedStyle=()=>({position:"static"});
+const variables=new Map(), turns=[], painted=[], listeners={};
+let deadline;
+const setTimeout=fn=>{deadline=fn;return 1};
+const clearTimeout=()=>{deadline=null};
+document.documentElement={dataset:{},style:{
+  setProperty:(k,v)=>variables.set(k,v),removeProperty:k=>variables.delete(k)
+}};
+document.querySelector=s=>s==="header"?{offsetHeight:80}:null;
+document.addEventListener=(name,fn,opts)=>{listeners[name]={fn,signal:opts.signal}};
+document.startViewTransition=apply=>{
+  let done;
+  const finished=new Promise(resolve=>{done=resolve});
+  turns.push({apply,done});
+  return {ready:Promise.resolve(),finished,skipTransition:done};
+};
+ui=makeSkin("atelier","light");
+render=()=>painted.push(page);
+navigate("store",true);
+navigate("library",true);
+turns[0].apply(); // A skipped transition still runs its update callback.
+assert.deepEqual(painted,[]);
+assert.equal(document.documentElement.dataset.turn,"pages");
+const {fn,signal}=listeners.keydown;
+fn({type:"keydown",key:"/",target:{closest:()=>true}});
+assert.equal(page,"library"); // Ready for the search handler in the same task.
+assert.equal(signal.aborted,true);
+turns[1].apply();
+assert.deepEqual(painted,["library"]);
+assert.equal(variables.size,0);
+assert.equal(document.documentElement.dataset.turn,undefined);
+navigate("store",true);
+navigate("keys");
+turns[2].apply();
+assert.deepEqual(painted,["library","keys"]);
+for (const values of [{shellSpatialView:"flat"},{shellDetailMotion:"off"},
+                      {shellTravelScale:0},{shellSpatialDepth:0}]) {
+  state.prefs={...defaults};
+  writeSpatial(state.prefs,values);
+  navigate("home",true);
+  navigate("keys",true);
+}
+state.prefs={...defaults,reduce:true};
+navigate("store",true);
+state.prefs.reduce=false;
+ui.reduced=true;
+navigate("library",true);
+assert.equal(turns.length,3);
+assert.equal(page,"library");
+assert.equal(variables.size,0);
+ui.reduced=false;
+navigate("store",true);
+deadline(); // The compositor never supplies its first frame.
+assert.equal(page,"store");
+assert.equal(document.documentElement.dataset.turn,undefined);
+assert.equal(variables.size,0);
+const count=painted.length;
+turns[3].apply();
+assert.equal(painted.length,count);
+""")
+
+    def test_local_motion_deep_link_mounts_before_lift(self):
+        env = self.enterContext(TempEnv())
+        self.run_studio(env, r"""
+let changeHash;
+const window={scrollTo() {},addEventListener(name,callback) {
+  assert.equal(name,"hashchange");changeHash=callback;
+}};
+const events=[];
+assert.equal(host.active,false);
+assert.equal(typeof spatialUI.previewMotion,"function");
+assert.equal(typeof spatialUI.overview,"function");
+render=()=>events.push(page);
+spatialUI.previewMotion=()=>events.push("lift");
+spatialUI.overview=()=>events.push("overview");
+for (const [hash,expected] of [
+    ["",["home"]],["#spatial",["spatial"]],["#motion",["spatial","lift"]],
+    ["#motion/extra",["home"]],["#apps",["home"]]]) {
+  page="home";
+  globalThis.location={hash};
+  const before=clone(state);
+  startStudio();
+  assert.deepEqual(events.splice(0),expected);
+  assert.deepEqual(state,before);
+}
+const go=hash=>{ globalThis.location.hash=hash;changeHash(); };
+document.querySelector=()=>null;
+go("#motion");
+assert.deepEqual(events.splice(0),["spatial","lift"]);
+go("#spatial");
+assert.deepEqual(events.splice(0),["spatial","overview"]);
+go("#apps");
+document.fullscreenElement={};
+go("#motion");
+document.fullscreenElement=null;
+document.querySelector=()=>({open:true});
+go("#spatial");
+assert.deepEqual(events,[]);
+""")
+
+    def test_embedded_motion_uses_ready_message_without_changing_document(self):
+        env = self.enterContext(TempEnv())
+        self.run_studio(env, setup=r"""
+let receive;
+globalThis.location={origin:"https://nyxuri.invalid",hash:"#motion"};
+globalThis.chrome={webview:{
+  addEventListener(name,callback){ assert.equal(name,"message");receive=callback; },
+  postMessage(){ assert.fail("Opening a preview must not request a native action"); }
+}};
+""", probe=r"""
+const window={scrollTo() {}};
+const events=[];
+assert.equal(host.active,true);
+render=()=>events.push(page);
+spatialUI.previewMotion=()=>events.push("lift");
+startStudio();
+assert.deepEqual(events.splice(0),["store"]);
+const ready=page=>receive({data:{type:"ready",page,portable:true}});
+ready("motion");
+assert.deepEqual(events.splice(0),["spatial","lift"]);
+ready("spatial");
+assert.deepEqual(events.splice(0),["spatial"]);
+ready("motion?target=example");
+assert.deepEqual(events,[]);
+assert.equal(globalThis.location.hash,"#motion");
+assert.equal(appData.portable,true);
+""")
+
+    def test_spatial_clipboard_matches_linux_schema(self):
+        env = self.enterContext(TempEnv())
+        self.run_studio(env, (
+            _module("SidebarPolicy", "commons/SidebarPolicy.js", "configTargets, normalizeSide, roles")
+            + _module("Languages", "commons/i18n/Languages.js", "SOURCE_LANGUAGE, normalizeLanguage")
+            + _module("Defs", "services/config/SchemaDefs.js", "SCHEMA")
+            + _module("ConfigSchema", "services/config/ConfigSchema.js", "normalizeLeaf, isPlainObject")
+            + _module("Spatial", "plugins/settings/SpatialValues.js", "defaults, parse, serialize")
+        ) + r"""
+const schema=Defs.SCHEMA, factory=Spatial.defaults(schema);
+assert.deepEqual(spatialValues(state.prefs),factory);
+assert.equal(Object.keys(factory).length,10);
+for (const key of Object.keys(factory)) {
+  const spec=schema.effects[key];
+  const good=spec.type==="enum"?spec.values:[spec.min, spec.max, (spec.min+spec.max)/2];
+  for (const v of good) {
+    const expected={...factory,[key]:v};
+    assert.equal(serializeSpatial(expected),Spatial.serialize(expected,schema));
+    assert.deepEqual(Spatial.parse(serializeSpatial(expected),schema),expected);
+    assert.deepEqual(parseSpatial(Spatial.serialize(expected,schema)),expected);
+  }
+  const bad=spec.type==="enum"?["toString",1]:[spec.min-.01,spec.max+.01,"1",Infinity,NaN];
+  for (const v of [...bad,false,null,{},[]]) {
+    assert.equal(serializeSpatial({...factory,[key]:v}),"");
+    assert.equal(parseSpatial(JSON.stringify({[key]:v})),null);
+    assert.equal(writeSpatial(state.prefs,{[key]:v}),false);
+  }
+}
+assert.deepEqual(state.prefs,defaults);
+assert.equal(parseSpatial('{"shellTravelScale":-0}').shellTravelScale,0);
+for (const number of ["1e-324","-1E-500",".5","1.","1.e-3"]) {
+  assert.equal(parseSpatial('{"shellTravelScale":'+number+'}'),null);
+}
+assert.equal(parseSpatial('{"shellTravelScale":1e-3}').shellTravelScale,.001);
+const base={...factory,shellShakeScale:.25,shellSpatialView:"flat"};
+for (const text of ['{"shellDefocusScale":0}','{"effects":{"shellDefocusScale":0}}',
+    '{"version":1,"format":"nyxuri.spatial","minor":1,"effects":{"shellDefocusScale":0,"shellSpatialNew":"1e-324"}}',
+    '{"version":1,"format":"nyxuri.spatial","minor":2,"effects":{"shellDefocusScale":0,"shellSpatialFuture":1}}']) {
+  assert.deepEqual(parseSpatial(text,base),{...base,shellDefocusScale:0});
+  assert.deepEqual(parseSpatial(text,base),Spatial.parse(text,schema,base));
+}
+for (const text of ["",null,"[]","{}",'{"shellReducedMotion":true}',
+    '{"shellShakeScale":1,"shellShakeSc\\u0061le":0}',
+    '{"shellShakeScale":0,"__proto__":{"polluted":true}}',
+    '{"shellPressScale":0,"constructor":123}'," ".repeat(4097)+serializeSpatial(base),
+    '{"version":2,"format":"nyxuri.spatial","effects":{"shellPressScale":0}}',
+    '{"version":1,"format":"nyxuri.spatial","minor":1,"effects":{"shellSpatialMore":{},"shellPressScale":0}}']) {
+  assert.equal(parseSpatial(text,base),null);
+}
+assert.equal({}.polluted,undefined);
+""")
+
+    def test_spatial_project_undo_restore_and_zip_toml_integrity(self):
+        env = self.enterContext(TempEnv())
+        self.run_studio(env, _module("Toml", "commons/Toml.js", "parse") + r"""
+(async () => {
+  // Exercise the real update/history and draft code without a browser profile.
+  const memory=new Map();
+  Object.defineProperty(globalThis,"localStorage",{value:{
+    getItem:key=>memory.get(key)??null, setItem:(key,value)=>memory.set(key,value)
+  }});
+  render=()=>{};
+  state.prefs.reduce=true;
+  const original=clone(state), baseline=preferences(original.prefs);
+  const controls={
+    shellDetailMotion:"expressive",shellTravelScale:1e-7,shellPressScale:1.5,shellStaggerScale:.875,
+    shellShakeScale:1.1,shellDefocusScale:0,shellFocusWidth:4,shellStateLayerScale:.5,
+    shellSpatialDepth:1.25,shellSpatialView:"flat"
+  };
+  assert.deepEqual(studioProject(),{studioVersion:2,...original});
+  assert.deepEqual(parseProfile(JSON.stringify(studioProject())),original);
+  update(s=>writeSpatial(s.prefs,controls));
+  const project=studioProject();
+  assert.equal(project.studioVersion,3);
+  assert.deepEqual(project.prefs.spatial,controls);
+  assert.equal(styleText(project.prefs),styleText(original.prefs));
+  assert.deepEqual(readStyle(styleText(project.prefs)),readStyle(styleText(original.prefs)));
+  assert.deepEqual(parseProfile(JSON.stringify(project)),state);
+  const named=JSON.stringify({...project,profile:{...project.profile,name:"1e-324"}});
+  assert.equal(parseProfile(named).profile.name,"1e-324");
+  assert.equal(parseProfile(named).prefs.spatial.shellTravelScale,1e-7);
+  assert.throws(()=>parseProfile(named.replace('"shellTravelScale":1e-7','"shellTravelScale":1e-324')));
+  assert.equal(writeSpatial(state.prefs,{shellPressScale:.5,shellDefocusScale:42}),false);
+  spatialValues(state.prefs).shellShakeScale=0;
+  assert.deepEqual(state.prefs.spatial,controls);
+  state=initial(); restore();
+  assert.deepEqual(studioProject(),project);
+  step(true); assert.deepEqual(state,original);
+  step(false); assert.deepEqual(studioProject(),project);
+
+  const bytes=new Uint8Array(await portableBundle().arrayBuffer());
+  assert.deepEqual(await readStudioZip(bytes),state);
+  fs.writeFileSync("spatial.zip",bytes);
+  const toml=preferences(state.prefs), effects=Toml.parse(toml).effects;
+  for (const [key,value] of Object.entries(controls)) assert.equal(effects[key],value);
+  assert.equal(effects.shellReducedMotion,true);
+  assert.throws(()=>readStyle(toml));
+  // Valid CRCs and directory, but TOML stripped of the v3 extension.
+  const repacked=zip([["README.txt","ok"],["nyxuri-profile.json",JSON.stringify(project.profile)],
+    ["80-studio.toml",baseline],["nyxuri-vesper.webp",new Uint8Array()],
+    ["studio-project.json",JSON.stringify(project)]]);
+  await assert.rejects(readStudioZip(new Uint8Array(await repacked.arrayBuffer())));
+  for (const spatial of [null,[],{},spatialValues(),{shellShakeScale:0},
+      {...controls,shellShakeScale:2},{...controls,shellReducedMotion:false},
+      {...controls,shellDetailMotion:'off"\n[unsafe]'}]) {
+    const prefs={...original.prefs,spatial};
+    assert.throws(()=>parseProfile(JSON.stringify({...project,prefs})));
+    assert.deepEqual(checkedPrefs(prefs),original.prefs);
+    assert.equal(preferences(prefs),baseline);
+  }
+  for (const bad of [{...project,prefs:original.prefs},{...project,extra:1},
+       {...project,prefs:{...project.prefs,extra:1}},...[1,2,4].map(studioVersion=>({...project,studioVersion}))])
+    assert.throws(()=>parseProfile(JSON.stringify(bad)));
+
+  update(s=>writeSpatial(s.prefs,{shellDefocusScale:.3}));
+  assert.deepEqual(state.prefs.spatial,{...controls,shellDefocusScale:.3});
+  update(s=>clearSpatial(s.prefs));
+  assert.deepEqual(state,original);
+  assert.equal(preferences(state.prefs),baseline);
+  step(true);
+  update(s=>writeSpatial(s.prefs,spatialValues()));
+  assert.deepEqual(studioProject(),{studioVersion:2,...original});
+})().catch(e=>{console.error(e);process.exitCode=1});
+""")
+        with zipfile.ZipFile(env.home / "spatial.zip") as archive:
+            self.assertIsNone(archive.testzip())
+            project = json.loads(archive.read("studio-project.json"))
+            effects = tomllib.loads(archive.read("80-studio.toml").decode())["effects"]
+            self.assertEqual(project["studioVersion"], 3)
+            self.assertEqual(len(project["prefs"]["spatial"]), 10)
+            for key, value in project["prefs"]["spatial"].items():
+                self.assertEqual(effects[key], value, key)
+            profile = json.loads(archive.read("nyxuri-profile.json"))
+            self.assertEqual(profile["schemaVersion"], 1)
+            self.assertNotIn("prefs", profile)
+
+    def test_desktop_zip_roundtrip_and_invalid_inputs(self):
+        env = self.enterContext(TempEnv())
+        data = self.run_studio(env, _PROBE)
+        for style in data["styles"]:
             with self.subTest(style=style["id"]):
                 snippet = (env.home / (style["id"] + ".toml")).read_text(encoding="utf-8")
                 expected = {section: style[section] for section in ("theme", "effects")}
@@ -164,6 +493,8 @@ class StudioBundleTest(unittest.TestCase):
                 self.assertEqual(config["effects"]["shellBackgroundOpacity"], .59)
                 self.assertEqual(config["preferences"]["launcherStyle"], "edge")
                 project = json.loads(archive.read("studio-project.json"))
+                self.assertEqual(project["studioVersion"], 2)
+                self.assertNotIn("spatial", project["prefs"])
                 self.assertEqual(project["prefs"]["scene"], scene)
                 self.assertEqual(project["profile"], json.loads(archive.read("nyxuri-profile.json")))
                 self.assertEqual(project["profile"]["name"], "跨机项目")

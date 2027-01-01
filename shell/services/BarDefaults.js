@@ -58,7 +58,7 @@ var DEFAULTS = {
     // Shape axes.
     squareCorners: false,
     radius: -1,
-    // Content scaling & typography (multiplier over NexusStyle type scale / icon baseline;
+    // Content scaling & typography (multiplier over the M3 type scale / icon baseline;
     // empty fontFamily and -1 fontWeight inherit global Fonts.ui / Fonts.uiWeight).
     fontScale: 1.0,
     iconScale: 1.0,
