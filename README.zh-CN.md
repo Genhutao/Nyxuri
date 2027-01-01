@@ -175,6 +175,7 @@ nyxuri doctor                  # 看看哪里不对
 - 商店收录 75 款软件，提供 12 组可选工具组合。可按用途、系统、安装状态筛选。收藏清单可以导出，在另一台电脑上合并。检查安装状态和扩展搜索需 WinGet，联网前会提示。每次安装和更新都要单独确认。
 - 用 `.\Nyxuri.exe --portable --apps` 将数据单独放在可写目录下的 `Nyxuri-Data`。请勿分享此目录。换电脑或盘符时重新选择本地 EXE。默认数据在 `%LOCALAPPDATA%\Nyxuri\Windows`。
 - 在 Linux 的 Nyxuri Shell 中用 `/files` 找到 `.exe`，核对命令后选择已有 Wine 前缀或系统关联。仅运行可信文件。未配置 Wine 时也可取消或定位文件。
+- 如需指定 Wine 版本，在启动 Shell 前将 `NYXURI_WINE_RUNNER` 设为 Wine 可执行文件的绝对路径，用 `WINEPREFIX` 指向已有前缀。已识别的 64 位程序遇到 32 位前缀时，启动器会禁用 Wine 运行按钮。
 
 ### 试试整页转场
 

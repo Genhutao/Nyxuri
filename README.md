@@ -175,6 +175,7 @@ Extract the full `Nyxuri-Windows.zip` and open `Nyxuri.exe` on Windows 10 or 11 
 - Browse 75 titles and 12 starter toolkits. Save and merge lists across computers. Checking installs and searching beyond the catalog use WinGet. Each installation or update needs separate confirmation.
 - Start with `.\Nyxuri.exe --portable --apps` for a separate `Nyxuri-Data` folder beside the executable. Keep this folder private and reselect EXEs when a drive letter changes. Normal storage is under `%LOCALAPPDATA%\Nyxuri\Windows`.
 - In Nyxuri Shell on Linux, use `/files` to find an EXE and review its command. Choose an existing Wine prefix or the system handler. Only open files you trust.
+- Before starting the Shell, set `NYXURI_WINE_RUNNER` to the absolute path of your preferred Wine executable and `WINEPREFIX` to an existing prefix if needed. The launcher disables Wine for known 64-bit programs in a 32-bit prefix.
 
 ### Try a page turn
 

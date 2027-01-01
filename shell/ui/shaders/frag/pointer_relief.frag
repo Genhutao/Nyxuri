@@ -46,6 +46,8 @@ void main() {
     float glass = 0.006 + 0.027 * halo + 0.016 * turn;
     float gleam = edge * (0.02 + 0.16 * spot + 0.10 * turn * halo);
     float line = rim * (0.09 + 0.16 * facing + 0.54 * spot + 0.11 * turn) + 0.30 * reflection;
-    float alpha = coverage * min(0.96, energy * (glass + gleam + line));
+    float band = max(48.0 * ubuf.frame.w, radius);
+    float fade = 1.0 - smoothstep(0.38 * band, band - 1.0, inset);
+    float alpha = coverage * fade * min(0.96, energy * (glass + gleam + line));
     fragColor = vec4(light * alpha, alpha) * ubuf.qt_Opacity;
 }

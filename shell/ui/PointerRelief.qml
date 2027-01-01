@@ -175,6 +175,8 @@ Item {
             readonly property vector4d contact: Qt.vector4d(root._lightX, root._lightY, root._energy, root._passage)
             readonly property color primary: M3Tokens.color.m3primary
             readonly property color accent: M3Tokens.color.m3tertiary
+            mesh: GridMesh { resolution: Qt.size(4, 1) }
+            vertexShader: Qt.resolvedUrl("shaders/qsb/pointer_relief.vert.qsb")
             fragmentShader: Qt.resolvedUrl("shaders/qsb/pointer_relief.frag.qsb")
             onStatusChanged: if (status === ShaderEffect.Error) root._shaderError = true
         }

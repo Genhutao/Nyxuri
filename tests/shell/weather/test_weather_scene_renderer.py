@@ -2,7 +2,7 @@ import json
 import subprocess
 import unittest
 from pathlib import Path
-from tests.utils import REPO_ROOT
+from tests.utils import REPO_ROOT, TempEnv
 
 REPO = REPO_ROOT
 MATH = REPO / "shell" / "plugins" / "sidebars" / "dashboard" / "weather" / "WeatherSceneMath.js"
@@ -37,7 +37,8 @@ def run_renderer(expr):
         "    lineTo: (x, y) => ops.push(['lineTo', x, y]),\n"
         "    quadraticCurveTo: (...a) => ops.push(['quadraticCurveTo', ...a]),\n"
         "    closePath: () => ops.push(['closePath']),\n"
-        "    fill: () => ops.push(['fill', ctx.fillStyle]),\n"
+        "    fill: () => {ops.push(['alpha', ctx.globalAlpha]); ops.push(['fill', ctx.fillStyle]);},\n"
+        "    rect: (...a) => ops.push(['rect', ...a]),\n"
         "    stroke: () => ops.push(['stroke', ctx.strokeStyle, ctx.lineWidth]),\n"
         "    arc: (...a) => ops.push(['arc', ...a]),\n"
         "    fillRect: (...a) => ops.push(['fillRect', ...a, ctx.fillStyle]),\n"
@@ -53,7 +54,11 @@ def run_renderer(expr):
         "  rainLayers: [[], [], []], rainBounceY: 200, splashes: [], lightningStrikes: [], meteors: []});\n"
         + expr
     )
-    result = subprocess.run(["node", "-"], input=script, capture_output=True, text=True, check=True)
+    cmd = ["node", "-"]
+    with TempEnv() as env:
+        result = subprocess.run(cmd, cwd=env.home, input=script, capture_output=True, text=True, check=True)
+        if result.args != cmd:
+            raise AssertionError(result.args)
     return json.loads(result.stdout.strip().splitlines()[-1])
 
 
@@ -140,7 +145,7 @@ scene.hasCloudBands = true;
 scene.cloudBands = [{offset: 0, height: 50, arch: 60, toneIndex: 0}];
 scene.rainLayers = [[{x: 160, width: 1.5, len: 14, age: 0.7, delay: 0.2, duration: 1}], [], []];
 scene.splashes = [{x: 100, y: 200, segmentLength: 6, duration: 0.7, age: 0.35,
-  color: '#0000ff', samples: splashSamples, totalLength: 14}];
+  color: '#52769c', samples: splashSamples, totalLength: 14}];
 scene.hasSnowScene = true;
 scene.snowflakes = [{age: 1, x: 50, y: 0, endY: 100, fallInverse: 1 / 5, swayTarget: 0,
   swayFactor: Math.PI / 3, radiusBase: 5, alphaBase: 0.6}];
@@ -150,23 +155,70 @@ const arcs = ops.filter(op => op[0] === 'arc');
 const moves = ops.filter(op => op[0] === 'moveTo');
 const lines = ops.filter(op => op[0] === 'lineTo');
 console.log(JSON.stringify({
-  strokes, arcs, moves, lines,
+  strokes, arcs, moves, lines, rect: ops.find(op => op[0] === 'rect'),
   fills: ops.filter(op => op[0] === 'fill'),
   globalAlpha: ctx.globalAlpha
 }));
 """)
-        self.assertEqual(out["strokes"][0], ["stroke", "rgba(0,0,255,1)", 1.5])
-        self.assertEqual(out["moves"][0][:2], ["moveTo", 160])
-        self.assertAlmostEqual(out["moves"][0][2], 39.5)
-        self.assertEqual(out["lines"][0][:2], ["lineTo", 160])
-        self.assertAlmostEqual(out["lines"][0][2], 53.5)
+        self.assertEqual(out["fills"][0], ["fill", "#52769c"])
+        self.assertEqual(out["rect"][1], 159.25)
+        self.assertAlmostEqual(out["rect"][2], 39.5)
+        self.assertEqual(out["rect"][3:], [1.5, 14])
         self.assertEqual(out["moves"][-1], ["moveTo", 105, 205])
         self.assertAlmostEqual(out["lines"][-1][1], 109.28571428571429)
         self.assertAlmostEqual(out["lines"][-1][2], 200.71428571428572)
-        self.assertEqual(len(out["lines"]), 3)
-        self.assertEqual(out["strokes"][1], ["stroke", "rgba(0,0,255,1)", 1])
+        self.assertEqual(len(out["lines"]), 2)
+        self.assertEqual(out["strokes"], [["stroke", "#52769c", 1]])
         self.assertEqual(out["arcs"], [["arc", 50, 20, 5, 0, 6.283185307179586]])
         self.assertEqual(out["globalAlpha"], 1)
+
+    def test_layer_batching_cloud_order_and_full_dissolve(self):
+        out = run_renderer("""
+const {ctx, ops} = makeCtx();
+const scene = baseScene();
+scene.weatherType = 'storm';
+scene.isRainScene = scene.hasCloudBands = true;
+for (let i = 0; i < 3; ++i) {
+  scene.cloudBands.push({offset: 0, height: 40, arch: 80, toneIndex: i});
+  for (let j = 0; j < 21; ++j)
+    scene.rainLayers[i].push({x: 10 + 12 * j, width: 2.6 - i, len: 35, age: 0.7, delay: j === 20 ? 1 : 0, duration: 1});
+}
+WeatherSceneRenderer.paintScene(ctx, scene);
+const draws = ops.filter(op => op[0] === 'fill').map(op => op[1]);
+const rects = ops.filter(op => op[0] === 'rect').length;
+const alphas = ops.filter(op => op[0] === 'alpha').map(op => op[1]);
+ops.length = 0;
+scene.fade = 0;
+scene.night = true;
+WeatherSceneRenderer.paintScene(ctx, scene);
+console.log(JSON.stringify({rects, draws, alphas, hidden: ops.filter(op => ['arc','rect','stroke'].includes(op[0])),
+  clouds: ops.filter(op => op[0] === 'quadraticCurveTo').length}));
+""")
+        self.assertEqual(out["rects"], 60)
+        self.assertEqual(out["draws"][::3], ["#d7deec"] * 3)
+        self.assertEqual(out["draws"][1::3], ["#cecdcb", "#e0dfdd", "#f0efed"])
+        self.assertEqual(out["alphas"][1::3], [1, 1, 1])
+        self.assertEqual([round(a, 2) for a in out["alphas"][::3]], [0.56, 0.7, 0.84])
+        self.assertEqual(out["hidden"], [])
+        self.assertEqual(out["clouds"], 12)
+
+    def test_snow_dissolves_before_recycling_and_culls_offscreen(self):
+        out = run_renderer("""
+const {ctx, ops} = makeCtx();
+const scene = baseScene();
+scene.hasSnowScene = true;
+scene.snowflakes = [7, 7.5, 7.9, 8, 3].map(age => ({age, x: age === 3 ? -20 : 80, y: 0, endY: 160,
+    fallInverse: 1 / 8, swayTarget: 0, swayFactor: 1, radiusBase: 6, alphaBase: 0.75}));
+WeatherSceneRenderer.paintScene(ctx, scene);
+console.log(JSON.stringify({alpha: ops.filter(op => op[0] === "alpha").map(op => op[1]),
+    radius: ops.filter(op => op[0] === "arc").map(op => op[3]), restored: ctx.globalAlpha}));
+""")
+        for key in ("alpha", "radius"):
+            a, b, c = out[key]
+            self.assertGreater(a, b)
+            self.assertGreater(b, c)
+            self.assertGreater(c, 0)
+        self.assertEqual(out["restored"], 1)
 
     def test_cloud_fill_index_palette(self):
         out = run_renderer("""

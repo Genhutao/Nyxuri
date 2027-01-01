@@ -80,33 +80,47 @@ function drawMeteors(ctx, scene) {
 }
 
 function drawStars(ctx, scene, palette) {
+    // Changing alpha avoids constructing and parsing a CSS colour per star.
+    ctx.fillStyle = palette.particle;
+    const w = Math.max(scene.width, 1);
+    const h = Math.max(80, scene.height * 0.48);
     for (let i = 0; i < 34; ++i) {
         const twinkle = 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(scene.phase * (0.5 + (i % 4) * 0.09) + i * 1.3));
-        const x = (i * 43 + (i % 3) * 29) % Math.max(scene.width, 1);
-        const y = (i * 27 + (i % 6) * 15) % Math.max(80, scene.height * 0.48);
+        const x = (i * 43 + (i % 3) * 29) % w;
+        const y = (i * 27 + (i % 6) * 15) % h;
         const r = 0.9 + (i % 3) * 0.35;
-        ctx.fillStyle = WeatherSceneMath.alphaColor(palette.particle, twinkle * 0.56 * scene.fade);
+        ctx.globalAlpha = twinkle * 0.56 * scene.fade;
         ctx.beginPath();
         ctx.arc(x, y, r, 0, Math.PI * 2);
         ctx.fill();
     }
+    ctx.globalAlpha = 1;
 }
 
 function drawRainLayer(ctx, scene, layerIndex) {
     const layer = scene.rainLayers[layerIndex];
     const bounceY = Math.max(0, Math.min(scene.height, scene.rainBounceY));
-    ctx.lineCap = "butt";
-    ctx.strokeStyle = WeatherSceneMath.alphaColor(WeatherSceneMath.rainStrokeColor(scene.weatherType), scene.fade);
+    // A butt-capped vertical stroke is exactly a rectangle. Combine them
+    // within one depth layer only, preserving each cloud's occlusion order.
+    let started = false;
     for (let i = 0; i < layer.length; ++i) {
         const drop = layer[i];
-        if (drop.age < drop.delay)
+        if (drop.age <= drop.delay || drop.width <= 0)
             continue;
         const dropTop = WeatherSceneMath.rainDropTop(drop, bounceY);
-        ctx.lineWidth = drop.width;
-        ctx.beginPath();
-        ctx.moveTo(drop.x, dropTop);
-        ctx.lineTo(drop.x, dropTop + drop.len);
-        ctx.stroke();
+        if (dropTop >= scene.height)
+            continue;
+        if (!started) {
+            ctx.fillStyle = WeatherSceneMath.rainStrokeColor(scene.weatherType, scene.night);
+            ctx.globalAlpha = scene.fade * (0.84 - layerIndex * 0.14);
+            ctx.beginPath();
+            started = true;
+        }
+        ctx.rect(drop.x - drop.width / 2, dropTop, drop.width, drop.len);
+    }
+    if (started) {
+        ctx.fill();
+        ctx.globalAlpha = 1;
     }
 }
 
@@ -124,19 +138,23 @@ function drawSplashes(ctx, scene) {
         // Approximate Snap's animated dash by drawing only the visible curve segment.
         const startPoint = WeatherSceneMath.sampleAtLength(splash.samples, startLength);
         const endPoint = WeatherSceneMath.sampleAtLength(splash.samples, endLength);
-        ctx.strokeStyle = WeatherSceneMath.alphaColor(splash.color, scene.fade);
+        ctx.strokeStyle = splash.color;
+        ctx.globalAlpha = scene.fade * 0.84 * (1 - progress * progress);
         ctx.lineWidth = strokeWidth;
         ctx.beginPath();
         ctx.moveTo(splash.x + startPoint.x, splash.y + startPoint.y);
         for (let sampleIndex = 1; sampleIndex < splash.samples.length - 1; ++sampleIndex) {
             const sample = splash.samples[sampleIndex];
-            if (sample.len <= startLength || sample.len >= endLength)
+            if (sample.len >= endLength)
+                break;
+            if (sample.len <= startLength)
                 continue;
             ctx.lineTo(splash.x + sample.x, splash.y + sample.y);
         }
         ctx.lineTo(splash.x + endPoint.x, splash.y + endPoint.y);
         ctx.stroke();
     }
+    ctx.globalAlpha = 1;
 }
 
 function drawSnow(ctx, scene, palette) {
@@ -151,10 +169,14 @@ function drawSnow(ctx, scene, palette) {
         const sway = flake.swayTarget * 0.5 * (1 - Math.cos(flake.age * flake.swayFactor));
         const x = flake.x + sway;
         const y = flake.y + (flake.endY - flake.y) * fallProgress;
-        const radius = flake.radiusBase * growEase;
-        if (radius <= 0.05)
+        // Dissolve just before a flake is recycled. Both end slopes are flat.
+        const remaining = Math.min(1, (1 - fallProgress) * 7);
+        const coverage = remaining * remaining * (3 - 2 * remaining);
+        const radius = flake.radiusBase * growEase * (0.65 + 0.35 * coverage);
+        if (radius <= 0.05 || coverage <= 0 || x + radius < 0 || x - radius > scene.width
+            || y + radius < 0 || y - radius > scene.height)
             continue;
-        ctx.globalAlpha = flake.alphaBase * scene.fade;
+        ctx.globalAlpha = flake.alphaBase * scene.fade * coverage;
         ctx.beginPath();
         ctx.arc(x, y, radius, 0, Math.PI * 2);
         ctx.fill();
@@ -198,26 +220,27 @@ function drawLightning(ctx, scene) {
 function paintScene(ctx, scene) {
     ctx.clearRect(0, 0, scene.width, scene.height);
 
-    if (scene.night)
+    const particles = scene.fade > 0;
+    if (particles && scene.night)
         drawStars(ctx, scene, scene.palette);
 
-    if (scene.hasMeteorScene)
+    if (particles && scene.hasMeteorScene)
         drawMeteors(ctx, scene);
 
     if (scene.hasCloudBands) {
         for (let i = scene.cloudBands.length - 1; i >= 0; --i) {
-            if (scene.isRainScene)
+            if (particles && scene.isRainScene)
                 drawRainLayer(ctx, scene, i);
-            if (scene.weatherType === "storm" && i === 0)
+            if (particles && scene.weatherType === "storm" && i === 0)
                 drawLightning(ctx, scene);
             const band = scene.cloudBands[i];
             drawCloudBand(ctx, scene, band.offset, band.height, band.arch, cloudFillColor(band.toneIndex, scene.palette));
         }
     }
 
-    if (scene.isRainScene)
+    if (particles && scene.isRainScene)
         drawSplashes(ctx, scene);
 
-    if (scene.hasSnowScene)
+    if (particles && scene.hasSnowScene)
         drawSnow(ctx, scene, scene.palette);
 }

@@ -227,12 +227,19 @@ const surfaceMotion=(()=>{
       node.dataset.follow="";
     }
   }
+  // Lit tiles inherit these variables through their subtree. Avoid
+  // invalidating it for a stationary axis or a settled light envelope.
+  function write(item,key,value) {
+    const next=value.toFixed(3);
+    if (item[key]===next) return;
+    item[key]=next;
+    item.node.style.setProperty(key,next);
+  }
   function draw(item) {
-    const {node,weight,x,y,depth,light}=item;
-    node.style.setProperty("--follow-x",x.toFixed(3));
-    node.style.setProperty("--follow-y",y.toFixed(3));
-    node.style.setProperty("--follow-lift",(weight*depth).toFixed(3));
-    node.style.setProperty("--follow-light",(weight*light).toFixed(3));
+    write(item,"--follow-x",item.x);
+    write(item,"--follow-y",item.y);
+    write(item,"--follow-lift",item.weight*item.depth);
+    write(item,"--follow-light",item.weight*item.light);
   }
   function paint(time) {
     frame=0;
@@ -299,7 +306,47 @@ const surfaceMotion=(()=>{
 // extra canvas, persisted image or animation when editing within a page.
 const pageTurn=(()=>{
   const reduced=matchMedia("(prefers-reduced-motion:reduce)");
+  const contrast=matchMedia("(forced-colors:active), (prefers-contrast:more)");
   let current=null;
+  // Batch a feathered edge and a deterministic spray into a single strip.
+  // Only the leading edge of the existing page texture draws it. No extra
+  // screen capture, particle elements, painting callback or animation loop.
+  let strip;
+  function dissolve(v) {
+    const side=v.x>0?3:v.x<0?1:v.y>0?0:2;
+    const color=document.documentElement.style.getPropertyValue?.("--brand");
+    if (!/^#[\da-f]{6}$/i.test(color)) return;
+    const edge=["0","0","0","0"];
+    edge[side]="100%";
+    v.slice=edge.join(" ");
+    edge[side]=Math.round(92*v.depth)+"px";
+    v.edge=edge.join(" ");
+    if (strip?.color===color && strip.side===side) {
+      v.dust=strip.url;
+      return;
+    }
+    const transform=["matrix(0 1 1 0 0 0)","translate(60) scale(-1 1)",
+      "matrix(0 -1 1 0 0 60)",""][side];
+    const size=v.x?"60 960":"960 60";
+    const flecks=["","",""];
+    let stars="";
+    for (let i=1;i<=112;i++) {
+      const t=(i*47%113)/113;
+      const x=Math.round(52-47*t*t),y=30+i*8+Math.round(6*Math.sin(i*13));
+      if (i%13===0) {
+        stars+="M"+x+" "+y+"q1 6 4 7q-3 1-4 7q-1-6-4-7q3-1 4-7Z";
+      } else {
+        flecks[Math.floor(t*3)]+="M"+x+" "+y+(i%3?"l1 2-1 2-1-2Z":"l2 3-2 3-2-3Z");
+      }
+    }
+    const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+size+'" preserveAspectRatio="none">'+
+      '<linearGradient id="g"><stop stop-color="'+color+'" stop-opacity="0"/><stop offset="1" stop-color="'+color+'" stop-opacity=".52"/></linearGradient>'+
+      '<g transform="'+transform+'" fill="'+color+'"><path d="M24 38h36v884H24z" fill="url(#g)"/>'+
+      flecks.map((path,i)=>'<path d="'+path+'" opacity="'+[.92,.63,.34][i]+'"/>').join("")+
+      '<path d="'+stars+'"/><path d="M58 38h2v884h-2z" fill="white" opacity=".86"/></g></svg>';
+    v.dust='url("data:image/svg+xml,'+encodeURIComponent(svg)+'")';
+    strip={side,color,url:v.dust};
+  }
   function values(from,to,vertical) {
     const p=state.prefs, fx=spatialValues(p);
     if (from===to || reduced.matches || ui.reduced || p.reduce || fx.shellDetailMotion==="off" ||
@@ -359,8 +406,14 @@ const pageTurn=(()=>{
     v.top=(vertical?0:header.offsetHeight)+"px";
     v.left=(vertical?header.offsetWidth:0)+"px";
     v.overflow=root.scrollHeight>root.clientHeight?"scroll":"hidden";
+    // Avoid two full-resolution textures on large HiDPI outputs. Use the
+    // same transform-only entrance as WebViews without View Transitions.
+    const pixels=(window.innerWidth||0)*(window.innerHeight||0)*(window.devicePixelRatio||1)**2;
+    const capture=document.startViewTransition && pixels<=4200000;
+    if (capture && state.prefs.spatial?.shellDetailMotion==="expressive" && !ui.contrast && !contrast.matches)
+      dissolve(v);
     for (const [key,value] of Object.entries(v)) root.style.setProperty("--turn-"+key,value);
-    if (document.startViewTransition) {
+    if (capture) {
       root.dataset.turn="pages";
       // Keep the old scroll position inside the bounded snapshot. Naming
       // the document root would also freeze hit testing on the live header.

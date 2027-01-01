@@ -48,6 +48,7 @@ class TestLauncherWine(unittest.TestCase):
             "PATH": str(self.bin),
             "WINEPREFIX": str(self.prefix),
         }))
+        os.environ.pop("NYXURI_WINE_RUNNER", None)
         self.helper = runpy.run_path(str(HELPER))
         self.request = self.helper["request"]
 
@@ -80,6 +81,69 @@ class TestLauncherWine(unittest.TestCase):
             self.assertEqual(plan["status"], "ready")
             self.assertEqual(Path(plan["runner"]), alternate)
             self.assertEqual(Path(plan["prefix"]), self.home / ".wine")
+            spawn.assert_not_called()
+
+    def test_loader_override_with_spaces_is_a_single_executable_and_never_falls_back(self):
+        custom = self.home / ("My build " + self.runner.name)
+        custom.write_bytes(b"fake")
+        custom.chmod(0o700)
+        with patch("subprocess.Popen") as spawn:
+            for bad in ("", self.runner.name, str(self.bin), str(custom) + " --debug"):
+                os.environ["NYXURI_WINE_RUNNER"] = bad
+                plan = self.request(["inspect", self.path])
+                self.assertEqual(plan["status"], "invalid-runner")
+                self.assertEqual(self.request(["launch", self.path, plan["stamp"]]), {"status": "invalid-runner"})
+            os.environ["NYXURI_WINE_RUNNER"] = str(custom)
+            plan = self.request(["inspect", self.path])
+            self.assertEqual(shlex.split(plan["command"]), [str(custom), self.path])
+            del os.environ["NYXURI_WINE_RUNNER"]
+            self.assertEqual(self.request(["launch", self.path, plan["stamp"]]), {"status": "changed"})
+            spawn.assert_not_called()
+            os.environ["NYXURI_WINE_RUNNER"] = str(custom)
+            self.assertEqual(self.request(["launch", self.path, plan["stamp"]]), {"status": "started"})
+            spawn.assert_called_once_with(
+                [str(custom), self.path], cwd=str(self.home), env=dict(os.environ),
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                close_fds=True, start_new_session=True,
+            )
+
+    def test_prefix_header_is_bounded_and_matches_native_64_bit_images(self):
+        registry = self.prefix / "system.reg"
+        header = b"WINE REGISTRY Version 2\r\n;; All keys relative to MACHINE\r\n\r\n"
+        with patch("subprocess.Popen") as spawn:
+            for machine, label in ((0x014C, "x86"), (0xAA64, "ARM64"), (0x8664, "x64")):
+                contents = bytearray(sample_exe())
+                contents[68:70] = machine.to_bytes(2, "little")
+                self.file.write_bytes(contents)
+                registry.write_bytes(header + b"#arch=win32\r\n[Software]\r\n")
+                plan = self.request(["inspect", self.path])
+                self.assertEqual((plan["machine"], plan["prefixArch"]), (label, "win32"))
+                self.assertEqual(plan["status"], "ready" if label == "x86" else "needs-win64")
+                if label != "x86":
+                    self.assertNotIn("command", plan)
+                    self.assertEqual(self.request(["launch", self.path, plan["stamp"]]), {"status": "needs-win64"})
+                    self.assertEqual(self.request(["verify", self.path, plan["stamp"]]), {"status": "verified"})
+            registry.write_bytes(header + b"#arch=win64\n")
+            ready = self.request(["inspect", self.path])
+            self.assertEqual((ready["status"], ready["prefixArch"]), ("ready", "win64"))
+            registry.write_bytes(header + b"#arch=win64\n[Edited]\n")
+            self.assertEqual(self.request(["verify", self.path, ready["stamp"]]), {"status": "verified"})
+            registry.write_bytes(header + b"#arch=win32\n")
+            self.assertEqual(self.request(["launch", self.path, ready["stamp"]]), {"status": "changed"})
+            for tail in (b"[Software]\n#arch=win32\n", b"\n" * 1024 + b"#arch=win32\n"):
+                registry.write_bytes(header + tail)
+                self.assertEqual(self.request(["inspect", self.path])["prefixArch"], "")
+            spawn.assert_not_called()
+
+    def test_recheck_drive_mapping_and_architecture_override(self):
+        with patch("subprocess.Popen") as spawn:
+            plan = self.request(["inspect", self.path])
+            (self.prefix / "drive_c").rename(self.prefix / "old_drive")
+            (self.prefix / "drive_c").mkdir()
+            self.assertEqual(self.request(["launch", self.path, plan["stamp"]]), {"status": "changed"})
+            plan = self.request(["inspect", self.path])
+            os.environ["WINEARCH"] = "win32" if os.getenv("WINEARCH") != "win32" else "win64"
+            self.assertEqual(self.request(["launch", self.path, plan["stamp"]]), {"status": "changed"})
             spawn.assert_not_called()
 
     def test_missing_or_relative_tools_and_prefix_do_not_bootstrap(self):

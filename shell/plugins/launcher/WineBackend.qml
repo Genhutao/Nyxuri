@@ -80,7 +80,8 @@ Loader {
 
         function validReview(reply) {
             return reply && reply.path === root.filename && typeof reply.stamp === "string" && /^[0-9a-f]{64}$/.test(reply.stamp)
-                    && typeof reply.prefix === "string" && ["ready", "missing-wine", "missing-prefix"].includes(reply.status)
+                    && typeof reply.prefix === "string"
+                    && ["ready", "missing-wine", "missing-prefix", "invalid-runner", "needs-win64"].includes(reply.status)
                     && (reply.status !== "ready" || (reply.prefix.startsWith("/") && typeof reply.command === "string" && reply.command.length > 0));
         }
 

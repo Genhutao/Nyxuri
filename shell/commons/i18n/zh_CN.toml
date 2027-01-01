@@ -114,6 +114,8 @@
 "Open this Windows program?" = "打开这个 Windows 程序？"
 "Only open programs you trust. Wine can access your files." = "请只打开你信任的程序。通过 Wine 运行的程序可以访问你的文件。"
 "Checking Wine…" = "正在检查 Wine…"
+"NYXURI_WINE_RUNNER must point to an executable Wine loader. Check its absolute path." = "请将 NYXURI_WINE_RUNNER 设为可执行的 Wine 加载器绝对路径。"
+"This program needs a 64-bit Wine prefix. Set WINEPREFIX before starting the shell." = "此程序需要 64 位 Wine 环境。请在启动桌面外壳前设置 WINEPREFIX。"
 "Opening program…" = "正在打开程序…"
 "Wine was not found in PATH. You can still use your default app." = "在 PATH 中找不到 Wine。你仍可使用默认应用打开。"
 "Wine needs an existing prefix. Set WINEPREFIX before starting the shell." = "Wine 需要已有的运行环境。请在启动桌面外壳前设置 WINEPREFIX。"

@@ -83,7 +83,11 @@ dialog[data-follow]>.stack>.store-identity>.mark,
   mix-blend-mode:normal;backface-visibility:hidden;background:var(--paper);overflow:clip
 }
 :root[data-turn=pages]::view-transition-old(studio-page) {animation:page-away var(--turn-time) linear both}
-:root[data-turn=pages]::view-transition-new(studio-page) {animation:page-arrive var(--turn-time) var(--turn-delay) linear both}
+:root[data-turn=pages]::view-transition-new(studio-page) {
+  animation:page-arrive var(--turn-time) var(--turn-delay) linear both;
+  border-image-source:var(--turn-dust,none);border-image-slice:var(--turn-slice,0);
+  border-image-width:0;border-image-outset:0
+}
 @keyframes page-away {
   0% {transform:none;filter:none;opacity:1;border-radius:0;animation-timing-function:cubic-bezier(.42,0,.78,.5)}
   23% {
@@ -101,6 +105,8 @@ dialog[data-follow]>.stack>.store-identity>.mark,
   }
 }
 @keyframes page-arrive {
+  0%,12%,76%,100% {border-image-width:0;border-image-outset:0}
+  35%,45% {border-image-width:var(--turn-edge,0);border-image-outset:var(--turn-edge,0)}
   0%,12% {
     transform:translate3d(calc(95% * var(--turn-x) * var(--turn-travel)),calc(94% * var(--turn-y) * var(--turn-travel)),calc(-330px * var(--turn-depth)))
       rotateY(calc(-48deg * var(--turn-x) * var(--turn-depth))) rotateX(calc(36deg * var(--turn-y) * var(--turn-depth)));

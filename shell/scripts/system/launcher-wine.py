@@ -28,7 +28,13 @@ def _identity(info: os.stat_result) -> tuple[int, ...]:
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
-def _program(path: Path) -> tuple[int, ...] | None:
+_MACHINES = {
+    0x014C: "x86", 0x8664: "x64", 0x01C4: "ARM",
+    0xAA64: "ARM64", 0xA641: "ARM64EC", 0xA64E: "ARM64X",
+}
+
+
+def _program(path: Path) -> tuple[tuple[int, ...], str] | None:
     """Bounded PE header check, never a claim about the program's safety."""
     if path.suffix.lower() != ".exe" or not stat.S_ISREG(path.lstat().st_mode):
         return None
@@ -49,10 +55,20 @@ def _program(path: Path) -> tuple[int, ...] | None:
             return None
         flags = int.from_bytes(coff[22:24], "little")
         # IMAGE_FILE_EXECUTABLE_IMAGE, excluding renamed DLLs.
-        return _identity(info) if flags & 0x0002 and not flags & 0x2000 else None
+        if not flags & 0x0002 or flags & 0x2000:
+            return None
+        machine = int.from_bytes(coff[4:6], "little")
+        return _identity(info), _MACHINES.get(machine, "")
 
 
 def _wine() -> str:
+    # Support a private Wine build without modifying the desktop's PATH.
+    # An invalid explicit choice must never silently select another loader.
+    override = os.environ.get("NYXURI_WINE_RUNNER")
+    if override is not None:
+        if _absolute_path(override) and os.path.isfile(override) and os.access(override, os.X_OK):
+            return override
+        return ""
     # Ignore relative PATH entries such as ".". Preserve absolute wrapper
     # paths instead of resolving a distro's wine symlink to another loader.
     entries = (p.rstrip(os.sep) for p in os.get_exec_path())
@@ -65,29 +81,60 @@ def _wine() -> str:
     return ""
 
 
+def _prefix_arch(registry: Path) -> str:
+    # Wine writes #arch before the first key. Read only that header, never
+    # scan a large registry or make old prefixes depend on this optional hint.
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(registry, flags), "rb", buffering=0) as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            return ""
+        lines = stream.read(1024).splitlines()
+    if lines and lines[0] == b"WINE REGISTRY Version 2":
+        for line in lines[1:]:
+            if line.startswith(b"["):
+                break
+            if line in (b"#arch=win32", b"#arch=win64"):
+                return line[6:].decode("ascii")
+    return ""
+
+
 def inspect_program(filename: str) -> dict[str, str]:
     invalid = {"status": "invalid"}
     if not _absolute_path(filename):
         return invalid
     path = Path(filename)
     try:
-        identity = _program(path)
+        program = _program(path)
     except (OSError, ValueError):
         return invalid
-    if not identity:
+    if not program:
         return invalid
+    identity, machine = program
 
     runner = _wine()
     prefix = os.environ.get("WINEPREFIX", os.path.join(os.path.expanduser("~"), ".wine")).rstrip(os.sep)
     if not _absolute_path(prefix):
         prefix = ""
-    plan = {"path": filename, "prefix": prefix, "status": "missing-wine"}
-    details = [filename, identity, runner, prefix]
+    override = os.environ.get("NYXURI_WINE_RUNNER")
+    plan = {"path": filename, "prefix": prefix, "machine": machine,
+            "status": "invalid-runner" if override is not None else "missing-wine"}
+    details = [filename, identity, machine, runner, prefix, override, os.environ.get("WINEARCH")]
     if runner:
         plan["status"] = "missing-prefix"
-        if prefix and (Path(prefix) / "drive_c").is_dir() and (Path(prefix) / "system.reg").is_file():
-            plan.update(status="ready", runner=runner, command=shlex.join([runner, filename]))
-            details += [_identity(os.stat(runner)), _identity(os.stat(prefix))[:2]]
+        drive = Path(prefix) / "drive_c"
+        registry = Path(prefix) / "system.reg"
+        if prefix and drive.is_dir() and registry.is_file() and os.access(registry, os.R_OK):
+            arch = _prefix_arch(registry)
+            plan["prefixArch"] = arch
+            if arch == "win32" and machine in ("x64", "ARM64", "ARM64EC", "ARM64X"):
+                plan["status"] = "needs-win64"
+            else:
+                plan.update(status="ready", runner=runner, command=shlex.join([runner, filename]))
+            # Wine may flush system.reg while other programs are running.
+            # Track the prefix, C: mapping and architecture, not registry churn.
+            details += [arch, _identity(os.stat(runner)), _identity(os.stat(prefix))[:2],
+                        _identity(drive.stat())[:2]]
+    details.append(plan["status"])
     # Bind both decisions to this exact review. This guards against stale
     # results and file replacements, not against an adversarial local user.
     plan["stamp"] = hashlib.sha256(json.dumps(details).encode("ascii")).hexdigest()

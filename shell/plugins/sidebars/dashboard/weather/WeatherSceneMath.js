@@ -327,8 +327,8 @@ function hasCloudBands(weatherType, windy) {
     return cloudBandCount(weatherType, windy) > 0;
 }
 
-function rainStrokeColor(weatherType) {
-    return weatherType === "storm" ? "#d7deec" : "#0000ff";
+function rainStrokeColor(weatherType, night) {
+    return weatherType === "storm" ? "#d7deec" : night ? "#cee5ff" : "#52769c";
 }
 
 function rainTargetCount(weatherType) {

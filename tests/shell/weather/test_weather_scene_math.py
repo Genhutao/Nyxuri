@@ -263,12 +263,12 @@ console.log(JSON.stringify({
         self.assertAlmostEqual(out["tops"][2], 39.5)
         self.assertEqual(out["tops"][3], 200)
         self.assertEqual(out["rain"], [
-            [False, "#0000ff", 20, 0, 3, False, 0, 0.25, 1, False, 0],
-            [False, "#0000ff", 20, 2, 3, True, 0.12, 0.25, 0, False, 0],
-            [False, "#0000ff", 20, 3, 3, True, 0.12, 0.25, 0, False, 0],
-            [True, "#0000ff", 20, 3, 3, True, 0.12, 0.25, 0, False, 0],
+            [False, "#52769c", 20, 0, 3, False, 0, 0.25, 1, False, 0],
+            [False, "#52769c", 20, 2, 3, True, 0.12, 0.25, 0, False, 0],
+            [False, "#52769c", 20, 3, 3, True, 0.12, 0.25, 0, False, 0],
+            [True, "#52769c", 20, 3, 3, True, 0.12, 0.25, 0, False, 0],
             [True, "#d7deec", 60, 3, 3, True, 0.12, 0.25, 0, False, 0],
-            [False, "#0000ff", 20, 3, 3, True, 0.12, 0.25, 0, True, 10],
+            [False, "#52769c", 20, 3, 3, True, 0.12, 0.25, 0, True, 10],
         ])
         self.assertEqual(out["sourceClear"], 3)
 

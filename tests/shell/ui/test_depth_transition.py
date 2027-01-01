@@ -558,7 +558,7 @@ class DepthTransition(unittest.TestCase):
     def _run_probe(self, source, backend="software"):
         with TempEnv() as env:
             _build_import_tree(env.home)
-            for name in ("DepthTransition.qml", "PageDepth.qml", "TransitionBlur.qml"):
+            for name in ("DepthTransition.qml", "PageDepth.qml", "PageSlice.qml", "TransitionBlur.qml"):
                 shutil.copyfile(SHELL_DIR / "ui" / name, env.home / name)
             probe = env.home / "Probe.qml"
             probe.write_text(source, encoding="utf-8")
@@ -579,6 +579,39 @@ class DepthTransition(unittest.TestCase):
 
     def test_projection_and_input(self):
         self._run_probe(GEOMETRY)
+
+    def test_slice_fallback_and_retirement(self):
+        self._run_probe(r"""
+import QtQuick
+import qs.commons
+Window {
+    visible: true
+    width: 501; height: 309
+    PageSlice { id: first; anchors.fill: parent; fromEnd: false }
+    PageSlice { id: second; anchors.fill: parent; portion: 1 - first.portion }
+    Timer {
+        running: true; interval: 80
+        onTriggered: {
+            Appearance.detailMotion = "expressive";
+            for (const vertical of [false, true]) {
+                first.vertical = second.vertical = vertical;
+                for (const t of [0, 0.17, 0.5, 0.92, 0.27, 1]) {
+                    first.portion = t;
+                    if (first.revealed + second.revealed !== first.span) return Qt.exit(1);
+                    if (first.lit !== first.partial || first.dissolving || second.dissolving) return Qt.exit(2);
+                }
+            }
+            first.portion = 0.4;
+            Appearance.lowPower = true;
+            if (first.lit || second.lit || !first.partial) return Qt.exit(3);
+            Appearance.lowPower = false;
+            first.visible = false;
+            if (first.lit || !second.lit) return Qt.exit(4);
+            Qt.exit(80);
+        }
+    }
+}
+""")
 
     def test_full_page_reverse_focus_and_release(self):
         self._run_probe(PAGE)

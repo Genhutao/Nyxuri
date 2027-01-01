@@ -36,6 +36,10 @@ Item {
     // Clear daytime has only the static gradient layers below. Keeping a
     // transparent Canvas alive would otherwise repaint an empty frame at 15 FPS.
     readonly property bool hasCanvasScene: night || hasCloudBands() || isRainScene() || hasSnowScene()
+    readonly property var sceneColors: palette()
+    readonly property bool exposed: scrollProgress < 1 && width > 0 && height > 0
+    onExposedChanged: if (componentReady) scheduleCanvasPaint()
+    onScrollProgressChanged: if (componentReady && !animate && hasCanvasScene) scheduleCanvasPaint()
     readonly property bool animationTimerRunning: sceneTimer.running
     property int simulationFrameCount: 0
     property int paintCount: 0
@@ -288,8 +292,11 @@ Item {
             return;
         }
 
-        let next = meteors.slice(0, meteorSlotCount());
-        while (next.length < meteorSlotCount())
+        const next = meteors;
+        const count = meteorSlotCount();
+        if (next.length > count)
+            next.length = count;
+        while (next.length < count)
             next.push(makeMeteorState(meteorRespawnDelay(true)));
 
         for (let i = 0; i < next.length; ++i) {
@@ -309,7 +316,6 @@ Item {
             }
         }
 
-        meteors = next;
     }
 
     function isRainScene() {
@@ -325,7 +331,7 @@ Item {
     }
 
     function rainStrokeColor() {
-        return WeatherSceneMath.rainStrokeColor(weatherType);
+        return WeatherSceneMath.rainStrokeColor(weatherType, night);
     }
 
     function rainTargetCount() {
@@ -443,7 +449,7 @@ Item {
             fade: Math.max(0, 1 - root.scrollProgress),
             phase: canvas.phase,
             night: root.night,
-            palette: root.palette(),
+            palette: root.sceneColors,
             cloudBands: root.cloudBands,
             cloudMaskOpacity: root.cloudMaskOpacity,
             weatherType: root.weatherType,
@@ -462,7 +468,7 @@ Item {
 
     WeatherSceneBackdrop {
         anchors.fill: parent
-        sceneColors: root.palette()
+        sceneColors: root.sceneColors
         scrollProgress: root.scrollProgress
     }
 
@@ -546,7 +552,7 @@ Item {
         id: sceneTimer
 
         interval: root.sceneFrameInterval
-        running: root.animate && root.hasCanvasScene && root.visible
+        running: root.animate && root.hasCanvasScene && root.visible && root.exposed
         repeat: true
 
         property double lastTickMs: 0
@@ -558,7 +564,7 @@ Item {
 
         onTriggered: {
             const now = Date.now();
-            const dt = lastTickMs > 0 ? Math.min(0.05, (now - lastTickMs) / 1000.0) : interval / 1000.0;
+            const dt = lastTickMs > 0 ? Math.max(0, Math.min(0.10, (now - lastTickMs) / 1000.0)) : interval / 1000.0;
             const stepScale = dt / root.frameBaseDt;
             lastTickMs = now;
             root.simulationFrameCount += 1;
@@ -626,8 +632,12 @@ Item {
     onRainBounceYChanged: {
         if (!animate)
             return;
-        if (hasSnowScene())
-            resetSnowScene();
+        // Scrolling moves the landing plane. Preserve each flake's age,
+        // phase and x coordinate instead of randomising the field per pixel.
+        if (hasSnowScene()) {
+            for (const flake of snowflakes)
+                flake.endY = WeatherSceneMath.snowFloorY(flake.radiusBase, height, rainBounceY, fullCardParticleBounds);
+        }
         if (hasLeafScene())
             resetLeafScene();
     }

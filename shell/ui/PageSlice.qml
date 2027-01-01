@@ -18,6 +18,12 @@ Item {
     readonly property real revealed: root.portion <= 0 ? 0 : root.portion >= 1 ? span : Math.max(0,
         root.fromEnd ? span - Math.round(span * (1 - root.portion)) : Math.round(span * root.portion))
     readonly property bool partial: revealed > 0 && revealed < span
+    property bool _shaderError: false
+    readonly property bool lit: root.partial && root.width > 0 && root.height > 0
+        && M3Motion.detailActiveFor(root) && M3Motion.spatialAmount > 0
+    readonly property bool dissolving: root.lit && M3Motion.detailMotion === "expressive" && !root._shaderError
+        && GraphicsInfo.api !== GraphicsInfo.Unknown && GraphicsInfo.api !== GraphicsInfo.Software
+        && GraphicsInfo.api !== GraphicsInfo.Null && GraphicsInfo.api !== GraphicsInfo.OpenVG
 
     Item {
         id: region
@@ -42,14 +48,36 @@ Item {
         // A short falloff on each side of the shared edge separates the two
         // text runs. Its alpha and its footprint both vanish at the ends.
         Loader {
-            active: root.partial
+            id: seam
+            active: root.lit
             enabled: false
-            readonly property real extent: Math.min(root.revealed, M3Tokens.dp(28))
+            readonly property real extent: Math.min(root.revealed, M3Tokens.dp(root.dissolving ? 40 : 28))
             width: root.vertical ? parent.width : extent
             height: root.vertical ? extent : parent.height
             x: root.vertical || root.fromEnd ? 0 : parent.width - width
             y: !root.vertical || root.fromEnd ? 0 : parent.height - height
-            sourceComponent: Rectangle {
+            sourceComponent: root.dissolving ? dust : plain
+        }
+
+        // Both halves sample the same field in seam-local coordinates.
+        // Nyxuri variant: the existing gradient slot also draws the grains.
+        Component {
+            id: dust
+            ShaderEffect {
+                readonly property vector4d frame: Qt.vector4d(width, height, root.vertical ? 1 : 0, M3Tokens.dp(16))
+                readonly property vector4d phase: Qt.vector4d(root.fromEnd ? root.portion : 1 - root.portion,
+                    M3Tokens.dp(40) / 40, Math.sin(Math.PI * root.portion) * Math.min(1, M3Motion.spatialAmount),
+                    root.fromEnd ? 0 : seam.extent)
+                readonly property color primary: M3Tokens.color.m3primary
+                readonly property color accent: M3Tokens.color.m3tertiary
+                fragmentShader: Qt.resolvedUrl("shaders/qsb/transfer.frag.qsb")
+                onStatusChanged: if (status === ShaderEffect.Error) root._shaderError = true
+            }
+        }
+
+        Component {
+            id: plain
+            Rectangle {
                 readonly property color edge: Qt.alpha(M3Tokens.color.m3primary, 0.26 * Math.sin(Math.PI * root.portion))
                 readonly property color clear: Qt.alpha(edge, 0)
                 id: light

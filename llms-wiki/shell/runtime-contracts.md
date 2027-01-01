@@ -53,7 +53,8 @@ Niri 的 `motion` 槽位在 `animations.kdl` 后、用户覆盖前加载。默�
 
 在中央或边缘启动器输入 `/files 示例.exe`。点击结果、按 `Enter` 或用 `Alt+数字` 都只会打开确认框，默认焦点是“取消”。先核对文件名、实际命令和 `WINEPREFIX`，用 `PageUp` / `PageDown` 查看长路径。只对可信程序选择“用 Wine 运行”，也可选择“系统默认”交给原有 `file open` 文件关联。`Tab` 切换按钮，`Esc` 取消。Wine 可以访问个人文件，检查程序头无法判断程序是否可信。
 
-- 只在选中程序时调用 `shell/scripts/system/launcher-wine.py`。从当前 Shell 的绝对 `PATH` 目录查找 `wine`，其次是 `wine64`。可在启动 Shell 前将 `WINEPREFIX` 设为已有环境的绝对路径，未设置时使用 `~/.wine`。缺 Wine、`drive_c` 或 `system.reg` 时说明原因，不提供 Wine 运行按钮。启动器不安装 Wine，不创建前缀，也不改变文件关联。
+- 只在选中程序时调用 `shell/scripts/system/launcher-wine.py`。可在启动 Shell 前将 `NYXURI_WINE_RUNNER` 设为 Wine 可执行文件的绝对路径。指定的路径无效时会提示用户检查路径，避免换用其他版本。未指定时，从当前 Shell 的绝对 `PATH` 目录查找 `wine`，其次是 `wine64`。可在启动 Shell 前将 `WINEPREFIX` 设为已有环境的绝对路径，未设置时使用 `~/.wine`。缺 Wine、`drive_c` 或 `system.reg` 时说明原因，不提供 Wine 运行按钮。启动器不安装 Wine，不创建前缀，也不改变文件关联。
+- 确认框显示 PE 架构和已识别的前缀位数。只读 `system.reg` 开头 1 KiB 查找 `#arch`。已知 64 位程序遇到 win32 前缀时禁用 Wine 入口，仍可选择系统关联。未知架构不推断兼容性。
 - 限制为可读的常规 `.exe` 文件，拒绝符号链接、路径控制字符、无效 PE 文件头和改名的 DLL。确认前切换搜索或关闭启动器会丢弃检查结果。执行前重新核对文件和运行环境的标识，变化时要求重新查看。进程启动成功仅说明已提交给 Wine，无需等待程序退出。
 - 隔离验收运行 `python3 -m unittest tests.shell.runtime.test_launcher_wine tests.shell.runtime.test_launcher_interactions`。Linux 用例只向临时目录里的假 Wine 传递合成文件。
 

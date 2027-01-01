@@ -216,14 +216,14 @@ matchMedia=query=>query.includes("(pointer:fine)")?pointer:
   query.includes("forced-colors")?quiet:{matches:false};
 """, probe=r"""
 const window={addEventListener(){}}, listeners={}, queue=new Map();
-let seq=0,reads=0,time=0;
+let seq=0,reads=0,writes=0,time=0;
 const requestAnimationFrame=fn=>{queue.set(++seq,fn);return seq};
 const cancelAnimationFrame=id=>queue.delete(id);
 document.documentElement={dataset:{},addEventListener(){}};
 document.addEventListener=(name,fn)=>{listeners[name]=fn};
 const item=()=>({
   isConnected:true,dataset:{},style:{
-    setProperty(k,v){this[k]=v},removeProperty(k){delete this[k]}
+    setProperty(k,v){writes++;this[k]=v},removeProperty(k){delete this[k]}
   },
   getBoundingClientRect(){reads++;return {left:0,top:0,right:100,bottom:60,width:100,height:60}}
 });
@@ -248,6 +248,12 @@ settle();
 assert.equal(reads,1);
 assert.equal(+a.style["--follow-x"],.8);
 assert.ok(+a.style["--follow-lift"]>0);
+const stable=writes;
+move(a,90);settle();
+assert.equal(writes,stable);
+move(a,25);tick();
+assert.equal(writes,stable+1); // An X-only move leaves Y and both envelopes untouched.
+settle();
 move(b);tick();
 assert.equal(a.dataset.follow,"");
 assert.equal(b.dataset.follow,"");
@@ -281,7 +287,8 @@ let deadline;
 const setTimeout=fn=>{deadline=fn;return 1};
 const clearTimeout=()=>{deadline=null};
 document.documentElement={dataset:{},style:{
-  setProperty:(k,v)=>variables.set(k,v),removeProperty:k=>variables.delete(k)
+  setProperty:(k,v)=>variables.set(k,v),removeProperty:k=>variables.delete(k),
+  getPropertyValue:key=>key==="--brand"?"#3355bb":""
 }};
 document.querySelector=s=>s==="header"?{offsetHeight:80}:null;
 document.addEventListener=(name,fn,opts)=>{listeners[name]={fn,signal:opts.signal}};
@@ -295,6 +302,7 @@ ui=makeSkin("atelier","light");
 render=()=>painted.push(page);
 navigate("store",true);
 assert.deepEqual([variables.get("--turn-x"),variables.get("--turn-y")],[1,0]);
+assert.equal(variables.has("--turn-dust"),false);
 navigate("library",true);
 turns[0].apply(); // A skipped transition still runs its update callback.
 assert.deepEqual(painted,[]);
@@ -338,6 +346,28 @@ assert.equal(variables.size,0);
 const count=painted.length;
 turns[3].apply();
 assert.equal(painted.length,count);
+writeSpatial(state.prefs,{shellDetailMotion:"expressive",shellSpatialDepth:1});
+Object.assign(window,{innerWidth:1280,innerHeight:720,devicePixelRatio:1});
+navigate("home",true);
+assert.equal(variables.get("--turn-edge"),"0 0 92px 0");
+assert.equal(variables.get("--turn-slice"),"0 0 100% 0");
+const dust=decodeURIComponent(variables.get("--turn-dust"));
+assert.ok(dust.includes('viewBox="0 0 960 60"') && dust.includes('#3355bb'));
+assert.equal((dust.match(/<path /g)||[]).length,6);
+position="static";
+navigate("keys",true);
+assert.equal(variables.get("--turn-edge"),"0 0 0 92px");
+ui.contrast=true;
+navigate("home",true);
+assert.equal(variables.has("--turn-dust"),false);
+ui.contrast=false;
+window.devicePixelRatio=3;
+const snapshotsBefore=turns.length;
+navigate("home",true);
+assert.equal(turns.length,snapshotsBefore); // No two full-size snapshots at 3840 x 2160.
+assert.equal(page,"home");
+assert.equal(variables.size,0);
+window.devicePixelRatio=1;
 delete document.startViewTransition;
 navigate("keys",true);
 assert.equal(page,"keys");

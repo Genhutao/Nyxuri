@@ -14,6 +14,7 @@ Popup {
     required property string phase
     readonly property bool committing: phase === "launch" || phase === "verify"
     readonly property bool ready: plan.status === "ready"
+    readonly property bool showPrefix: !!plan.prefix && plan.status !== "missing-wine" && plan.status !== "invalid-runner"
     readonly property bool choiceEnabled: !!plan.stamp && phase === "" && !clickGuard.running
     readonly property string feedback: {
         if (!plan.status || phase === "inspect")
@@ -25,6 +26,10 @@ Popup {
             return "";
         case "missing-wine":
             return I18n.tr("Wine was not found in PATH. You can still use your default app.");
+        case "invalid-runner":
+            return I18n.tr("NYXURI_WINE_RUNNER must point to an executable Wine loader. Check its absolute path.");
+        case "needs-win64":
+            return I18n.tr("This program needs a 64-bit Wine prefix. Set WINEPREFIX before starting the shell.");
         case "missing-prefix":
             return I18n.tr("Wine needs an existing prefix. Set WINEPREFIX before starting the shell.");
         case "invalid":
@@ -52,7 +57,10 @@ Popup {
     height: Math.min(body.implicitHeight + actions.implicitHeight + layout.spacing + padding * 2,
                      Math.max(1, (parent?.height || 0) - M3Tokens.spacing.large * 2))
 
-    onAboutToShow: clickGuard.restart()
+    onAboutToShow: {
+        viewport.contentY = 0;
+        clickGuard.restart();
+    }
     onOpened: cancel.forceActiveFocus()
 
     // Never turn the second click on a result into consent to run it.
@@ -132,7 +140,8 @@ Popup {
                     visible: !!text
                     text: root.feedback
                     role: "bodyMedium"
-                    color: !root.phase && !root.plan.stamp ? M3Tokens.color.m3error : M3Tokens.color.m3onSurfaceVariant
+                    color: !root.phase && (!root.plan.stamp || root.plan.status === "invalid-runner" || root.plan.status === "needs-win64")
+                        ? M3Tokens.color.m3error : M3Tokens.color.m3onSurfaceVariant
                     wrapMode: Text.Wrap
                 }
 
@@ -150,7 +159,9 @@ Popup {
                         spacing: M3Tokens.spacing.extraSmall
 
                         M3.Label {
-                            text: root.ready ? I18n.tr("Command") : I18n.tr("File")
+                            text: (root.ready ? I18n.tr("Command") : I18n.tr("File"))
+                                + (root.plan.machine ? " · " + root.plan.machine : "")
+                            textFormat: Text.PlainText
                             role: "labelMedium"
                             color: M3Tokens.color.m3primary
                         }
@@ -159,24 +170,23 @@ Popup {
                             width: parent.width
                             text: root.ready ? root.plan.command : root.filename
                             textFormat: Text.PlainText
-                            fontKind: "mono"
                             wrapMode: Text.Wrap
                         }
 
                         M3.Label {
-                            visible: !!root.plan.prefix && root.plan.status !== "missing-wine"
+                            visible: root.showPrefix
                             topPadding: M3Tokens.padding.small
-                            text: "WINEPREFIX"
+                            text: "WINEPREFIX" + (root.plan.prefixArch ? " · " + root.plan.prefixArch : "")
+                            textFormat: Text.PlainText
                             role: "labelMedium"
                             color: M3Tokens.color.m3primary
                         }
 
                         M3.Label {
                             width: parent.width
-                            visible: !!root.plan.prefix && root.plan.status !== "missing-wine"
+                            visible: root.showPrefix
                             text: root.plan.prefix || ""
                             textFormat: Text.PlainText
-                            fontKind: "mono"
                             wrapMode: Text.Wrap
                         }
                     }

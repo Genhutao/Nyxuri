@@ -226,6 +226,13 @@ for(const bad of [{...ready,path:'/other.exe'}, {...ready,stamp:''}, {...ready,c
     submit('inspect'); answer(bad); submit('launch'); submit('verify');
     assert.equal(process.running,false); assert.equal(dismissed,0);
 }
+for (const status of ['invalid-runner','needs-win64']) {
+    submit('inspect'); answer({...ready,status,command:undefined});
+    assert.equal(plan.status,status);
+    submit('launch'); assert.equal(process.running,false);
+    submit('verify'); assert.deepEqual(process.command,[...expected,'verify',root.filename,ready.stamp]);
+    answer({status:'changed'}); assert.equal(calls.length,0);
+}
 submit('inspect'); assert.deepEqual(process.command,[...expected,'inspect',root.filename]);
 answer({...ready,status:'missing-wine'}); submit('launch'); assert.equal(process.running,false);
 submit('verify'); assert.deepEqual(process.command,[...expected,'verify',root.filename,ready.stamp]);

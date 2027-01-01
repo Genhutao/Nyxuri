@@ -295,7 +295,7 @@ Item {
                 night: root.currentIsNight()
                 rainBounceY: flick.y + dailyForecastCard.y - flick.contentY
                 scrollProgress: Math.max(0, Math.min(1, flick.contentY / 340))
-                animate: root.presentationActive && root.hasForecast
+                animate: root.presentationActive && root.hasForecast && M3Motion.detailActiveFor(weatherBackground)
             }
 
             layer.effect: OpacityMask {
